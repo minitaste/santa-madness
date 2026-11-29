@@ -182,7 +182,7 @@ function LobbyController:BuildUI()
 	-- Active Party Matchmaking Control Panel
 	partyPanel = Instance.new("Frame")
 	partyPanel.Name = "PartyMatchmakingPanel"
-	partyPanel.Size = UDim2.fromOffset(500, 330)
+	partyPanel.Size = UDim2.fromOffset(500, 338)
 	partyPanel.AnchorPoint = Vector2.new(0.5, 1)
 	partyPanel.Position = UDim2.new(0.5, 0, 1, -18)
 	partyPanel.BackgroundColor3 = Color3.fromRGB(18, 26, 44)
@@ -213,12 +213,12 @@ function LobbyController:BuildUI()
 	levelDetailLabel.Parent = partyPanel
 
 	difficultyDetailLabel = Instance.new("TextLabel")
-	difficultyDetailLabel.Size = UDim2.new(1, -24, 0, 34)
+	difficultyDetailLabel.Size = UDim2.new(1, -24, 0, 42)
 	difficultyDetailLabel.Position = UDim2.fromOffset(12, 64)
 	difficultyDetailLabel.BackgroundTransparency = 1
 	difficultyDetailLabel.Font = Enum.Font.Gotham
 	difficultyDetailLabel.TextColor3 = Color3.fromRGB(215, 230, 250)
-	difficultyDetailLabel.TextSize = 13
+	difficultyDetailLabel.TextSize = 12
 	difficultyDetailLabel.TextWrapped = true
 	difficultyDetailLabel.Text = ""
 	difficultyDetailLabel.Parent = partyPanel
@@ -226,37 +226,40 @@ function LobbyController:BuildUI()
 	-- Leader Difficulty Selector Buttons
 	diffButtonsFrame = Instance.new("Frame")
 	diffButtonsFrame.Size = UDim2.new(1, -28, 0, 34)
-	diffButtonsFrame.Position = UDim2.fromOffset(14, 102)
+	diffButtonsFrame.Position = UDim2.fromOffset(14, 110)
 	diffButtonsFrame.BackgroundTransparency = 1
 	diffButtonsFrame.Parent = partyPanel
 
-	local difficulties: { { Id: Types.Difficulty, Label: string, Color: Color3 } } = {
-		{ Id = "Easy", Label = "Easy (4 Houses)", Color = Color3.fromRGB(55, 175, 100) },
-		{ Id = "Normal", Label = "Normal (6 Houses)", Color = Color3.fromRGB(65, 145, 220) },
-		{ Id = "Hard", Label = "Hard (8 Houses)", Color = Color3.fromRGB(215, 70, 75) },
+	local difficultyColors: { [Types.Difficulty]: Color3 } = {
+		Easy = Color3.fromRGB(55, 175, 100),
+		Normal = Color3.fromRGB(65, 145, 220),
+		Hard = Color3.fromRGB(215, 70, 75),
 	}
 
-	for idx, info in ipairs(difficulties) do
+	local baseHouseCount = GameConfig.Levels.SuburbanSnowdrift.BaseHouseCount
+	for idx, diffId in ipairs(GameConfig.DifficultyOrder) do
+		local diffDef = GameConfig.Difficulties[diffId]
+		local houseCount = baseHouseCount + diffDef.HouseCountBonus
 		local btn = Instance.new("TextButton")
 		btn.Size = UDim2.new(0.32, 0, 1, 0)
 		btn.Position = UDim2.new((idx - 1) * 0.34, 0, 0, 0)
-		btn.BackgroundColor3 = info.Color
+		btn.BackgroundColor3 = difficultyColors[diffId] or Color3.fromRGB(65, 145, 220)
 		btn.Font = Enum.Font.FredokaOne
 		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		btn.TextSize = 14
-		btn.Text = info.Label
+		btn.Text = string.format("%s (%d Houses)", diffId, houseCount)
 		btn.Parent = diffButtonsFrame
 		addCorner(btn, 8)
 
 		btn.Activated:Connect(function()
-			Network.FireServer("PartyAction", "SetConfig", "SuburbanSnowdrift", info.Id)
+			Network.FireServer("PartyAction", "SetConfig", "SuburbanSnowdrift", diffId)
 		end)
 	end
 
 	-- Squad Roster Box
 	membersListLabel = Instance.new("TextLabel")
 	membersListLabel.Size = UDim2.new(1, -28, 0, 96)
-	membersListLabel.Position = UDim2.fromOffset(14, 144)
+	membersListLabel.Position = UDim2.fromOffset(14, 152)
 	membersListLabel.BackgroundColor3 = Color3.fromRGB(26, 38, 62)
 	membersListLabel.Font = Enum.Font.GothamBold
 	membersListLabel.TextColor3 = Color3.fromRGB(240, 248, 255)
@@ -272,7 +275,7 @@ function LobbyController:BuildUI()
 
 	countdownBannerLabel = Instance.new("TextLabel")
 	countdownBannerLabel.Size = UDim2.new(1, -24, 0, 24)
-	countdownBannerLabel.Position = UDim2.fromOffset(12, 246)
+	countdownBannerLabel.Position = UDim2.fromOffset(12, 254)
 	countdownBannerLabel.BackgroundTransparency = 1
 	countdownBannerLabel.Font = Enum.Font.FredokaOne
 	countdownBannerLabel.TextColor3 = Color3.fromRGB(255, 225, 85)
@@ -283,7 +286,7 @@ function LobbyController:BuildUI()
 	-- Bottom Action Buttons: Ready, Instant Launch (Leader), Leave
 	readyButton = Instance.new("TextButton")
 	readyButton.Size = UDim2.new(0.44, 0, 0, 40)
-	readyButton.Position = UDim2.fromOffset(14, 276)
+	readyButton.Position = UDim2.fromOffset(14, 284)
 	readyButton.BackgroundColor3 = Color3.fromRGB(55, 185, 110)
 	readyButton.Font = Enum.Font.FredokaOne
 	readyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -298,7 +301,7 @@ function LobbyController:BuildUI()
 
 	launchNowButton = Instance.new("TextButton")
 	launchNowButton.Size = UDim2.new(0.28, 0, 0, 40)
-	launchNowButton.Position = UDim2.new(0.46, 8, 0, 276)
+	launchNowButton.Position = UDim2.new(0.46, 8, 0, 284)
 	launchNowButton.BackgroundColor3 = Color3.fromRGB(235, 145, 35)
 	launchNowButton.Font = Enum.Font.FredokaOne
 	launchNowButton.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -313,7 +316,7 @@ function LobbyController:BuildUI()
 
 	local leaveButton = Instance.new("TextButton")
 	leaveButton.Size = UDim2.new(0.22, -14, 0, 40)
-	leaveButton.Position = UDim2.new(0.78, 0, 0, 276)
+	leaveButton.Position = UDim2.new(0.78, 0, 0, 284)
 	leaveButton.BackgroundColor3 = Color3.fromRGB(185, 55, 65)
 	leaveButton.Font = Enum.Font.FredokaOne
 	leaveButton.TextColor3 = Color3.fromRGB(255, 255, 255)

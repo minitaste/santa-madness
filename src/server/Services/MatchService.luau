@@ -22,9 +22,11 @@ local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuil
 local DataService = require(script.Parent.DataService)
 local ScoreService = require(script.Parent.ScoreService)
 local NPCService = require(script.Parent.NPCService)
+local HouseService = require(script.Parent.HouseService)
 
 type HouseProgress = {
-	HouseInfo: WorldBuilder.BuiltHouse,
+	HouseInfo: Types.BuiltHouse,
+	ArchetypeName: string,
 	TotalNPCs: number,
 	ResolvedNPCs: number,
 	IsCompleted: boolean,
@@ -224,6 +226,7 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 	nextArenaIndex += 1
 
 	local neighborhood = WorldBuilder.BuildNeighborhood(matchId, config, arenaIndex)
+	HouseService:RegisterMatchHouses(matchId, neighborhood.Houses)
 	local spawnedNPCs = NPCService:SpawnMatchNPCs(matchId, neighborhood.Houses, config)
 
 	local housesById: { [string]: HouseProgress } = {}
@@ -234,9 +237,13 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 				houseNPCCount += 1
 			end
 		end
+		local fallbackCount = if house.SpawnSlots and #house.SpawnSlots > 0
+			then #house.SpawnSlots
+			else #house.SpawnCFrames
 		housesById[house.HouseId] = {
 			HouseInfo = house,
-			TotalNPCs = math.max(1, houseNPCCount),
+			ArchetypeName = house.ArchetypeName or "House",
+			TotalNPCs = if houseNPCCount > 0 then houseNPCCount else math.max(1, fallbackCount),
 			ResolvedNPCs = 0,
 			IsCompleted = false,
 		}
@@ -319,6 +326,8 @@ function MatchService:OnNPCResolved(
 	local houseProg = match.HousesById[npcData.HouseId]
 	if houseProg and not houseProg.IsCompleted then
 		houseProg.ResolvedNPCs += 1
+		local houseNumber = (houseProg.HouseInfo.Model:GetAttribute("HouseNumber") :: number?) or 0
+		local upperName = string.upper(houseProg.ArchetypeName)
 		if houseProg.ResolvedNPCs >= houseProg.TotalNPCs then
 			houseProg.IsCompleted = true
 			state.CurrentHouse += 1
@@ -327,12 +336,13 @@ function MatchService:OnNPCResolved(
 			-- Turn the house roof beacon bright emerald green!
 			houseProg.HouseInfo.BeaconPart.Color = Color3.fromRGB(55, 235, 110)
 			houseProg.HouseInfo.StatusLabel.Text =
-				string.format("✅ HOUSE #%d • CLEARED!", houseProg.HouseInfo.Model:GetAttribute("HouseNumber") or 0)
+				string.format("✅ #%d %s • CLEARED!", houseNumber, upperName)
 			houseProg.HouseInfo.StatusLabel.TextColor3 = Color3.fromRGB(95, 255, 140)
 		else
 			houseProg.HouseInfo.StatusLabel.Text = string.format(
-				"🏠 HOUSE #%d • %d/%d DONE",
-				houseProg.HouseInfo.Model:GetAttribute("HouseNumber") or 0,
+				"🏠 #%d %s • %d/%d",
+				houseNumber,
+				upperName,
 				houseProg.ResolvedNPCs,
 				houseProg.TotalNPCs
 			)
@@ -358,10 +368,11 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 
 	match.State.Status = finalStatus
 
-	-- Cancel hazard patrol threads
+	-- Cancel hazard patrol threads & tear down interactive house connections
 	for _, thread in ipairs(match.HazardThreads) do
 		task.cancel(thread)
 	end
+	HouseService:CleanupMatch(matchId)
 
 	-- Compute base rewards for the squad
 	local baseReward = ScoreService:CalculateFinalRewards(match.State, match.Config)

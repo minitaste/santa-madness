@@ -416,7 +416,7 @@ local function executePunishmentPhysics(npcModel: Model, punishmentId: Types.Pun
 		coal.Size = Vector3.new(3.2, 3.2, 3.2)
 		coal.Color = Color3.fromRGB(35, 35, 42)
 		coal.Material = Enum.Material.Slate
-		coal.CFrame = hrp.CFrame * CFrame.new(0, 2.0, -9)
+		coal.CFrame = hrp.CFrame * CFrame.new(0, 2.5, -6.5)
 		coal.Anchored = false
 		coal.CanCollide = false
 		coal.Parent = npcModel
@@ -603,7 +603,7 @@ end
 ]]
 function NPCService:SpawnMatchNPCs(
 	matchId: string,
-	houses: { WorldBuilder.BuiltHouse },
+	houses: { Types.BuiltHouse },
 	config: Types.MatchConfig
 ): { Types.NPCData }
 	local rng = Random.new(config.Seed)
@@ -617,16 +617,21 @@ function NPCService:SpawnMatchNPCs(
 	local npcCounter = 0
 
 	for houseIndex, house in ipairs(houses) do
-		-- Deterministically shuffle all 5 room hiding spots and pick npcsPerHouse slots
-		local availableSpots: { CFrame } = table.clone(house.SpawnCFrames)
-		for i = #availableSpots, 2, -1 do
-			local j = rng:NextInteger(1, i)
-			availableSpots[i], availableSpots[j] = availableSpots[j], availableSpots[i]
+		local spawnSlots: { Types.NPCSpawnSlot } = {}
+		if house.SpawnSlots and #house.SpawnSlots > 0 then
+			spawnSlots = house.SpawnSlots
+		else
+			for _, cf in ipairs(house.SpawnCFrames) do
+				table.insert(spawnSlots, {
+					CFrame = cf,
+					RoomName = "Main Room",
+					Floor = "Ground",
+				})
+			end
 		end
 
-		local spawnCount = math.min(npcsPerHouse, #availableSpots)
-		for slotIndex = 1, spawnCount do
-			local spawnCF = availableSpots[slotIndex]
+		for slotIndex, slot in ipairs(spawnSlots) do
+			local spawnCF = slot.CFrame
 			npcCounter += 1
 			local npcId = string.format("%s_NPC_%d", matchId, npcCounter)
 
@@ -658,6 +663,8 @@ function NPCService:SpawnMatchNPCs(
 				HouseId = house.HouseId,
 				IsResolved = false,
 				Disguised = isDisguised,
+				RoomName = slot.RoomName,
+				Floor = slot.Floor,
 			}
 
 			local rig = WorldBuilder.BuildNPCRig(npcData, spawnCF, house.Model)
@@ -808,7 +815,8 @@ function NPCService:HandlePlayerAction(
 	end
 
 	local distance = (playerRoot.Position - npcRoot.Position).Magnitude
-	if distance > GameConfig.InteractionRangeStuds + 8 then
+	local verticalDelta = math.abs(playerRoot.Position.Y - npcRoot.Position.Y)
+	if distance > GameConfig.InteractionRangeStuds + 8 or verticalDelta > 7 then
 		return
 	end
 
