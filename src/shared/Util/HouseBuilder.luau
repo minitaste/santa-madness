@@ -1751,10 +1751,10 @@ local function buildVictorianManor(ctx: BuildContext): (number, number, number)
 	makeRoomLight(ctx, 13.5, 28.0, -6, false, "TowerRoomLight")
 	makeRoomLight(ctx, 0, 28.0, 12, false, "UpperHallLight")
 
-	-- Decor
+	-- Decor (keep bookshelves clear of 1F right-wall windows at z = -8 and z = +8)
 	addChristmasTree(ctx, -12, GROUND_FLOOR_Y, -13)
-	addBookshelf(ctx, 19.3, GROUND_FLOOR_Y, -8, 1.8, 9)
-	addBookshelf(ctx, 19.3, GROUND_FLOOR_Y, 8, 1.8, 9)
+	addBookshelf(ctx, 19.3, GROUND_FLOOR_Y, 0, 1.8, 7)
+	addBookshelf(ctx, 6.4, GROUND_FLOOR_Y, 7, 1.8, 9)
 	addBookshelf(ctx, -9.2, UPPER_FLOOR_Y, -10, 1.8, 8)
 	addRug(ctx, -3, UPPER_FLOOR_Y, -6, 8, 8, Color3.fromRGB(145, 60, 135))
 

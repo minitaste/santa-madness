@@ -411,10 +411,10 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	snowParticles.SpreadAngle = Vector2.new(15, 15)
 	snowParticles.Parent = snowCloud
 
-	-- 2. Cobblestone Town Square & Cross-Paths
+	-- 2. Cobblestone Town Square & Cross-Paths (layered cleanly to prevent Z-fighting)
 	makePart({
 		Name = "CentralCobbleSquare",
-		Size = Vector3.new(96, 0.25, 96),
+		Size = Vector3.new(96, 0.24, 96),
 		CFrame = CFrame.new(origin + Vector3.new(0, 0.12, 10)),
 		Color = Color3.fromRGB(145, 152, 168),
 		Material = Enum.Material.Cobblestone,
@@ -424,16 +424,16 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	-- Festive Red & Gold Carpet Runner from Spawn to Sleigh Portals
 	makePart({
 		Name = "FestiveCarpet",
-		Size = Vector3.new(24, 0.3, 110),
-		CFrame = CFrame.new(origin + Vector3.new(0, 0.16, 12)),
+		Size = Vector3.new(24, 0.34, 110),
+		CFrame = CFrame.new(origin + Vector3.new(0, 0.17, 12)),
 		Color = Color3.fromRGB(190, 35, 45),
 		Material = Enum.Material.Fabric,
 		Parent = lobbyModel,
 	})
 	makePart({
 		Name = "CrossCarpetEastWest",
-		Size = Vector3.new(150, 0.28, 16),
-		CFrame = CFrame.new(origin + Vector3.new(0, 0.15, 14)),
+		Size = Vector3.new(150, 0.29, 16),
+		CFrame = CFrame.new(origin + Vector3.new(0, 0.145, 14)),
 		Color = Color3.fromRGB(175, 35, 45),
 		Material = Enum.Material.Fabric,
 		Parent = lobbyModel,
@@ -1125,11 +1125,15 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		Parent = model,
 	})
 
-	-- Asphalt Road Down the Center
+	-- Asphalt Road Down the Center (stops flush at NorthPlazaPad edge Z = northEdgeZ - 3 to prevent Z-fighting)
+	local roadSouthZ = southEdgeZ + 10
+	local roadNorthZ = northEdgeZ - 3
+	local roadLength = roadSouthZ - roadNorthZ
+	local roadCenterZ = (roadSouthZ + roadNorthZ) * 0.5
 	makePart({
 		Name = "MainStreetRoad",
-		Size = Vector3.new(34, 0.3, corridorLength + 20),
-		CFrame = CFrame.new(baseOrigin + Vector3.new(0, 0.15, corridorCenterZ)),
+		Size = Vector3.new(34, 0.3, roadLength),
+		CFrame = CFrame.new(baseOrigin + Vector3.new(0, 0.15, roadCenterZ)),
 		Color = Color3.fromRGB(55, 60, 70),
 		Material = Enum.Material.Asphalt,
 		Parent = model,
@@ -1335,7 +1339,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 13
-	prompt.RequiresLineOfSight = true
+	prompt.RequiresLineOfSight = false
 	prompt.Parent = hrp
 
 	npcModel.Parent = parent

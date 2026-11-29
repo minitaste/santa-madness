@@ -178,21 +178,23 @@ local function checkPlayerLineOfSightToNPC(npcModel: Model): boolean
 
 	local myRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local myHead = character:FindFirstChild("Head") :: BasePart?
-	local npcRoot = npcModel.PrimaryPart
-	local npcHead = npcModel:FindFirstChild("Head") :: BasePart?
+	local npcRootInst = npcModel.PrimaryPart or npcModel:FindFirstChild("HumanoidRootPart")
+	local npcRoot = if npcRootInst and npcRootInst:IsA("BasePart") then npcRootInst else nil
+	local npcHeadInst = npcModel:FindFirstChild("Head")
+	local npcHead = if npcHeadInst and npcHeadInst:IsA("BasePart") then npcHeadInst else nil
 	if not myRoot or not npcRoot then
 		return false
 	end
 
-	local originPos = if myHead then myHead.Position else myRoot.Position + Vector3.new(0, 1.5, 0)
+	local originHead = if myHead then myHead.Position else myRoot.Position + Vector3.new(0, 1.5, 0)
 	local targetHeadPos = if npcHead then npcHead.Position else npcRoot.Position + Vector3.new(0, 1.5, 0)
 
-	local dist = (originPos - npcRoot.Position).Magnitude
+	local dist = (originHead - npcRoot.Position).Magnitude
 	if dist > GameConfig.NPCSightRangeStuds then
 		return false
 	end
 
-	-- Exclude player characters and the target NPC itself so only house walls/partitions block sight
+	-- Exclude player characters and the target NPC itself, and ignore non-collidable decor/open doors
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local excludeList: { Instance } = { npcModel }
@@ -202,19 +204,26 @@ local function checkPlayerLineOfSightToNPC(npcModel: Model): boolean
 		end
 	end
 	rayParams.FilterDescendantsInstances = excludeList
+	rayParams.RespectCanCollide = true
 	rayParams.IgnoreWater = true
 
-	-- Raycast to NPC Head first, then fallback to HumanoidRootPart
-	local headDir = targetHeadPos - originPos
-	local headHit = Workspace:Raycast(originPos, headDir, rayParams)
-	if not headHit then
-		return true
+	local targetPoints = {
+		targetHeadPos,
+		npcRoot.Position,
+		targetHeadPos + Vector3.new(0, 0.9, 0),
+	}
+
+	for _, targetPos in ipairs(targetPoints) do
+		if not Workspace:Raycast(originHead, targetPos - originHead, rayParams) then
+			return true
+		end
 	end
 
-	local torsoDir = npcRoot.Position - originPos
-	local torsoHit = Workspace:Raycast(originPos, torsoDir, rayParams)
-	if not torsoHit then
-		return true
+	local originTorso = myRoot.Position
+	for _, targetPos in ipairs(targetPoints) do
+		if not Workspace:Raycast(originTorso, targetPos - originTorso, rayParams) then
+			return true
+		end
 	end
 
 	return false
@@ -1755,12 +1764,24 @@ function InteractionController:Start()
 
 	-- Fast Line-of-Sight (LOS) & Disguise inspection heartbeat loop
 	local accum = 0
+	local rescanAccum = 0
 	RunService.Heartbeat:Connect(function(dt: number)
 		accum += dt
+		rescanAccum += dt
 		if accum < 0.12 then
 			return
 		end
 		accum = 0
+
+		-- Periodically pick up any NPC models that streamed in after initial spawn
+		if rescanAccum >= 1.5 then
+			rescanAccum = 0
+			for _, desc in ipairs(Workspace:GetDescendants()) do
+				if desc:IsA("Model") and desc:GetAttribute("IsSantaSquadNPC") == true and not trackedNPCs[desc] then
+					task.spawn(attachNPCBillboard, desc)
+				end
+			end
+		end
 
 		local now = os.clock()
 
@@ -1772,17 +1793,15 @@ function InteractionController:Start()
 				local isMyActiveTarget = (activeSession ~= nil and activeSession.NPCModel == model)
 
 				local shouldBeVisible = false
-				if isResolved or isMyActiveTarget then
+				if isResolved or isMyActiveTarget or record.HasEverBeenSpotted then
 					shouldBeVisible = true
 				else
 					local hasLOS = checkPlayerLineOfSightToNPC(model)
 					if hasLOS then
 						record.LastSeenClock = now
 						shouldBeVisible = true
-						if not record.HasEverBeenSpotted then
-							record.HasEverBeenSpotted = true
-							record.SpottedFlashUntil = now + 1.4
-						end
+						record.HasEverBeenSpotted = true
+						record.SpottedFlashUntil = now + 1.4
 					elseif record.IsCurrentlyVisible and (now - record.LastSeenClock) <= GameConfig.NPCSightGraceSeconds then
 						shouldBeVisible = true
 					end

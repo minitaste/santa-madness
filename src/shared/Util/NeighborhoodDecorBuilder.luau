@@ -915,8 +915,8 @@ local function buildStreetAndYardDecor(parent: Instance, params: DecorParams, rn
 	local northCenter = origin + Vector3.new(0, 0, params.NorthEdgeZ - 14)
 	makePart({
 		Name = "NorthPlazaPad",
-		Size = Vector3.new(34, 0.3, 22),
-		CFrame = CFrame.new(northCenter + Vector3.new(0, 0.15, 0)),
+		Size = Vector3.new(34, 0.34, 22),
+		CFrame = CFrame.new(northCenter + Vector3.new(0, 0.17, 0)),
 		Color = Color3.fromRGB(165, 174, 190),
 		Material = Enum.Material.Cobblestone,
 		Parent = decor,
