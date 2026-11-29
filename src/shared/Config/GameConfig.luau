@@ -14,6 +14,9 @@ GameConfig.PartialReadyCountdownSeconds = 12
 GameConfig.PostRoundReturnDelaySeconds = 10
 GameConfig.InteractionRangeStuds = 22
 GameConfig.DisguiseRevealDistanceStuds = 14
+GameConfig.NPCSightRangeStuds = 28
+GameConfig.NPCSightGraceSeconds = 1.5
+GameConfig.ActionLockTimeoutSeconds = 10
 
 GameConfig.Levels = {
 	SuburbanSnowdrift = {

@@ -2,7 +2,8 @@
 --[[
 	WorldBuilder.luau
 	Procedural 3D builder for the Main Lobby, Party Matchmaking Stations,
-	Neighborhood Streets, Multi-Room Winter Houses, NPC Rigs, and Roaming Hazards.
+	Neighborhood Streets, Multi-Room Winter Houses with Hiding Spots, Articulated NPC Rigs,
+	and Roaming Hazards.
 	Ensures the game is 100% playable in Roblox Studio immediately without external assets.
 ]]
 
@@ -79,6 +80,17 @@ local function weldParts(root: BasePart, part: BasePart)
 	weld.Part0 = root
 	weld.Part1 = part
 	weld.Parent = root
+end
+
+local function makeArticulatedWeld(name: string, part0: BasePart, part1: BasePart, c0: CFrame): Weld
+	local weld = Instance.new("Weld")
+	weld.Name = name
+	weld.Part0 = part0
+	weld.Part1 = part1
+	weld.C0 = c0
+	weld.C1 = CFrame.identity
+	weld.Parent = part0
+	return weld
 end
 
 --[[
@@ -263,6 +275,8 @@ end
 
 --[[
 	Builds an instanced Neighborhood street for a Match round.
+	Each house features interior partition walls, room dividers, and 5 occluded hiding spots
+	so players must enter and search the house to establish line-of-sight with NPCs.
 ]]
 function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConfig, arenaIndex: number): BuiltNeighborhood
 	local model = Instance.new("Model")
@@ -313,6 +327,7 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		houseModel.Parent = model
 
 		local wallColor = HOUSE_COLORS[((i - 1) % #HOUSE_COLORS) + 1]
+		local interiorWallColor = Color3.fromRGB(235, 225, 210)
 
 		-- House Floor
 		makePart({
@@ -334,7 +349,7 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 			Parent = houseModel,
 		})
 
-		-- Back Wall & Side Walls (Open wide front doorway so players can dash in easily)
+		-- Exterior Walls
 		makePart({
 			Name = "BackWall",
 			Size = Vector3.new(38, 16, 1.5),
@@ -360,21 +375,86 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 			Parent = houseModel,
 		})
 
-		-- Front Wall Segments leaving a 14-stud wide open festive doorway
+		-- Front Wall Segments leaving a 12-stud wide open festive doorway
 		makePart({
 			Name = "FrontWallLeft",
-			Size = Vector3.new(12, 16, 1.5),
-			CFrame = houseCFrame * CFrame.new(-13, 8.5, -16.25),
+			Size = Vector3.new(13, 16, 1.5),
+			CFrame = houseCFrame * CFrame.new(-12.5, 8.5, -16.25),
 			Color = wallColor,
 			Material = Enum.Material.Brick,
 			Parent = houseModel,
 		})
 		makePart({
 			Name = "FrontWallRight",
-			Size = Vector3.new(12, 16, 1.5),
-			CFrame = houseCFrame * CFrame.new(13, 8.5, -16.25),
+			Size = Vector3.new(13, 16, 1.5),
+			CFrame = houseCFrame * CFrame.new(12.5, 8.5, -16.25),
 			Color = wallColor,
 			Material = Enum.Material.Brick,
+			Parent = houseModel,
+		})
+
+		-- Interior Room Dividers & Furniture (Occlude line-of-sight from the front doorway so players must search rooms)
+		-- 1. Left Living Room Partition Wall & Sofa
+		makePart({
+			Name = "LivingRoomDivider",
+			Size = Vector3.new(13, 11, 1.4),
+			CFrame = houseCFrame * CFrame.new(-11, 6.5, -4),
+			Color = interiorWallColor,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = houseModel,
+		})
+		makePart({
+			Name = "LivingRoomSofa",
+			Size = Vector3.new(8, 3.8, 3),
+			CFrame = houseCFrame * CFrame.new(-11, 2.9, -1.5),
+			Color = Color3.fromRGB(175, 45, 55),
+			Material = Enum.Material.Fabric,
+			Parent = houseModel,
+		})
+
+		-- 2. Right Kitchen Alcove Partition Wall & Counter
+		makePart({
+			Name = "KitchenAlcoveWall",
+			Size = Vector3.new(13, 11, 1.4),
+			CFrame = houseCFrame * CFrame.new(11, 6.5, -2.5),
+			Color = interiorWallColor,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = houseModel,
+		})
+		makePart({
+			Name = "KitchenCounter",
+			Size = Vector3.new(8.5, 3.8, 2.6),
+			CFrame = houseCFrame * CFrame.new(11, 2.9, 0.2),
+			Color = Color3.fromRGB(120, 85, 55),
+			Material = Enum.Material.Wood,
+			Parent = houseModel,
+		})
+
+		-- 3. Center Back Room Split Partition & Holiday Bookshelf
+		makePart({
+			Name = "BackRoomPartition",
+			Size = Vector3.new(1.5, 11, 13),
+			CFrame = houseCFrame * CFrame.new(0, 6.5, 9),
+			Color = interiorWallColor,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = houseModel,
+		})
+		makePart({
+			Name = "StudyBookshelf",
+			Size = Vector3.new(6.5, 8.5, 2),
+			CFrame = houseCFrame * CFrame.new(-3.8, 5.25, 3.2),
+			Color = Color3.fromRGB(105, 70, 42),
+			Material = Enum.Material.WoodPlanks,
+			Parent = houseModel,
+		})
+
+		-- 4. Interior Christmas Tree Decoration (Screening the Back-Right Bedroom Nook)
+		makePart({
+			Name = "ChristmasTree",
+			Size = Vector3.new(5.2, 11.5, 5.2),
+			CFrame = houseCFrame * CFrame.new(4.2, 6.75, 4.5),
+			Color = Color3.fromRGB(35, 135, 65),
+			Material = Enum.Material.Grass,
 			Parent = houseModel,
 		})
 
@@ -396,16 +476,6 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 			Parent = houseModel,
 		})
 
-		-- Interior Christmas Tree Decoration
-		makePart({
-			Name = "ChristmasTree",
-			Size = Vector3.new(5, 11, 5),
-			CFrame = houseCFrame * CFrame.new(0, 6, 11),
-			Color = Color3.fromRGB(35, 135, 65),
-			Material = Enum.Material.Grass,
-			Parent = houseModel,
-		})
-
 		-- Warm Interior Light
 		local lightHolder = makePart({
 			Name = "CeilingLamp",
@@ -417,7 +487,7 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 			Parent = houseModel,
 		})
 		local pointLight = Instance.new("PointLight")
-		pointLight.Range = 36
+		pointLight.Range = 38
 		pointLight.Brightness = 2
 		pointLight.Color = Color3.fromRGB(255, 235, 190)
 		pointLight.Parent = lightHolder
@@ -450,21 +520,31 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		local statusLbl = Instance.new("TextLabel")
 		statusLbl.Size = UDim2.fromScale(1, 1)
 		statusLbl.BackgroundTransparency = 1
-		statusLbl.Text = string.format("🏠 HOUSE #%d • PENDING", i)
+		statusLbl.Text = string.format("🏠 HOUSE #%d • SEARCH INSIDE", i)
 		statusLbl.TextColor3 = Color3.fromRGB(255, 220, 100)
 		statusLbl.Font = Enum.Font.FredokaOne
 		statusLbl.TextScaled = true
 		statusLbl.Parent = signGui
 
-		-- Two interior NPC spawn points facing the front door
-		local spawn1 = (houseCFrame * CFrame.new(-9, 3, 4)) * CFrame.Angles(0, math.pi, 0)
-		local spawn2 = (houseCFrame * CFrame.new(9, 3, 4)) * CFrame.Angles(0, math.pi, 0)
+		-- 5 Interior Room Hiding Spots (All occluded from the front street until the player searches inside)
+		local hidingSpots: { CFrame } = {
+			-- 1. Left Living Room behind Sofa & Partition
+			(houseCFrame * CFrame.new(-12.5, 3, 2.5)) * CFrame.Angles(0, math.rad(145), 0),
+			-- 2. Right Kitchen Alcove behind Counter & Partition
+			(houseCFrame * CFrame.new(12.5, 3, 4.5)) * CFrame.Angles(0, math.rad(-145), 0),
+			-- 3. Back-Left Study Nook behind Bookshelf
+			(houseCFrame * CFrame.new(-9.5, 3, 12)) * CFrame.Angles(0, math.rad(165), 0),
+			-- 4. Back-Right Bedroom Nook behind Christmas Tree
+			(houseCFrame * CFrame.new(9.5, 3, 12)) * CFrame.Angles(0, math.rad(-165), 0),
+			-- 5. Front-Left Coat Nook tucked behind LivingRoomDivider
+			(houseCFrame * CFrame.new(-13.5, 3, -10.5)) * CFrame.Angles(0, math.rad(55), 0),
+		}
 		local frontDoorCFrame = houseCFrame * CFrame.new(0, 3, -18)
 
 		table.insert(builtHouses, {
 			HouseId = houseId,
 			Model = houseModel,
-			SpawnCFrames = { spawn1, spawn2 },
+			SpawnCFrames = hidingSpots,
 			BeaconPart = beacon,
 			StatusLabel = statusLbl,
 			FrontDoorCFrame = frontDoorCFrame,
@@ -481,7 +561,8 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 end
 
 --[[
-	Constructs a custom blocky NPC character rig with ProximityPrompt and full attributes.
+	Constructs an articulated blocky NPC character rig (with Head, LeftArm, RightArm, LeftLeg, RightLeg welds),
+	Line-of-Sight ProximityPrompt, and full attributes.
 ]]
 function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, parent: Instance): Model
 	local npcModel = Instance.new("Model")
@@ -489,6 +570,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	local isKid = (npcData.Type == "Kid")
 	local scale = if isKid then 0.75 else 1.05
+	local skinColor = Color3.fromRGB(255, 215, 180)
 
 	local torsoColor = if npcData.Reputation == "Good"
 		then Color3.fromRGB(70, 160, 110)
@@ -512,14 +594,14 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		Name = "Head",
 		Size = Vector3.new(1.8 * scale, 1.8 * scale, 1.8 * scale),
 		CFrame = spawnCFrame * CFrame.new(0, 1.9 * scale, 0),
-		Color = Color3.fromRGB(255, 215, 180),
+		Color = skinColor,
 		Anchored = false,
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, head)
+	makeArticulatedWeld("NeckWeld", hrp, head, CFrame.new(0, 1.9 * scale, 0))
 
-	-- Eyes / Smile Decal substitute using small face parts
+	-- Eyes
 	local leftEye = makePart({
 		Name = "LeftEye",
 		Size = Vector3.new(0.25 * scale, 0.35 * scale, 0.1 * scale),
@@ -542,6 +624,29 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 	})
 	weldParts(head, rightEye)
 
+	-- Articulated Arms for cheering, holding PS5 / gifts, or flailing in shock
+	local leftArm = makePart({
+		Name = "LeftArm",
+		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
+		CFrame = spawnCFrame * CFrame.new(-1.45 * scale, 0.1 * scale, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = npcModel,
+	})
+	makeArticulatedWeld("LeftShoulderWeld", hrp, leftArm, CFrame.new(-1.45 * scale, 0.1 * scale, 0))
+
+	local rightArm = makePart({
+		Name = "RightArm",
+		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
+		CFrame = spawnCFrame * CFrame.new(1.45 * scale, 0.1 * scale, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = npcModel,
+	})
+	makeArticulatedWeld("RightShoulderWeld", hrp, rightArm, CFrame.new(1.45 * scale, 0.1 * scale, 0))
+
 	local leftLeg = makePart({
 		Name = "LeftLeg",
 		Size = Vector3.new(0.9 * scale, 1.8 * scale, 0.9 * scale),
@@ -551,7 +656,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, leftLeg)
+	makeArticulatedWeld("LeftHipWeld", hrp, leftLeg, CFrame.new(-0.5 * scale, -1.9 * scale, 0))
 
 	local rightLeg = makePart({
 		Name = "RightLeg",
@@ -562,7 +667,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, rightLeg)
+	makeArticulatedWeld("RightHipWeld", hrp, rightLeg, CFrame.new(0.5 * scale, -1.9 * scale, 0))
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -572,6 +677,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	-- Sync all NPCData onto Attributes for instant Client controller inspection
 	npcModel:SetAttribute("IsSantaSquadNPC", true)
+	npcModel:SetAttribute("RigScale", scale)
 	npcModel:SetAttribute("NPCId", npcData.ID)
 	npcModel:SetAttribute("NPCName", npcData.Name)
 	npcModel:SetAttribute("NPCType", npcData.Type)
@@ -583,15 +689,15 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 	npcModel:SetAttribute("IsResolved", npcData.IsResolved)
 	npcModel:SetAttribute("Disguised", npcData.Disguised == true)
 
-	-- ProximityPrompt for Gift or Punishment selection
+	-- ProximityPrompt for Gift or Punishment selection (Requires line-of-sight!)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "NPCActionPrompt"
 	prompt.ObjectText = string.format("%s (%s)", npcData.Name, npcData.Type)
 	prompt.ActionText = "Judge: Gift or Punish"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 16
-	prompt.RequiresLineOfSight = false
+	prompt.MaxActivationDistance = 13
+	prompt.RequiresLineOfSight = true
 	prompt.Parent = hrp
 
 	npcModel.Parent = parent
