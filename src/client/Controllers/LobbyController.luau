@@ -140,7 +140,7 @@ function LobbyController:BuildUI()
 	-- Quick-Join Squad Bar at bottom when roaming the Lobby
 	quickJoinBar = Instance.new("Frame")
 	quickJoinBar.Name = "QuickJoinBar"
-	quickJoinBar.Size = UDim2.fromOffset(440, 54)
+	quickJoinBar.Size = UDim2.fromOffset(596, 54)
 	quickJoinBar.AnchorPoint = Vector2.new(0.5, 1)
 	quickJoinBar.Position = UDim2.new(0.5, 0, 1, -22)
 	quickJoinBar.BackgroundColor3 = Color3.fromRGB(22, 32, 52)
@@ -150,13 +150,13 @@ function LobbyController:BuildUI()
 	addStroke(quickJoinBar, Color3.fromRGB(95, 210, 255), 2)
 
 	local joinAlphaBtn = Instance.new("TextButton")
-	joinAlphaBtn.Size = UDim2.new(0.48, -12, 0, 38)
+	joinAlphaBtn.Size = UDim2.new(0.34, -8, 0, 38)
 	joinAlphaBtn.Position = UDim2.fromOffset(10, 8)
 	joinAlphaBtn.BackgroundColor3 = Color3.fromRGB(45, 165, 105)
 	joinAlphaBtn.Font = Enum.Font.FredokaOne
 	joinAlphaBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	joinAlphaBtn.TextSize = 15
-	joinAlphaBtn.Text = "🛷 Join Portal Alpha"
+	joinAlphaBtn.Text = "🛷 Portal Alpha"
 	joinAlphaBtn.Parent = quickJoinBar
 	addCorner(joinAlphaBtn, 8)
 
@@ -165,18 +165,33 @@ function LobbyController:BuildUI()
 	end)
 
 	local joinBravoBtn = Instance.new("TextButton")
-	joinBravoBtn.Size = UDim2.new(0.48, -12, 0, 38)
-	joinBravoBtn.Position = UDim2.new(0.52, 2, 0, 8)
+	joinBravoBtn.Size = UDim2.new(0.34, -8, 0, 38)
+	joinBravoBtn.Position = UDim2.new(0.34, 6, 0, 8)
 	joinBravoBtn.BackgroundColor3 = Color3.fromRGB(55, 135, 205)
 	joinBravoBtn.Font = Enum.Font.FredokaOne
 	joinBravoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	joinBravoBtn.TextSize = 15
-	joinBravoBtn.Text = "🛷 Join Portal Bravo"
+	joinBravoBtn.Text = "🛷 Portal Bravo"
 	joinBravoBtn.Parent = quickJoinBar
 	addCorner(joinBravoBtn, 8)
 
 	joinBravoBtn.Activated:Connect(function()
 		Network.FireServer("PartyAction", "Join", "Station_2")
+	end)
+
+	local replayTutorialBtn = Instance.new("TextButton")
+	replayTutorialBtn.Size = UDim2.new(0.32, -14, 0, 38)
+	replayTutorialBtn.Position = UDim2.new(0.68, 4, 0, 8)
+	replayTutorialBtn.BackgroundColor3 = Color3.fromRGB(215, 145, 40)
+	replayTutorialBtn.Font = Enum.Font.FredokaOne
+	replayTutorialBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	replayTutorialBtn.TextSize = 15
+	replayTutorialBtn.Text = "🎓 Replay Tutorial"
+	replayTutorialBtn.Parent = quickJoinBar
+	addCorner(replayTutorialBtn, 8)
+
+	replayTutorialBtn.Activated:Connect(function()
+		Network.FireServer("TutorialAction", "Replay")
 	end)
 
 	-- Active Party Matchmaking Control Panel

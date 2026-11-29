@@ -11,6 +11,7 @@
 
 local Debris = game:GetService("Debris")
 local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -47,11 +48,50 @@ type ActiveMatch = {
 	LastStrikeClock: number,
 }
 
+export type OnTutorialNPCResolvedCallback = (
+	matchId: string,
+	actor: Player,
+	npcData: Types.NPCData,
+	evaluation: Types.ActionEvaluation
+) -> ()
+
+export type OnTutorialLeaveCallback = (player: Player) -> ()
+
 local MatchService = {}
 local activeMatches: { [string]: ActiveMatch } = {}
 local playerToMatchId: { [number]: string } = {}
 local lobbySpawnCFrame = CFrame.new(0, 6, 38)
 local nextArenaIndex = 1
+local onTutorialNPCResolvedCallback: OnTutorialNPCResolvedCallback? = nil
+local onTutorialLeaveCallback: OnTutorialLeaveCallback? = nil
+
+function MatchService:SetOnTutorialNPCResolvedCallback(callback: OnTutorialNPCResolvedCallback)
+	onTutorialNPCResolvedCallback = callback
+end
+
+function MatchService:SetOnTutorialLeaveCallback(callback: OnTutorialLeaveCallback)
+	onTutorialLeaveCallback = callback
+end
+
+local function cancelHazardThreads(match: ActiveMatch)
+	local currentThread = coroutine.running()
+	for _, thread in ipairs(match.HazardThreads) do
+		if thread ~= currentThread then
+			task.cancel(thread)
+		end
+	end
+	table.clear(match.HazardThreads)
+end
+
+local function cleanupMatchArena(matchId: string, match: ActiveMatch)
+	cancelHazardThreads(match)
+	HouseService:CleanupMatch(matchId)
+	NPCService:CleanupMatchNPCs(matchId)
+	if match.Neighborhood.Model and match.Neighborhood.Model.Parent then
+		match.Neighborhood.Model:Destroy()
+	end
+	activeMatches[matchId] = nil
+end
 
 local function teleportPlayer(player: Player, targetCFrame: CFrame)
 	local character = player.Character
@@ -158,13 +198,19 @@ function MatchService:AddNoise(matchId: string, actor: Player?, noiseDelta: numb
 	Network.FireClients("MatchStateUpdated", match.Players, state, match.Config)
 
 	if strikeTriggered and state.NoiseStrikes >= state.MaxNoiseStrikes then
-		state.FailureReason = string.format(
-			"Woke up the neighborhood! (%d/%d Noise Strikes — %s)",
-			state.NoiseStrikes,
-			state.MaxNoiseStrikes,
-			reason
-		)
-		self:EndMatch(matchId, "Failed")
+		if match.Config.IsTutorial then
+			-- Tutorial safety net: demonstrate the full 3-strike warning without failing the mission
+			state.NoiseStrikes = 0
+			Network.FireClients("MatchStateUpdated", match.Players, state, match.Config)
+		else
+			state.FailureReason = string.format(
+				"Woke up the neighborhood! (%d/%d Noise Strikes — %s)",
+				state.NoiseStrikes,
+				state.MaxNoiseStrikes,
+				reason
+			)
+			self:EndMatch(matchId, "Failed")
+		end
 	end
 end
 
@@ -486,6 +532,89 @@ function MatchService:IsPlayerInMatch(player: Player): boolean
 	return playerToMatchId[player.UserId] ~= nil
 end
 
+function MatchService:GetMatchNeighborhood(matchId: string): WorldBuilder.BuiltNeighborhood?
+	local match = activeMatches[matchId]
+	return if match then match.Neighborhood else nil
+end
+
+function MatchService:AbortTutorialMatch(matchId: string)
+	local match = activeMatches[matchId]
+	if not match then
+		return
+	end
+
+	match.State.Status = "Completed"
+
+	-- Notify clients so MatchHUD hides and Lobby QuickJoinBar reappears immediately
+	Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+
+	for index, player in ipairs(match.Players) do
+		if playerToMatchId[player.UserId] == matchId then
+			playerToMatchId[player.UserId] = nil
+		end
+		if player and player.Parent then
+			local offset = Vector3.new((index - 2.5) * 4, 0, 0)
+			teleportPlayer(player, lobbySpawnCFrame + offset)
+		end
+	end
+	table.clear(match.Players)
+
+	cleanupMatchArena(matchId, match)
+end
+
+--[[
+	Removes a single player from their active or post-round match and teleports them back to the Lobby.
+	If they are the last player in the match, cleans up the neighborhood arena immediately.
+]]
+function MatchService:ReturnPlayerToLobby(player: Player)
+	local matchId = playerToMatchId[player.UserId]
+	if not matchId then
+		-- Fallback: if somehow stranded far from the Lobby without a match record, bring them back
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if hrp and (hrp.Position - lobbySpawnCFrame.Position).Magnitude > 220 then
+			teleportPlayer(player, lobbySpawnCFrame)
+		end
+		return
+	end
+
+	local match = activeMatches[matchId]
+	if not match then
+		playerToMatchId[player.UserId] = nil
+		teleportPlayer(player, lobbySpawnCFrame)
+		return
+	end
+
+	if match.Config.IsTutorial and onTutorialLeaveCallback then
+		onTutorialLeaveCallback(player)
+		return
+	end
+
+	playerToMatchId[player.UserId] = nil
+	for i, member in ipairs(match.Players) do
+		if member == player then
+			table.remove(match.Players, i)
+			break
+		end
+	end
+
+	if player.Parent then
+		teleportPlayer(player, lobbySpawnCFrame)
+		if match.State.Status == "Active" or match.State.Status == "Countdown" then
+			local returnedState = table.clone(match.State)
+			returnedState.Status = "Completed"
+			Network.FireClient("MatchStateUpdated", player, returnedState, match.Config)
+		end
+	end
+
+	if #match.Players == 0 then
+		if match.State.Status == "Active" or match.State.Status == "Countdown" then
+			match.State.Status = "Completed"
+		end
+		cleanupMatchArena(matchId, match)
+	end
+end
+
 --[[
 	Starts a new Neighborhood round for a 1-4 player party.
 ]]
@@ -626,8 +755,12 @@ function MatchService:OnNPCResolved(
 
 	Network.FireClients("MatchStateUpdated", match.Players, state, match.Config)
 
-	-- Win condition: all houses on the street cleared!
-	if state.CurrentHouse >= state.TotalHouses or state.ResolvedNPCs >= state.TotalNPCs then
+	if match.Config.IsTutorial then
+		if onTutorialNPCResolvedCallback then
+			onTutorialNPCResolvedCallback(matchId, actor, npcData, evaluation)
+		end
+	elseif state.CurrentHouse >= state.TotalHouses or state.ResolvedNPCs >= state.TotalNPCs then
+		-- Win condition: all houses on the street cleared!
 		self:EndMatch(matchId, "Completed")
 		return
 	end
@@ -658,10 +791,8 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 
 	match.State.Status = finalStatus
 
-	-- Cancel hazard patrol threads & tear down interactive house connections
-	for _, thread in ipairs(match.HazardThreads) do
-		task.cancel(thread)
-	end
+	-- Cancel hazard patrol threads (never cancelling the current thread) & tear down house connections
+	cancelHazardThreads(match)
 	HouseService:CleanupMatch(matchId)
 
 	-- Compute base rewards for the squad
@@ -683,22 +814,30 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 		end
 	end
 
-	-- Schedule return to Main Lobby & arena cleanup
-	task.delay(GameConfig.PostRoundReturnDelaySeconds, function()
+	local function returnRemainingPlayersAndCleanup()
+		if activeMatches[matchId] ~= match then
+			return
+		end
 		for index, player in ipairs(match.Players) do
-			playerToMatchId[player.UserId] = nil
+			if playerToMatchId[player.UserId] == matchId then
+				playerToMatchId[player.UserId] = nil
+			end
 			if player and player.Parent then
 				local offset = Vector3.new((index - 2.5) * 4, 0, 0)
 				teleportPlayer(player, lobbySpawnCFrame + offset)
 			end
 		end
+		table.clear(match.Players)
+		cleanupMatchArena(matchId, match)
+	end
 
-		NPCService:CleanupMatchNPCs(matchId)
-		if match.Neighborhood.Model and match.Neighborhood.Model.Parent then
-			match.Neighborhood.Model:Destroy()
-		end
-		activeMatches[matchId] = nil
-	end)
+	-- When caught / failed (e.g., 3 noise strikes), teleport squad back to the Lobby immediately
+	if finalStatus == "Failed" then
+		returnRemainingPlayersAndCleanup()
+	else
+		-- Schedule return to Main Lobby & arena cleanup after victory celebration
+		task.delay(GameConfig.PostRoundReturnDelaySeconds, returnRemainingPlayersAndCleanup)
+	end
 end
 
 function MatchService:Init()
@@ -709,9 +848,37 @@ function MatchService:Init()
 	HouseService:SetOnHouseNoiseCallback(function(matchId, player, noiseDelta, reason)
 		self:AddNoise(matchId, player, noiseDelta, reason)
 	end)
+
+	Network.OnServerEvent("ReturnToLobby", function(player: Player)
+		self:ReturnPlayerToLobby(player)
+	end)
 end
 
 function MatchService:Start()
+	Players.PlayerRemoving:Connect(function(player: Player)
+		local matchId = playerToMatchId[player.UserId]
+		if not matchId then
+			return
+		end
+		playerToMatchId[player.UserId] = nil
+		local match = activeMatches[matchId]
+		if not match then
+			return
+		end
+		for i, member in ipairs(match.Players) do
+			if member == player then
+				table.remove(match.Players, i)
+				break
+			end
+		end
+		if #match.Players == 0 and not match.Config.IsTutorial then
+			if match.State.Status == "Active" or match.State.Status == "Countdown" then
+				match.State.Status = "Completed"
+			end
+			cleanupMatchArena(matchId, match)
+		end
+	end)
+
 	-- 1-second timer, indoor running noise, passive noise decay, and timeout tick
 	local accumulator = 0
 	RunService.Heartbeat:Connect(function(dt: number)
@@ -777,7 +944,7 @@ function MatchService:Start()
 				if match.State.Status == "Active" then
 					Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
 
-					if match.State.ElapsedTime >= match.Config.TimeLimitSeconds then
+					if not match.Config.IsTutorial and match.State.ElapsedTime >= match.Config.TimeLimitSeconds then
 						if match.State.CurrentHouse < match.State.TotalHouses then
 							match.State.FailureReason = "Time expired before all houses were cleared!"
 							self:EndMatch(matchId, "Failed")

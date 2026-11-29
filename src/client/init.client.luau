@@ -15,12 +15,14 @@ local UIController = require(ControllersFolder:WaitForChild("UIController"))
 local ShopController = require(ControllersFolder:WaitForChild("ShopController"))
 local LobbyController = require(ControllersFolder:WaitForChild("LobbyController"))
 local InteractionController = require(ControllersFolder:WaitForChild("InteractionController"))
+local TutorialController = require(ControllersFolder:WaitForChild("TutorialController"))
 
 local orderedControllers: { { Name: string, Module: any } } = {
 	{ Name = "UIController", Module = UIController },
 	{ Name = "ShopController", Module = ShopController },
 	{ Name = "LobbyController", Module = LobbyController },
 	{ Name = "InteractionController", Module = InteractionController },
+	{ Name = "TutorialController", Module = TutorialController },
 }
 
 -- 1. Connect to Network Remotes

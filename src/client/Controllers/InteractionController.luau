@@ -36,6 +36,8 @@ type TrackedNPC = {
 	HasEverBeenSpotted: boolean,
 	LastSeenClock: number,
 	SpottedFlashUntil: number,
+	HasScheduledResolveHide: boolean,
+	BillboardHiddenAfterResolve: boolean,
 }
 
 type ActiveInteractiveSession = {
@@ -44,6 +46,7 @@ type ActiveInteractiveSession = {
 	Category: Types.ActionCategory,
 	ItemId: Types.ActionItemId,
 	ItemDef: Types.ActionItemDefinition,
+	PromptType: Types.InteractionPromptType,
 	CurrentTaps: number,
 	RequiredTaps: number,
 	IsExecutingPayoff: boolean,
@@ -51,6 +54,17 @@ type ActiveInteractiveSession = {
 	SavedJumpPower: number,
 	SavedAutoRotate: boolean,
 	ClientHeldProp: Instance?,
+	-- Minigame runtime state
+	StartedAt: number,
+	BarValue: number,
+	BarDirection: number,
+	IsHolding: boolean,
+	HoldHasStarted: boolean,
+	RhythmNotes: { number },
+	RhythmIndex: number,
+	RhythmMistakes: number,
+	MinigameConn: RBXScriptConnection?,
+	BaseCamCFrame: CFrame?,
 }
 
 local DISGUISE_MAX_FLOOR_DELTA_STUDS = 7
@@ -78,6 +92,15 @@ local interactiveSubLabel: TextLabel
 local interactiveProgressLabel: TextLabel
 local interactiveActionBtn: TextButton
 local interactiveCancelBtn: TextButton
+
+-- Minigame Overlay Widgets
+local minigameTrack: Frame
+local minigameGreatZone: Frame
+local minigamePerfectZone: Frame
+local minigameFillBar: Frame
+local minigameNeedle: Frame
+local rhythmContainer: Frame
+local rhythmPads: { TextButton } = {}
 
 local function addCorner(parent: GuiObject, radius: number)
 	local corner = Instance.new("UICorner")
@@ -132,12 +155,12 @@ local function setNPCLocalVisibility(record: TrackedNPC, visible: boolean)
 		end
 	end
 
-	record.Billboard.Enabled = visible
+	local isResolved = model:GetAttribute("IsResolved") == true
+	record.Billboard.Enabled = visible and not (isResolved and record.BillboardHiddenAfterResolve)
 
 	local hrp = model.PrimaryPart
 	local prompt = if hrp then hrp:FindFirstChild("NPCActionPrompt") :: ProximityPrompt? else nil
 	if prompt then
-		local isResolved = model:GetAttribute("IsResolved") == true
 		local inActionBy = model:GetAttribute("InActionBy")
 		prompt.Enabled = visible and (not isResolved) and (inActionBy == nil) and (activeSession == nil)
 	end
@@ -348,6 +371,8 @@ local function attachNPCBillboard(npcModel: Model)
 		HasEverBeenSpotted = false,
 		LastSeenClock = 0,
 		SpottedFlashUntil = 0,
+		HasScheduledResolveHide = false,
+		BillboardHiddenAfterResolve = false,
 	}
 	trackedNPCs[npcModel] = record
 
@@ -359,14 +384,23 @@ local function attachNPCBillboard(npcModel: Model)
 		refreshNPCBillboard(record)
 		if npcModel:GetAttribute("IsResolved") == true then
 			record.IsCurrentlyVisible = true
+			if not record.HasScheduledResolveHide then
+				record.HasScheduledResolveHide = true
+				-- Briefly show reaction dialog during the payoff animation, then hide it
+				bGui.AlwaysOnTop = false
+				TweenService:Create(
+					bGui,
+					TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{ Size = UDim2.fromOffset(340, 118), StudsOffset = Vector3.new(0, 4.1, 0) }
+				):Play()
+				task.delay(1.8, function()
+					if record.Model.Parent then
+						record.BillboardHiddenAfterResolve = true
+						record.Billboard.Enabled = false
+					end
+				end)
+			end
 			setNPCLocalVisibility(record, true)
-			-- Expand billboard slightly on resolution so thankful/shock dialogue stands out clearly
-			bGui.AlwaysOnTop = true
-			TweenService:Create(
-				bGui,
-				TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{ Size = UDim2.fromOffset(340, 118), StudsOffset = Vector3.new(0, 4.1, 0) }
-			):Play()
 		end
 	end)
 end
@@ -434,17 +468,113 @@ local function createClientHeldProp(
 		blueBar.Parent = propModel
 
 	elseif itemId == "CoalLauncher" then
-		-- Shoulder-Mounted Coal Cannon
+		-- Detailed Shoulder-Mounted Coal Cannon (iron barrel + gold muzzle ring + wood stock)
 		local barrel = Instance.new("Part")
 		barrel.Name = "CoalCannonBarrel"
 		barrel.Shape = Enum.PartType.Cylinder
-		barrel.Size = Vector3.new(4.2, 1.4, 1.4)
-		barrel.Color = Color3.fromRGB(45, 50, 60)
+		barrel.Size = Vector3.new(4.4, 1.35, 1.35)
+		barrel.Color = Color3.fromRGB(42, 46, 56)
 		barrel.Material = Enum.Material.Metal
-		barrel.CFrame = (myRoot.CFrame * CFrame.new(1.3, 1.3, -1.6)) * CFrame.Angles(0, math.rad(90), 0)
+		barrel.CFrame = (myRoot.CFrame * CFrame.new(1.35, 1.25, -1.6)) * CFrame.Angles(0, math.rad(90), 0)
 		barrel.Anchored = true
 		barrel.CanCollide = false
 		barrel.Parent = propModel
+
+		local muzzleRing = Instance.new("Part")
+		muzzleRing.Name = "CoalCannonMuzzle"
+		muzzleRing.Shape = Enum.PartType.Cylinder
+		muzzleRing.Size = Vector3.new(0.45, 1.55, 1.55)
+		muzzleRing.Color = Color3.fromRGB(240, 185, 55)
+		muzzleRing.Material = Enum.Material.Metal
+		muzzleRing.CFrame = (myRoot.CFrame * CFrame.new(1.35, 1.25, -3.7)) * CFrame.Angles(0, math.rad(90), 0)
+		muzzleRing.Anchored = true
+		muzzleRing.CanCollide = false
+		muzzleRing.Parent = propModel
+
+	elseif itemId == "CandyPunch" then
+		-- Giant Peppermint-Striped Boxing Glove pulled back in wind-up stance
+		local gloveCF = myRoot.CFrame * CFrame.new(1.5, 0.5, -1.2)
+		local fist = Instance.new("Part")
+		fist.Name = "HeldCandyFist"
+		fist.Shape = Enum.PartType.Ball
+		fist.Size = Vector3.new(2.3, 2.0, 2.5)
+		fist.Color = Color3.fromRGB(235, 38, 62)
+		fist.Material = Enum.Material.SmoothPlastic
+		fist.CFrame = gloveCF
+		fist.Anchored = true
+		fist.CanCollide = false
+		fist.Parent = propModel
+
+		local stripe = Instance.new("Part")
+		stripe.Name = "HeldCandyStripe"
+		stripe.Size = Vector3.new(2.38, 0.6, 1.8)
+		stripe.Color = Color3.fromRGB(252, 252, 255)
+		stripe.Material = Enum.Material.SmoothPlastic
+		stripe.CFrame = gloveCF
+		stripe.Anchored = true
+		stripe.CanCollide = false
+		stripe.Parent = propModel
+
+		local cuff = Instance.new("Part")
+		cuff.Name = "HeldCandyCuff"
+		cuff.Shape = Enum.PartType.Cylinder
+		cuff.Size = Vector3.new(0.8, 1.5, 1.5)
+		cuff.Color = Color3.fromRGB(255, 212, 60)
+		cuff.Material = Enum.Material.Metal
+		cuff.CFrame = (gloveCF * CFrame.new(0, 0, 1.25)) * CFrame.Angles(0, math.rad(90), 0)
+		cuff.Anchored = true
+		cuff.CanCollide = false
+		cuff.Parent = propModel
+
+	elseif itemId == "GiftMummyWrap" then
+		-- Festive Wrapping-Paper Spool held out toward the target
+		local spool = Instance.new("Part")
+		spool.Name = "WrappingSpool"
+		spool.Shape = Enum.PartType.Cylinder
+		spool.Size = Vector3.new(2.6, 1.15, 1.15)
+		spool.Color = Color3.fromRGB(230, 48, 72)
+		spool.Material = Enum.Material.Fabric
+		spool.CFrame = myRoot.CFrame * CFrame.new(0, 0.7, -2.2)
+		spool.Anchored = true
+		spool.CanCollide = false
+		spool.Parent = propModel
+
+	elseif itemId == "NoisySaxophone" then
+		-- Curved Golden Brass Saxophone
+		local saxCF = myRoot.CFrame * CFrame.new(0.4, 0.7, -2.0)
+		local tube = Instance.new("Part")
+		tube.Name = "HeldSaxTube"
+		tube.Size = Vector3.new(0.45, 2.2, 0.45)
+		tube.Color = Color3.fromRGB(245, 198, 55)
+		tube.Material = Enum.Material.Metal
+		tube.CFrame = saxCF * CFrame.Angles(0, 0, math.rad(-15))
+		tube.Anchored = true
+		tube.CanCollide = false
+		tube.Parent = propModel
+
+		local bell = Instance.new("Part")
+		bell.Name = "HeldSaxBell"
+		bell.Shape = Enum.PartType.Cylinder
+		bell.Size = Vector3.new(0.85, 1.2, 1.2)
+		bell.Color = Color3.fromRGB(255, 215, 75)
+		bell.Material = Enum.Material.Metal
+		bell.CFrame = (saxCF * CFrame.new(0.75, -0.5, 0)) * CFrame.Angles(0, 0, math.rad(70))
+		bell.Anchored = true
+		bell.CanCollide = false
+		bell.Parent = propModel
+
+	elseif itemId == "OversizedTeddy" then
+		-- Compact Teddy Plushie that scales up live during HoldCharge!
+		local bear = Instance.new("Part")
+		bear.Name = "HeldInflatingTeddy"
+		bear.Shape = Enum.PartType.Ball
+		bear.Size = Vector3.new(1.5, 1.7, 1.4)
+		bear.Color = Color3.fromRGB(185, 115, 62)
+		bear.Material = Enum.Material.Fabric
+		bear.CFrame = myRoot.CFrame * CFrame.new(0, 0.6, -2.3)
+		bear.Anchored = true
+		bear.CanCollide = false
+		bear.Parent = propModel
 
 	else
 		local heldPart = Instance.new("Part")
@@ -464,12 +594,13 @@ end
 
 --[[
 	Frames the player's camera onto the interaction stage between the player and NPC,
-	ensuring no interior house walls block the camera view.
+	using custom action angles where needed (e.g., over-the-left-shoulder for CoalLauncher)
+	and ensuring no interior house walls block the camera view.
 ]]
-local function focusCameraOnInteraction(playerRoot: BasePart, npcRoot: BasePart)
+local function focusCameraOnInteraction(playerRoot: BasePart, npcRoot: BasePart, itemId: Types.ActionItemId): CFrame?
 	local camera = Workspace.CurrentCamera
 	if not camera then
-		return
+		return nil
 	end
 
 	local pPos = playerRoot.Position
@@ -484,9 +615,21 @@ local function focusCameraOnInteraction(playerRoot: BasePart, npcRoot: BasePart)
 	end
 	local rightVec = flatForward:Cross(Vector3.new(0, 1, 0)).Unit
 
+	local lookTarget = midPoint
 	local desiredCamPos = midPoint + (rightVec * 7.5) - (flatForward * 2.5) + Vector3.new(0, 3.8, 0)
 
-	-- Raycast from midpoint to desiredCamPos so interior room dividers never block the locked camera
+	if itemId == "CoalLauncher" then
+		-- Over-the-left-shoulder wide 3/4 view so the right-shoulder cannon never blocks the shot
+		-- and the NPC launch trajectory is clearly visible!
+		lookTarget = nPos + (flatForward * 2.2) + Vector3.new(0, 1.5, 0)
+		desiredCamPos = pPos - (rightVec * 4.8) - (flatForward * 6.0) + Vector3.new(0, 3.4, 0)
+	elseif itemId == "CandyPunch" then
+		-- Dynamic 3/4 angle showcasing the right-hand peppermint glove wind-up and uppercut KO
+		lookTarget = midPoint + Vector3.new(0, 0.3, 0)
+		desiredCamPos = midPoint + (rightVec * 6.2) - (flatForward * 4.2) + Vector3.new(0, 2.6, 0)
+	end
+
+	-- Raycast from lookTarget to desiredCamPos so interior room dividers never block the locked camera
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local exclude: { Instance } = { npcRoot.Parent :: Instance }
@@ -495,19 +638,45 @@ local function focusCameraOnInteraction(playerRoot: BasePart, npcRoot: BasePart)
 	end
 	rayParams.FilterDescendantsInstances = exclude
 
-	local dir = desiredCamPos - midPoint
-	local hit = Workspace:Raycast(midPoint, dir, rayParams)
+	local dir = desiredCamPos - lookTarget
+	local hit = Workspace:Raycast(lookTarget, dir, rayParams)
 	if hit then
-		-- Pull camera slightly inside the room wall
-		desiredCamPos = midPoint + dir.Unit * math.max(3.5, hit.Distance - 1.0)
+		desiredCamPos = lookTarget + dir.Unit * math.max(3.8, hit.Distance - 1.0)
 	end
 
+	local targetCF = CFrame.lookAt(desiredCamPos, lookTarget)
 	camera.CameraType = Enum.CameraType.Scriptable
 	TweenService:Create(
 		camera,
 		TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-		{ CFrame = CFrame.lookAt(desiredCamPos, midPoint) }
+		{ CFrame = targetCF }
 	):Play()
+	return targetCF
+end
+
+--[[
+	Triggers a brief procedural camera impact shake for heavy punishments (CoalLauncher, CandyPunch).
+]]
+local function playCameraImpactShake(baseCF: CFrame?, intensity: number)
+	local camera = Workspace.CurrentCamera
+	if not camera or not baseCF then
+		return
+	end
+	task.spawn(function()
+		for i = 1, 6 do
+			if not activeSession or camera.CameraType ~= Enum.CameraType.Scriptable then
+				break
+			end
+			local decay = (7 - i) / 6
+			local rx = (math.random() - 0.5) * intensity * decay
+			local ry = (math.random() - 0.5) * intensity * decay
+			camera.CFrame = baseCF * CFrame.new(rx, ry, 0)
+			task.wait(0.03)
+		end
+		if activeSession and camera.CameraType == Enum.CameraType.Scriptable then
+			camera.CFrame = baseCF
+		end
+	end)
 end
 
 --[[
@@ -520,6 +689,21 @@ local function endInteractiveSession(sendCancelToServer: boolean)
 	end
 	activeSession = nil
 	interactiveFrame.Visible = false
+	minigameTrack.Visible = false
+	rhythmContainer.Visible = false
+
+	if session.MinigameConn then
+		session.MinigameConn:Disconnect()
+		session.MinigameConn = nil
+	end
+
+	if session.IsExecutingPayoff then
+		local tracked = trackedNPCs[session.NPCModel]
+		if tracked then
+			tracked.BillboardHiddenAfterResolve = true
+			tracked.Billboard.Enabled = false
+		end
+	end
 
 	if session.ClientHeldProp and session.ClientHeldProp.Parent then
 		session.ClientHeldProp:Destroy()
@@ -543,67 +727,76 @@ local function endInteractiveSession(sendCancelToServer: boolean)
 	end
 end
 
+local RHYTHM_PAD_LABELS = { "[A] 🎵 DO", "[S] 🎶 RE", "[D] 🎷 MI" }
+local RHYTHM_PAD_COLORS = {
+	Color3.fromRGB(65, 165, 255),
+	Color3.fromRGB(245, 185, 45),
+	Color3.fromRGB(235, 75, 115),
+}
+
+local function updateRhythmPadVisuals(session: ActiveInteractiveSession)
+	local targetPad = session.RhythmNotes[session.RhythmIndex]
+	for idx, pad in ipairs(rhythmPads) do
+		local isTarget = (idx == targetPad)
+		pad.BackgroundColor3 = if isTarget then RHYTHM_PAD_COLORS[idx] else Color3.fromRGB(40, 48, 68)
+		pad.TextColor3 = if isTarget then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(165, 175, 195)
+		local stroke = pad:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Thickness = if isTarget then 3.5 else 1.5
+			stroke.Color = if isTarget then Color3.fromRGB(255, 240, 120) else Color3.fromRGB(95, 105, 130)
+		end
+	end
+end
+
 --[[
-	Executes Stage 2 of the interactive sequence when the player completes the interactive prompt
-	(e.g., presses "💥 BOOM!" or "🎮 HAND OVER PS5!").
+	Completes Stage 2 of the interactive sequence after a button press or minigame finishes,
+	playing held-prop payoff animations, camera shake, and firing ExecuteNPCAction with quality.
 ]]
-function InteractionController:OnInteractivePromptActivated()
+function InteractionController:CompleteInteractivePayoff(quality: Types.MinigameQuality)
 	local session = activeSession
 	if not session or session.IsExecutingPayoff then
 		return
 	end
 
-	session.CurrentTaps += 1
-
-	-- Pulse button animation on every press/tap
-	interactiveActionBtn.Size = UDim2.fromOffset(390, 68)
-	TweenService:Create(
-		interactiveActionBtn,
-		TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-		{ Size = UDim2.fromOffset(370, 62) }
-	):Play()
-
-	-- If this is a multi-tap interactive action (Saxophone solo or Mummy Wrap), check tap count
-	if session.CurrentTaps < session.RequiredTaps then
-		interactiveProgressLabel.Text = string.format(
-			"⚡ KEEP TAPPING! (%d / %d) — Press [SPACE] or Click!",
-			session.CurrentTaps,
-			session.RequiredTaps
-		)
-		-- Jiggle held prop on each tap
-		if session.ClientHeldProp then
-			for _, part in ipairs(session.ClientHeldProp:GetDescendants()) do
-				if part:IsA("BasePart") then
-					TweenService:Create(
-						part,
-						TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true),
-						{ CFrame = part.CFrame * CFrame.new(0, 0.45, 0) * CFrame.Angles(0, math.rad(20), 0) }
-					):Play()
-				end
-			end
-		end
-		return
+	session.IsExecutingPayoff = true
+	if session.MinigameConn then
+		session.MinigameConn:Disconnect()
+		session.MinigameConn = nil
 	end
 
-	-- Interactive prompt satisfied! Transition to Locked Animation Payoff phase
-	session.IsExecutingPayoff = true
 	interactiveActionBtn.Visible = false
 	interactiveCancelBtn.Visible = false
+	minigameTrack.Visible = false
+	rhythmContainer.Visible = false
 
-	-- Animate the player's held prop before server payoff (e.g., plunger slam or PS5 handover)
+	-- Animate the player's held prop before server payoff
 	if session.ClientHeldProp then
 		local npcRoot = session.NPCModel.PrimaryPart
 		for _, part in ipairs(session.ClientHeldProp:GetDescendants()) do
 			if part:IsA("BasePart") then
 				if session.ItemId == "ExplosiveFruitcake" and part.Name == "BoomButtonTop" then
-					-- Slam the yellow BOOM plunger down!
+					-- Untouched: Slam the yellow BOOM plunger down!
 					TweenService:Create(
 						part,
 						TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.In),
 						{ CFrame = part.CFrame * CFrame.new(-0.45, 0, 0) }
 					):Play()
+				elseif session.ItemId == "CoalLauncher" then
+					-- Recoil kickback on shoulder cannon barrel & muzzle ring
+					TweenService:Create(
+						part,
+						TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, true),
+						{ CFrame = part.CFrame * CFrame.new(-1.1, 0.25, 0) }
+					):Play()
+				elseif session.ItemId == "CandyPunch" and npcRoot then
+					-- Rocket the held peppermint glove forward toward the NPC!
+					TweenService:Create(
+						part,
+						TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+						{ CFrame = npcRoot.CFrame * CFrame.new(0, 0.8, -1.2) }
+					):Play()
 				elseif session.Category == "Gift" and npcRoot then
-					-- Smoothly hand the PS5 / Gift box forward toward the NPC
+					-- Smoothly hand the Gift box forward toward the NPC
 					TweenService:Create(
 						part,
 						TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -614,23 +807,49 @@ function InteractionController:OnInteractivePromptActivated()
 		end
 	end
 
+	-- Camera impact shake on heavy knockback punishments
+	if session.ItemId == "CoalLauncher" then
+		playCameraImpactShake(session.BaseCamCFrame, if quality == "Perfect" then 0.85 else 0.55)
+	elseif session.ItemId == "CandyPunch" then
+		task.delay(0.12, function()
+			if activeSession == session then
+				playCameraImpactShake(session.BaseCamCFrame, if quality == "Perfect" then 0.95 else 0.6)
+			end
+		end)
+	end
+
+	local qualityBadge = ""
+	if session.PromptType ~= "PressButton" then
+		if quality == "Perfect" then
+			qualityBadge = "  🌟 PERFECT! (+30%)"
+		elseif quality == "Great" then
+			qualityBadge = "  ✨ GREAT! (+15%)"
+		end
+	end
+
 	if session.ItemId == "ExplosiveFruitcake" then
 		interactiveHeaderLabel.Text = "💥 KA-BOOM!! FRUITCAKE DETONATED!"
 		interactiveSubLabel.Text = "Direct hit! Watch them fly!"
+	elseif session.ItemId == "CandyPunch" then
+		interactiveHeaderLabel.Text = "🥊 CANDY CANE KO!!" .. qualityBadge
+		interactiveSubLabel.Text = "Peppermint haymaker connected! Watch them fly!"
+	elseif session.ItemId == "CoalLauncher" then
+		interactiveHeaderLabel.Text = "☄️ COAL CANNON BLAST!!" .. qualityBadge
+		interactiveSubLabel.Text = "Direct hit! Launched across the room!"
 	elseif session.ItemId == "CoalInDisguise" then
-		interactiveHeaderLabel.Text = "🎮 PS5 DELIVERED! CHRISTMAS SAVED!"
+		interactiveHeaderLabel.Text = "🎮 PS5 DELIVERED! CHRISTMAS SAVED!" .. qualityBadge
 		interactiveSubLabel.Text = '💬 "' .. tostring(session.ItemDef.CustomThankfulDialogue or "THANK YOU SANTA!!") .. '"'
 	elseif session.Category == "Gift" then
-		interactiveHeaderLabel.Text = string.format("%s %s DELIVERED!", session.ItemDef.Icon, session.ItemDef.DisplayName)
+		interactiveHeaderLabel.Text = string.format("%s %s DELIVERED!%s", session.ItemDef.Icon, session.ItemDef.DisplayName, qualityBadge)
 		interactiveSubLabel.Text = '💬 "' .. tostring(session.ItemDef.CustomThankfulDialogue or "HOORAY! Thank you Santa!") .. '"'
 	else
-		interactiveHeaderLabel.Text = string.format("%s %s UNLEASHED!", session.ItemDef.Icon, session.ItemDef.DisplayName)
+		interactiveHeaderLabel.Text = string.format("%s %s UNLEASHED!%s", session.ItemDef.Icon, session.ItemDef.DisplayName, qualityBadge)
 		interactiveSubLabel.Text = "Naughty justice served!"
 	end
 	interactiveProgressLabel.Text = "🎬 Playing locked reaction animation..."
 
 	-- Fire authoritative execution to NPCService
-	Network.FireServer("ExecuteNPCAction", session.NPCId, session.Category, session.ItemId)
+	Network.FireServer("ExecuteNPCAction", session.NPCId, session.Category, session.ItemId, quality)
 
 	-- Keep player and camera locked for the payoff animation duration, then unlock
 	local duration = session.ItemDef.AnimationDuration or 1.5
@@ -642,9 +861,156 @@ function InteractionController:OnInteractivePromptActivated()
 end
 
 --[[
+	Handles press/tap inputs during Stage 1 (PressButton, TimingBar, MashFill, or HoldCharge start).
+]]
+function InteractionController:OnInteractivePromptActivated()
+	local session = activeSession
+	if not session or session.IsExecutingPayoff then
+		return
+	end
+
+	-- Pulse button animation on press
+	interactiveActionBtn.Size = UDim2.fromOffset(390, 56)
+	TweenService:Create(
+		interactiveActionBtn,
+		TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Size = UDim2.fromOffset(370, 52) }
+	):Play()
+
+	if session.PromptType == "PressButton" then
+		-- Untouched flow for ExplosiveFruitcake
+		self:CompleteInteractivePayoff("Normal")
+		return
+	end
+
+	if session.PromptType == "TimingBar" then
+		local distFromCenter = math.abs(session.BarValue - 0.5)
+		local sweetHalf = (session.ItemDef.SweetSpotWidth or 0.26) * 0.5
+		local quality: Types.MinigameQuality = if distFromCenter <= (sweetHalf * 0.42)
+			then "Perfect"
+			elseif distFromCenter <= sweetHalf then "Great"
+			else "Normal"
+		self:CompleteInteractivePayoff(quality)
+		return
+	end
+
+	if session.PromptType == "HoldCharge" then
+		session.IsHolding = true
+		session.HoldHasStarted = true
+		interactiveProgressLabel.Text = "🔥 CHARGING... RELEASE IN THE HIGHLIGHTED ZONE!"
+		return
+	end
+
+	if session.PromptType == "MashFill" then
+		session.CurrentTaps += 1
+		local stepGain = 1 / math.max(4, session.RequiredTaps)
+		session.BarValue = math.clamp(session.BarValue + stepGain, 0, 1)
+
+		-- Spin held wrapping spool faster on each mash tap!
+		if session.ClientHeldProp then
+			for _, part in ipairs(session.ClientHeldProp:GetDescendants()) do
+				if part:IsA("BasePart") then
+					TweenService:Create(
+						part,
+						TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ CFrame = part.CFrame * CFrame.Angles(0, math.rad(75), 0) }
+					):Play()
+				end
+			end
+		end
+
+		if session.BarValue >= 0.99 then
+			local elapsed = os.clock() - session.StartedAt
+			local quality: Types.MinigameQuality = if elapsed <= 1.85
+				then "Perfect"
+				elseif elapsed <= 3.0 then "Great"
+				else "Normal"
+			self:CompleteInteractivePayoff(quality)
+		else
+			interactiveProgressLabel.Text = string.format(
+				"🎀 KEEP MASHING! %d%% — Tap [SPACE] or Click!",
+				math.floor(session.BarValue * 100)
+			)
+		end
+	end
+end
+
+--[[
+	Handles key/button release for HoldCharge minigames (OversizedTeddy & CandyPunch).
+]]
+function InteractionController:OnHoldReleased()
+	local session = activeSession
+	if not session or session.IsExecutingPayoff or session.PromptType ~= "HoldCharge" then
+		return
+	end
+	if not session.HoldHasStarted or not session.IsHolding then
+		return
+	end
+	session.IsHolding = false
+
+	local targetMin = session.ItemDef.HoldTargetMin or 0.66
+	local targetMax = session.ItemDef.HoldTargetMax or 0.90
+	local targetCenter = (targetMin + targetMax) * 0.5
+	local halfBand = (targetMax - targetMin) * 0.5
+
+	local quality: Types.MinigameQuality = if math.abs(session.BarValue - targetCenter) <= (halfBand * 0.45)
+		then "Perfect"
+		elseif session.BarValue >= targetMin and session.BarValue <= targetMax then "Great"
+		else "Normal"
+
+	self:CompleteInteractivePayoff(quality)
+end
+
+--[[
+	Handles hitting one of the 3 jazz note pads (1=A, 2=S, 3=D) in RhythmSequence.
+]]
+function InteractionController:OnRhythmPadHit(padIndex: number)
+	local session = activeSession
+	if not session or session.IsExecutingPayoff or session.PromptType ~= "RhythmSequence" then
+		return
+	end
+
+	local expected = session.RhythmNotes[session.RhythmIndex]
+	if padIndex == expected then
+		session.RhythmIndex += 1
+		-- Jiggle held saxophone on each note hit!
+		if session.ClientHeldProp then
+			for _, part in ipairs(session.ClientHeldProp:GetDescendants()) do
+				if part:IsA("BasePart") then
+					TweenService:Create(
+						part,
+						TweenInfo.new(0.1, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, true),
+						{ CFrame = part.CFrame * CFrame.new(0, 0.35, -0.25) * CFrame.Angles(0, 0, math.rad(10)) }
+					):Play()
+				end
+			end
+		end
+
+		if session.RhythmIndex > #session.RhythmNotes then
+			local elapsed = os.clock() - session.StartedAt
+			local quality: Types.MinigameQuality = if session.RhythmMistakes == 0 and elapsed <= 2.4
+				then "Perfect"
+				elseif session.RhythmMistakes <= 1 then "Great"
+				else "Normal"
+			self:CompleteInteractivePayoff(quality)
+		else
+			updateRhythmPadVisuals(session)
+			interactiveProgressLabel.Text = string.format(
+				"🎷 NICE NOTE! (%d / %d) — Hit the next highlighted pad!",
+				session.RhythmIndex - 1,
+				#session.RhythmNotes
+			)
+		end
+	else
+		session.RhythmMistakes += 1
+		interactiveProgressLabel.Text = "🎵 Oops! Hit the glowing highlighted note pad!"
+	end
+end
+
+--[[
 	Enters Stage 1 of the Interactive Locked Action Sequence:
 	Locks player movement, aligns player & camera with the NPC, spawns the staged props,
-	and displays the interactive prompt button (e.g. "💥 BOOM!" or "🎮 HAND OVER PS5!").
+	and displays the interactive prompt / minigame overlay.
 ]]
 function InteractionController:BeginInteractiveAction(
 	npcModel: Model,
@@ -695,22 +1061,31 @@ function InteractionController:BeginInteractiveAction(
 	else
 		flatDir = flatDir.Unit
 	end
-	local idealDist = 6.2
+	local idealDist = if itemId == "CoalLauncher" then 7.2 else 6.2
 	local stagedPlayerPos = Vector3.new(npcPos.X, myRoot.Position.Y, npcPos.Z) + (flatDir * idealDist)
 	myRoot.CFrame = CFrame.lookAt(stagedPlayerPos, Vector3.new(npcPos.X, myRoot.Position.Y, npcPos.Z))
 
 	-- Spawn client held prop & focus camera
 	local heldProp = createClientHeldProp(character, category, itemId, itemDef.AccentColor)
-	focusCameraOnInteraction(myRoot, npcRoot)
+	local baseCamCF = focusCameraOnInteraction(myRoot, npcRoot, itemId)
 
-	local requiredTaps = if itemDef.PromptType == "TapRepeatedly" then (itemDef.RequiredTaps or 3) else 1
+	local promptType = itemDef.PromptType
+	local requiredTaps = itemDef.RequiredTaps or 5
+	local rhythmNotes = { math.random(1, 3), math.random(1, 3), math.random(1, 3) }
+	if rhythmNotes[2] == rhythmNotes[1] then
+		rhythmNotes[2] = (rhythmNotes[2] % 3) + 1
+	end
+	if rhythmNotes[3] == rhythmNotes[2] then
+		rhythmNotes[3] = (rhythmNotes[3] % 3) + 1
+	end
 
-	activeSession = {
+	local session: ActiveInteractiveSession = {
 		NPCModel = npcModel,
 		NPCId = npcId,
 		Category = category,
 		ItemId = itemId,
 		ItemDef = itemDef,
+		PromptType = promptType,
 		CurrentTaps = 0,
 		RequiredTaps = requiredTaps,
 		IsExecutingPayoff = false,
@@ -718,7 +1093,18 @@ function InteractionController:BeginInteractiveAction(
 		SavedJumpPower = savedJumpPower,
 		SavedAutoRotate = savedAutoRotate,
 		ClientHeldProp = heldProp,
+		StartedAt = os.clock(),
+		BarValue = if promptType == "TimingBar" then 0.05 else 0,
+		BarDirection = 1,
+		IsHolding = false,
+		HoldHasStarted = false,
+		RhythmNotes = rhythmNotes,
+		RhythmIndex = 1,
+		RhythmMistakes = 0,
+		MinigameConn = nil,
+		BaseCamCFrame = baseCamCF,
 	}
+	activeSession = session
 
 	-- Populate & display Interactive Action HUD Overlay
 	local npcName = tostring(npcModel:GetAttribute("NPCName") or npcModel.Name)
@@ -726,16 +1112,142 @@ function InteractionController:BeginInteractiveAction(
 	interactiveHeaderLabel.TextColor3 = itemDef.AccentColor
 	interactiveSubLabel.Text = itemDef.PromptSubText
 
-	if requiredTaps > 1 then
-		interactiveProgressLabel.Text = string.format("⚡ TAPS REQUIRED: 0 / %d  (Press [SPACE] or Click button!)", requiredTaps)
-	else
-		interactiveProgressLabel.Text = "⚡ Press [SPACE / E] or Click the button below to execute!"
-	end
-
-	interactiveActionBtn.Text = string.format("%s  [SPACE]", itemDef.PromptButtonText)
-	interactiveActionBtn.BackgroundColor3 = itemDef.AccentColor
+	minigameTrack.Visible = false
+	rhythmContainer.Visible = false
 	interactiveActionBtn.Visible = true
 	interactiveCancelBtn.Visible = true
+
+	if promptType == "PressButton" then
+		-- Untouched layout for ExplosiveFruitcake
+		interactiveFrame.Size = UDim2.fromOffset(540, 195)
+		interactiveActionBtn.Position = UDim2.new(0.42, 0, 0, 112)
+		interactiveActionBtn.Size = UDim2.fromOffset(370, 62)
+		interactiveCancelBtn.Position = UDim2.new(0.88, 0, 0, 112)
+		interactiveCancelBtn.Size = UDim2.fromOffset(88, 62)
+		interactiveProgressLabel.Text = "⚡ Press [SPACE / E] or Click the button below to execute!"
+		interactiveActionBtn.Text = string.format("%s  [SPACE]", itemDef.PromptButtonText)
+	elseif promptType == "RhythmSequence" then
+		interactiveFrame.Size = UDim2.fromOffset(560, 232)
+		interactiveActionBtn.Visible = false
+		rhythmContainer.Visible = true
+		interactiveCancelBtn.Position = UDim2.new(0.89, 0, 0, 150)
+		interactiveCancelBtn.Size = UDim2.fromOffset(84, 58)
+		interactiveProgressLabel.Text = "🎷 Hit the glowing note pad! Use [A] [S] [D] or Click!"
+		updateRhythmPadVisuals(session)
+	else
+		-- TimingBar / HoldCharge / MashFill layout with live minigame track
+		interactiveFrame.Size = UDim2.fromOffset(560, 238)
+		minigameTrack.Visible = true
+		interactiveActionBtn.Position = UDim2.new(0.41, 0, 0, 162)
+		interactiveActionBtn.Size = UDim2.fromOffset(370, 52)
+		interactiveCancelBtn.Position = UDim2.new(0.88, 0, 0, 162)
+		interactiveCancelBtn.Size = UDim2.fromOffset(88, 52)
+
+		if promptType == "TimingBar" then
+			local sweetW = itemDef.SweetSpotWidth or 0.26
+			minigameGreatZone.Visible = true
+			minigameGreatZone.Position = UDim2.fromScale(0.5 - sweetW * 0.5, 0)
+			minigameGreatZone.Size = UDim2.fromScale(sweetW, 1)
+			minigamePerfectZone.Visible = true
+			minigamePerfectZone.Position = UDim2.fromScale(0.5 - sweetW * 0.21, 0)
+			minigamePerfectZone.Size = UDim2.fromScale(sweetW * 0.42, 1)
+			minigameFillBar.Visible = false
+			minigameNeedle.Visible = true
+			minigameNeedle.Position = UDim2.fromScale(session.BarValue, 0.5)
+			interactiveProgressLabel.Text = "🎯 Press [SPACE] or Click when the needle hits the gold center!"
+			interactiveActionBtn.Text = string.format("%s  [SPACE]", itemDef.PromptButtonText)
+		elseif promptType == "HoldCharge" then
+			local tMin = itemDef.HoldTargetMin or 0.66
+			local tMax = itemDef.HoldTargetMax or 0.90
+			local tW = tMax - tMin
+			local tMid = (tMin + tMax) * 0.5
+			minigameGreatZone.Visible = true
+			minigameGreatZone.Position = UDim2.fromScale(tMin, 0)
+			minigameGreatZone.Size = UDim2.fromScale(tW, 1)
+			minigamePerfectZone.Visible = true
+			minigamePerfectZone.Position = UDim2.fromScale(tMid - tW * 0.22, 0)
+			minigamePerfectZone.Size = UDim2.fromScale(tW * 0.44, 1)
+			minigameFillBar.Visible = true
+			minigameFillBar.Size = UDim2.fromScale(0, 1)
+			minigameFillBar.BackgroundColor3 = itemDef.AccentColor
+			minigameNeedle.Visible = false
+			interactiveProgressLabel.Text = "🔥 HOLD [SPACE] or Hold Button to charge, then RELEASE in the zone!"
+			interactiveActionBtn.Text = string.format("%s  [HOLD SPACE]", itemDef.PromptButtonText)
+		elseif promptType == "MashFill" then
+			minigameGreatZone.Visible = false
+			minigamePerfectZone.Visible = false
+			minigameFillBar.Visible = true
+			minigameFillBar.Size = UDim2.fromScale(0, 1)
+			minigameFillBar.BackgroundColor3 = itemDef.AccentColor
+			minigameNeedle.Visible = false
+			interactiveProgressLabel.Text = "🎀 RAPIDLY TAP [SPACE] or Click to fill the wrap gauge to 100%!"
+			interactiveActionBtn.Text = string.format("%s  [TAP SPACE]", itemDef.PromptButtonText)
+		end
+
+		-- Drive real-time minigame animation & live 3D prop feedback via RenderStepped
+		local baseHeldPositions: { [BasePart]: CFrame } = {}
+		local baseHeldSizes: { [BasePart]: Vector3 } = {}
+		if heldProp then
+			for _, d in ipairs(heldProp:GetDescendants()) do
+				if d:IsA("BasePart") then
+					baseHeldPositions[d] = d.CFrame
+					baseHeldSizes[d] = d.Size
+				end
+			end
+		end
+
+		session.MinigameConn = RunService.RenderStepped:Connect(function(dt: number)
+			if activeSession ~= session or session.IsExecutingPayoff then
+				return
+			end
+
+			if session.PromptType == "TimingBar" then
+				local speed = session.ItemDef.MinigameSpeed or 1.25
+				session.BarValue += session.BarDirection * speed * dt
+				if session.BarValue >= 1 then
+					session.BarValue = 1
+					session.BarDirection = -1
+				elseif session.BarValue <= 0 then
+					session.BarValue = 0
+					session.BarDirection = 1
+				end
+				minigameNeedle.Position = UDim2.fromScale(session.BarValue, 0.5)
+			elseif session.PromptType == "HoldCharge" then
+				if session.IsHolding then
+					local speed = session.ItemDef.MinigameSpeed or 0.75
+					session.BarValue += session.BarDirection * speed * dt
+					if session.BarValue >= 1 then
+						session.BarValue = 1
+						session.BarDirection = -1
+					elseif session.BarValue <= 0.1 then
+						session.BarValue = 0.1
+						session.BarDirection = 1
+					end
+					minigameFillBar.Size = UDim2.fromScale(session.BarValue, 1)
+
+					-- Live 3D prop wind-up / inflation feedback while holding!
+					for part, baseCF in pairs(baseHeldPositions) do
+						if part.Parent then
+							if session.ItemId == "OversizedTeddy" then
+								local baseSz = baseHeldSizes[part]
+								local s = 1 + session.BarValue * 1.15
+								part.Size = baseSz * s
+							elseif session.ItemId == "CandyPunch" then
+								local jitter = (math.random() - 0.5) * 0.16 * session.BarValue
+								part.CFrame = baseCF * CFrame.new(jitter, jitter, session.BarValue * 1.35)
+							end
+						end
+					end
+				end
+			elseif session.PromptType == "MashFill" then
+				local decay = session.ItemDef.MashDecayPerSecond or 0.14
+				session.BarValue = math.max(0, session.BarValue - decay * dt)
+				minigameFillBar.Size = UDim2.fromScale(session.BarValue, 1)
+			end
+		end)
+	end
+
+	interactiveActionBtn.BackgroundColor3 = itemDef.AccentColor
 	interactiveFrame.Visible = true
 
 	-- Notify server to reserve NPC and spawn 3D staged prop (e.g., armed ticking fruitcake)
@@ -949,6 +1461,88 @@ function InteractionController:BuildModalUI()
 	interactiveProgressLabel.Text = ""
 	interactiveProgressLabel.Parent = interactiveFrame
 
+	-- Minigame Track (TimingBar / HoldCharge / MashFill)
+	minigameTrack = Instance.new("Frame")
+	minigameTrack.Name = "MinigameTrack"
+	minigameTrack.Size = UDim2.new(1, -44, 0, 34)
+	minigameTrack.Position = UDim2.fromOffset(22, 110)
+	minigameTrack.BackgroundColor3 = Color3.fromRGB(32, 40, 62)
+	minigameTrack.ClipsDescendants = true
+	minigameTrack.Visible = false
+	minigameTrack.Parent = interactiveFrame
+	addCorner(minigameTrack, 10)
+	addStroke(minigameTrack, Color3.fromRGB(165, 185, 225), 2)
+
+	minigameGreatZone = Instance.new("Frame")
+	minigameGreatZone.Name = "GreatZone"
+	minigameGreatZone.BackgroundColor3 = Color3.fromRGB(55, 195, 105)
+	minigameGreatZone.BackgroundTransparency = 0.25
+	minigameGreatZone.BorderSizePixel = 0
+	minigameGreatZone.ZIndex = 2
+	minigameGreatZone.Parent = minigameTrack
+
+	minigamePerfectZone = Instance.new("Frame")
+	minigamePerfectZone.Name = "PerfectZone"
+	minigamePerfectZone.BackgroundColor3 = Color3.fromRGB(255, 220, 65)
+	minigamePerfectZone.BackgroundTransparency = 0.1
+	minigamePerfectZone.BorderSizePixel = 0
+	minigamePerfectZone.ZIndex = 3
+	minigamePerfectZone.Parent = minigameTrack
+
+	minigameFillBar = Instance.new("Frame")
+	minigameFillBar.Name = "FillBar"
+	minigameFillBar.Size = UDim2.fromScale(0, 1)
+	minigameFillBar.BackgroundColor3 = Color3.fromRGB(245, 75, 105)
+	minigameFillBar.BackgroundTransparency = 0.22
+	minigameFillBar.BorderSizePixel = 0
+	minigameFillBar.ZIndex = 4
+	minigameFillBar.Visible = false
+	minigameFillBar.Parent = minigameTrack
+	addCorner(minigameFillBar, 8)
+
+	minigameNeedle = Instance.new("Frame")
+	minigameNeedle.Name = "TimingNeedle"
+	minigameNeedle.Size = UDim2.new(0, 10, 1, 4)
+	minigameNeedle.AnchorPoint = Vector2.new(0.5, 0.5)
+	minigameNeedle.Position = UDim2.fromScale(0.5, 0.5)
+	minigameNeedle.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	minigameNeedle.BorderSizePixel = 0
+	minigameNeedle.ZIndex = 5
+	minigameNeedle.Visible = false
+	minigameNeedle.Parent = minigameTrack
+	addCorner(minigameNeedle, 4)
+	addStroke(minigameNeedle, Color3.fromRGB(20, 25, 40), 2)
+
+	-- Rhythm Sequence Note Pads (NoisySaxophone)
+	rhythmContainer = Instance.new("Frame")
+	rhythmContainer.Name = "RhythmNoteContainer"
+	rhythmContainer.Size = UDim2.fromOffset(420, 74)
+	rhythmContainer.Position = UDim2.fromOffset(22, 138)
+	rhythmContainer.BackgroundTransparency = 1
+	rhythmContainer.Visible = false
+	rhythmContainer.Parent = interactiveFrame
+
+	table.clear(rhythmPads)
+	for i = 1, 3 do
+		local pad = Instance.new("TextButton")
+		pad.Name = "RhythmPad_" .. tostring(i)
+		pad.Size = UDim2.fromOffset(130, 64)
+		pad.Position = UDim2.fromOffset((i - 1) * 142, 4)
+		pad.BackgroundColor3 = Color3.fromRGB(40, 48, 68)
+		pad.Font = Enum.Font.FredokaOne
+		pad.TextColor3 = Color3.fromRGB(255, 255, 255)
+		pad.TextSize = 20
+		pad.Text = RHYTHM_PAD_LABELS[i]
+		pad.Parent = rhythmContainer
+		addCorner(pad, 12)
+		addStroke(pad, Color3.fromRGB(95, 105, 130), 2)
+
+		pad.Activated:Connect(function()
+			self:OnRhythmPadHit(i)
+		end)
+		table.insert(rhythmPads, pad)
+	end
+
 	interactiveActionBtn = Instance.new("TextButton")
 	interactiveActionBtn.Name = "InteractiveTriggerButton"
 	interactiveActionBtn.Size = UDim2.fromOffset(370, 62)
@@ -963,8 +1557,22 @@ function InteractionController:BuildModalUI()
 	addCorner(interactiveActionBtn, 12)
 	addStroke(interactiveActionBtn, Color3.fromRGB(255, 255, 255), 2.5)
 
+	interactiveActionBtn.MouseButton1Down:Connect(function()
+		if activeSession and activeSession.PromptType == "HoldCharge" then
+			self:OnInteractivePromptActivated()
+		end
+	end)
+
+	interactiveActionBtn.MouseButton1Up:Connect(function()
+		if activeSession and activeSession.PromptType == "HoldCharge" then
+			self:OnHoldReleased()
+		end
+	end)
+
 	interactiveActionBtn.Activated:Connect(function()
-		self:OnInteractivePromptActivated()
+		if activeSession and activeSession.PromptType ~= "HoldCharge" then
+			self:OnInteractivePromptActivated()
+		end
 	end)
 
 	interactiveCancelBtn = Instance.new("TextButton")
@@ -1014,17 +1622,28 @@ function InteractionController:Init()
 	local keyToPunish: { [Enum.KeyCode]: Types.PunishmentId } = {
 		[Enum.KeyCode.Five] = "CoalLauncher",
 		[Enum.KeyCode.Six] = "GiftMummyWrap",
-		[Enum.KeyCode.Seven] = "MiniBlizzard",
+		[Enum.KeyCode.Seven] = "CandyPunch",
 		[Enum.KeyCode.Eight] = "EggnogSlip",
 		[Enum.KeyCode.Nine] = "ExplosiveFruitcake",
 	}
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		-- 1. Handle active interactive action prompt (BOOM button / PS5 handover / Sax solo taps)
+		-- 1. Handle active interactive action prompt / minigame
 		if activeSession ~= nil then
 			if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Backspace then
 				if not activeSession.IsExecutingPayoff then
 					endInteractiveSession(true)
+				end
+				return
+			end
+
+			if activeSession.PromptType == "RhythmSequence" then
+				if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+					self:OnRhythmPadHit(1)
+				elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
+					self:OnRhythmPadHit(2)
+				elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+					self:OnRhythmPadHit(3)
 				end
 				return
 			end
@@ -1065,10 +1684,41 @@ function InteractionController:Init()
 		end
 	end)
 
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if activeSession and activeSession.PromptType == "HoldCharge" then
+			if
+				input.KeyCode == Enum.KeyCode.Space
+				or input.KeyCode == Enum.KeyCode.Return
+				or input.KeyCode == Enum.KeyCode.E
+			then
+				self:OnHoldReleased()
+			end
+		end
+	end)
+
 	-- Update reaction dialogue in the active overlay when the server confirms resolution
 	Network.OnClientEvent("NPCReaction", function(payload: Types.ReactionPayload)
 		if activeSession and activeSession.NPCId == payload.NPCId then
 			interactiveSubLabel.Text = string.format('💬 %s: "%s"', payload.NPCData.Name, payload.Evaluation.ReactionDialogue)
+		end
+	end)
+
+	-- Clean up any open modal or locked camera/movement session when a match ends or player returns to lobby
+	Network.OnClientEvent("MatchEnded", function()
+		selectedNPCModel = nil
+		choiceModal.Visible = false
+		if activeSession then
+			endInteractiveSession(false)
+		end
+	end)
+
+	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState)
+		if state.Status ~= "Active" then
+			selectedNPCModel = nil
+			choiceModal.Visible = false
+			if activeSession then
+				endInteractiveSession(false)
+			end
 		end
 	end)
 end

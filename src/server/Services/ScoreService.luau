@@ -30,11 +30,16 @@ function ScoreService:EvaluateAction(
 	npcData: Types.NPCData,
 	category: Types.ActionCategory,
 	itemId: Types.ActionItemId,
-	rng: Random?
+	rng: Random?,
+	minigameQuality: Types.MinigameQuality?
 ): Types.ActionEvaluation
 	local itemDef = ActionConfig.GetItem(category, itemId)
-	local itemScoreBonus = if itemDef then itemDef.BaseScoreBonus else 15
-	local itemChaosBonus = if itemDef then itemDef.BaseChaosBonus else 15
+	local qualityMult = if minigameQuality == "Perfect"
+		then 1.3
+		elseif minigameQuality == "Great" then 1.15
+		else 1.0
+	local itemScoreBonus = math.floor((if itemDef then itemDef.BaseScoreBonus else 15) * qualityMult)
+	local itemChaosBonus = math.floor((if itemDef then itemDef.BaseChaosBonus else 15) * qualityMult)
 
 	local matchedReputation = false
 	local scoreDelta = 0

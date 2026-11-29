@@ -50,12 +50,24 @@ export type OnHouseNoiseCallback = (
 	reason: string
 ) -> ()
 
+export type OnHouseActionCallback = (
+	matchId: string,
+	player: Player,
+	actionKind: "DoorOpened" | "ChimneyDropped",
+	targetName: string
+) -> ()
+
 local HouseService = {}
 local matchRuntimes: { [string]: MatchHouseRuntime } = {}
 local onHouseNoiseCallback: OnHouseNoiseCallback? = nil
+local onHouseActionCallback: OnHouseActionCallback? = nil
 
 function HouseService:SetOnHouseNoiseCallback(callback: OnHouseNoiseCallback)
 	onHouseNoiseCallback = callback
+end
+
+function HouseService:SetOnHouseActionCallback(callback: OnHouseActionCallback)
+	onHouseActionCallback = callback
 end
 
 local function getPlayerCharacterParts(player: Player): (BasePart?, Humanoid?)
@@ -242,6 +254,10 @@ local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorMo
 				string.format("🚪 %s %s", player.DisplayName, actionVerb)
 			)
 		end
+
+		if nextOpen and onHouseActionCallback then
+			onHouseActionCallback(matchId, player, "DoorOpened", doorModel.Name)
+		end
 	end)
 	table.insert(runtime.Connections, triggeredConn)
 end
@@ -294,6 +310,10 @@ local function wireChimneyDrop(matchId: string, runtime: MatchHouseRuntime, hous
 				GameConfig.Noise.ChimneyDropNoise,
 				string.format("🧱 %s thudded down a chimney!", player.DisplayName)
 			)
+		end
+
+		if onHouseActionCallback then
+			onHouseActionCallback(matchId, player, "ChimneyDropped", chimneyEntryPart.Name)
 		end
 	end)
 	table.insert(runtime.Connections, triggeredConn)

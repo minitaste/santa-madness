@@ -44,6 +44,7 @@ type BuildContext = {
 	SpawnSlots: { Types.NPCSpawnSlot },
 	ChimneyEntryPart: BasePart?,
 	FireplaceLandingCFrame: CFrame?,
+	RoofLadderPart: BasePart?,
 }
 
 --============================================================================
@@ -876,13 +877,16 @@ local function makeRoofAccessLadder(
 	name: string
 )
 	local height = yTop - yBottom
-	makeTruss({
+	local truss = makeTruss({
 		Name = name,
 		Height = height,
 		CFrame = ctx.HouseCFrame * CFrame.new(localX, yBottom + height * 0.5, localZ),
 		Color = color,
 		Parent = ctx.Model,
 	})
+	if not ctx.RoofLadderPart then
+		ctx.RoofLadderPart = truss
+	end
 end
 
 --============================================================================
@@ -2075,6 +2079,7 @@ function HouseBuilder.BuildHouse(
 		SpawnSlots = {},
 		ChimneyEntryPart = nil,
 		FireplaceLandingCFrame = nil,
+		RoofLadderPart = nil,
 	}
 
 	local builderFn = ARCHETYPE_BUILDERS[archetypeId]
@@ -2101,6 +2106,7 @@ function HouseBuilder.BuildHouse(
 		DoorModels = ctx.DoorModels,
 		ChimneyEntryPart = ctx.ChimneyEntryPart,
 		FireplaceLandingCFrame = ctx.FireplaceLandingCFrame,
+		RoofLadderPart = ctx.RoofLadderPart,
 	}
 end
 

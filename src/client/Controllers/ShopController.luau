@@ -14,6 +14,7 @@ local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -362,6 +363,13 @@ function ShopController:BuildUI()
 	listLayout.Parent = itemsScroll
 end
 
+local function setShopSignVisible(visible: boolean)
+	local shopBillboard = Workspace:FindFirstChild("ShopKeeperBillboard", true)
+	if shopBillboard and shopBillboard:IsA("BillboardGui") then
+		shopBillboard.Enabled = visible
+	end
+end
+
 function ShopController:Init()
 	self:BuildUI()
 
@@ -380,6 +388,7 @@ function ShopController:Init()
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState)
 		local inMatch = (state.Status == "Active")
 		openShopTopButton.Visible = not inMatch
+		setShopSignVisible(not inMatch)
 		if inMatch then
 			shopModal.Visible = false
 		end
@@ -387,6 +396,7 @@ function ShopController:Init()
 
 	Network.OnClientEvent("MatchEnded", function()
 		openShopTopButton.Visible = true
+		setShopSignVisible(true)
 	end)
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt, player: Player)

@@ -20,6 +20,11 @@ local DataService = {}
 local profiles: { [number]: Types.PlayerProfile } = {}
 local dataStore: DataStore? = nil
 local useMemoryFallback = false
+local onProfileLoadedCallback: ((player: Player, profile: Types.PlayerProfile) -> ())? = nil
+
+function DataService:SetOnProfileLoadedCallback(callback: (player: Player, profile: Types.PlayerProfile) -> ())
+	onProfileLoadedCallback = callback
+end
 
 local function createDefaultProfile(): Types.PlayerProfile
 	return {
@@ -36,6 +41,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 		EquippedPerk = "",
 		OwnedToys = {},
 		EquippedToy = "",
+		HasCompletedTutorial = false,
 	}
 end
 
@@ -45,11 +51,16 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		return default
 	end
 
+	local roundsPlayed = if type(raw.RoundsPlayed) == "number" then raw.RoundsPlayed else default.RoundsPlayed
+	local hasCompletedTutorial = if type(raw.HasCompletedTutorial) == "boolean"
+		then raw.HasCompletedTutorial
+		else (roundsPlayed > 0)
+
 	return {
 		CandyCanes = if type(raw.CandyCanes) == "number" then raw.CandyCanes else default.CandyCanes,
 		XP = if type(raw.XP) == "number" then raw.XP else default.XP,
 		Level = if type(raw.Level) == "number" then raw.Level else default.Level,
-		RoundsPlayed = if type(raw.RoundsPlayed) == "number" then raw.RoundsPlayed else default.RoundsPlayed,
+		RoundsPlayed = roundsPlayed,
 		TotalChaosPoints = if type(raw.TotalChaosPoints) == "number"
 			then raw.TotalChaosPoints
 			else default.TotalChaosPoints,
@@ -61,6 +72,7 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		EquippedPerk = if type(raw.EquippedPerk) == "string" then raw.EquippedPerk else default.EquippedPerk,
 		OwnedToys = if type(raw.OwnedToys) == "table" then raw.OwnedToys else default.OwnedToys,
 		EquippedToy = if type(raw.EquippedToy) == "string" then raw.EquippedToy else default.EquippedToy,
+		HasCompletedTutorial = hasCompletedTutorial,
 	}
 end
 
@@ -101,6 +113,7 @@ local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
 	player:SetAttribute("EquippedSkin", profile.EquippedSkin)
 	player:SetAttribute("EquippedPerk", profile.EquippedPerk)
 	player:SetAttribute("EquippedToy", profile.EquippedToy)
+	player:SetAttribute("HasCompletedTutorial", profile.HasCompletedTutorial)
 end
 
 function DataService:LoadProfile(player: Player): Types.PlayerProfile
@@ -128,7 +141,35 @@ function DataService:LoadProfile(player: Player): Types.PlayerProfile
 
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
+
+	if onProfileLoadedCallback then
+		task.defer(function()
+			if player.Parent and onProfileLoadedCallback then
+				onProfileLoadedCallback(player, profile)
+			end
+		end)
+	end
+
 	return profile
+end
+
+function DataService:MarkTutorialCompleted(player: Player, grantWelcomeBonus: boolean): boolean
+	local profile = self:GetProfile(player)
+	local wasFirstCompletion = not profile.HasCompletedTutorial
+	profile.HasCompletedTutorial = true
+
+	local bonusGranted = false
+	if wasFirstCompletion and grantWelcomeBonus then
+		profile.CandyCanes += 50
+		bonusGranted = true
+	end
+
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+	task.spawn(function()
+		self:SaveProfile(player)
+	end)
+	return bonusGranted
 end
 
 function DataService:SaveProfile(player: Player)

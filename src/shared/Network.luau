@@ -24,6 +24,9 @@ export type RemoteName =
 	| "NoiseAlert"
 	| "ShopAction"
 	| "ShopFeedback"
+	| "TutorialAction"
+	| "TutorialStateUpdated"
+	| "ReturnToLobby"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -40,6 +43,9 @@ local REMOTE_NAMES: { RemoteName } = {
 	"NoiseAlert",
 	"ShopAction",
 	"ShopFeedback",
+	"TutorialAction",
+	"TutorialStateUpdated",
+	"ReturnToLobby",
 }
 
 local Network = {}

@@ -11,10 +11,11 @@ export type MatchStatus = "Waiting" | "Countdown" | "Active" | "Completed" | "Fa
 export type ActionCategory = "Gift" | "Punishment"
 export type Grade = "S" | "A" | "B" | "C" | "D" | "F" | "CHAOS"
 export type ReactionAnimationType = "Cheer" | "Cry" | "EvilLaugh" | "CartoonShock"
-export type InteractionPromptType = "PressButton" | "TapRepeatedly"
+export type InteractionPromptType = "PressButton" | "TimingBar" | "HoldCharge" | "MashFill" | "RhythmSequence"
+export type MinigameQuality = "Normal" | "Great" | "Perfect"
 
 export type GiftId = "ClassicToyBox" | "NoisySaxophone" | "CoalInDisguise" | "OversizedTeddy"
-export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "MiniBlizzard" | "EggnogSlip" | "ExplosiveFruitcake"
+export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "CandyPunch" | "EggnogSlip" | "ExplosiveFruitcake"
 export type ActionItemId = GiftId | PunishmentId
 
 export type HouseArchetypeId =
@@ -63,6 +64,7 @@ export type BuiltHouse = {
 	DoorModels: { Model },
 	ChimneyEntryPart: BasePart?,
 	FireplaceLandingCFrame: CFrame?,
+	RoofLadderPart: BasePart?,
 }
 
 export type NPCData = {
@@ -87,6 +89,8 @@ export type MatchConfig = {
 	HouseCount: number,
 	TimeLimitSeconds: number,
 	Seed: number,
+	IsTutorial: boolean?,
+	ForcedArchetypes: { HouseArchetypeId }?,
 }
 
 export type MatchState = {
@@ -182,6 +186,30 @@ export type PlayerProfile = {
 	EquippedPerk: string,
 	OwnedToys: { string },
 	EquippedToy: string,
+	HasCompletedTutorial: boolean,
+}
+
+export type TutorialStepId =
+	"ClimbLadder"
+	| "DropChimney"
+	| "LearnNoise"
+	| "JudgeNiceNPC"
+	| "OpenInteriorDoor"
+	| "JudgeNaughtyNPC"
+	| "Completed"
+
+export type TutorialStatePayload = {
+	IsActive: boolean,
+	StepIndex: number,
+	TotalSteps: number,
+	StepId: TutorialStepId?,
+	Title: string,
+	Description: string,
+	Hint: string?,
+	TargetPosition: Vector3?,
+	TargetInstance: Instance?,
+	HighlightNoiseHUD: boolean,
+	ShowAcknowledgeButton: boolean,
 }
 
 export type ShopCategory = "Skin" | "Perk" | "Toy"
@@ -258,6 +286,11 @@ export type ActionItemDefinition = {
 	PromptButtonText: string,
 	PromptSubText: string,
 	RequiredTaps: number?,
+	MinigameSpeed: number?,
+	SweetSpotWidth: number?,
+	HoldTargetMin: number?,
+	HoldTargetMax: number?,
+	MashDecayPerSecond: number?,
 	AnimationDuration: number,
 	CustomThankfulDialogue: string?,
 }

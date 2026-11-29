@@ -31,6 +31,11 @@ local timerValueLabel: TextLabel
 local noiseFillFrame: Frame
 local noiseValueLabel: TextLabel
 local noiseStrikesLabel: TextLabel
+local noiseBarStroke: UIStroke
+local noiseStrikesStroke: UIStroke
+local noiseCalloutLabel: TextLabel
+local noiseHighlightThread: thread? = nil
+local backToLobbyButton: TextButton
 local toastLabel: TextLabel
 
 local tallyModal: Frame
@@ -82,6 +87,50 @@ end
 
 function UIController:IsPlayerInActiveMatch(): boolean
 	return activeMatchId ~= nil
+end
+
+function UIController:SetNoiseHudHighlight(enabled: boolean)
+	if noiseHighlightThread then
+		task.cancel(noiseHighlightThread)
+		noiseHighlightThread = nil
+	end
+
+	if not noiseCalloutLabel then
+		return
+	end
+
+	noiseCalloutLabel.Visible = enabled
+	if not enabled then
+		if noiseBarStroke then
+			noiseBarStroke.Color = Color3.fromRGB(85, 110, 148)
+			noiseBarStroke.Thickness = 1.5
+		end
+		if noiseStrikesStroke then
+			noiseStrikesStroke.Color = Color3.fromRGB(245, 185, 70)
+			noiseStrikesStroke.Thickness = 1.2
+		end
+		return
+	end
+
+	noiseHighlightThread = task.spawn(function()
+		local bright = true
+		while noiseCalloutLabel and noiseCalloutLabel.Visible do
+			if noiseBarStroke then
+				noiseBarStroke.Color = if bright
+					then Color3.fromRGB(255, 225, 70)
+					else Color3.fromRGB(255, 140, 45)
+				noiseBarStroke.Thickness = if bright then 3.5 else 2.2
+			end
+			if noiseStrikesStroke then
+				noiseStrikesStroke.Color = if bright
+					then Color3.fromRGB(255, 225, 70)
+					else Color3.fromRGB(255, 140, 45)
+				noiseStrikesStroke.Thickness = if bright then 3.2 else 2.0
+			end
+			bright = not bright
+			task.wait(0.35)
+		end
+	end)
 end
 
 function UIController:BuildUI()
@@ -201,7 +250,7 @@ function UIController:BuildUI()
 	noiseBarBg.ClipsDescendants = true
 	noiseBarBg.Parent = matchHudFrame
 	addCorner(noiseBarBg, 8)
-	addStroke(noiseBarBg, Color3.fromRGB(85, 110, 148), 1.5)
+	noiseBarStroke = addStroke(noiseBarBg, Color3.fromRGB(85, 110, 148), 1.5)
 
 	noiseFillFrame = Instance.new("Frame")
 	noiseFillFrame.Name = "NoiseFill"
@@ -232,7 +281,42 @@ function UIController:BuildUI()
 	noiseStrikesLabel.Text = "🔔 STRIKES: ⚪⚪⚪ (0/3)"
 	noiseStrikesLabel.Parent = matchHudFrame
 	addCorner(noiseStrikesLabel, 8)
-	addStroke(noiseStrikesLabel, Color3.fromRGB(245, 185, 70), 1.2)
+	noiseStrikesStroke = addStroke(noiseStrikesLabel, Color3.fromRGB(245, 185, 70), 1.2)
+
+	noiseCalloutLabel = Instance.new("TextLabel")
+	noiseCalloutLabel.Name = "TutorialNoiseCallout"
+	noiseCalloutLabel.Size = UDim2.new(1, -28, 0, 26)
+	noiseCalloutLabel.Position = UDim2.fromOffset(14, 116)
+	noiseCalloutLabel.BackgroundColor3 = Color3.fromRGB(255, 200, 55)
+	noiseCalloutLabel.Font = Enum.Font.FredokaOne
+	noiseCalloutLabel.TextColor3 = Color3.fromRGB(28, 22, 10)
+	noiseCalloutLabel.TextSize = 14
+	noiseCalloutLabel.Text = "⬆️ WATCH YOUR NOISE METER & 3 STRIKES! (Stand still to cool down)"
+	noiseCalloutLabel.Visible = false
+	noiseCalloutLabel.ZIndex = 5
+	noiseCalloutLabel.Parent = matchHudFrame
+	addCorner(noiseCalloutLabel, 8)
+	addStroke(noiseCalloutLabel, Color3.fromRGB(255, 245, 190), 2)
+
+	-- 2b. Top-Right "Back to Lobby" Button (visible during active matches)
+	backToLobbyButton = Instance.new("TextButton")
+	backToLobbyButton.Name = "BackToLobbyButton"
+	backToLobbyButton.Size = UDim2.fromOffset(172, 46)
+	backToLobbyButton.AnchorPoint = Vector2.new(1, 0)
+	backToLobbyButton.Position = UDim2.new(1, -18, 0, 52)
+	backToLobbyButton.BackgroundColor3 = Color3.fromRGB(185, 50, 62)
+	backToLobbyButton.Font = Enum.Font.FredokaOne
+	backToLobbyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+	backToLobbyButton.TextSize = 16
+	backToLobbyButton.Text = "🏠 Back to Lobby"
+	backToLobbyButton.Visible = false
+	backToLobbyButton.Parent = screenGui
+	addCorner(backToLobbyButton, 12)
+	addStroke(backToLobbyButton, Color3.fromRGB(255, 210, 85), 2)
+
+	backToLobbyButton.Activated:Connect(function()
+		Network.FireServer("ReturnToLobby")
+	end)
 
 	-- 3. Center-Top Reaction / Hazard Toast Banner
 	toastLabel = Instance.new("TextLabel")
@@ -328,6 +412,7 @@ function UIController:BuildUI()
 
 	closeBtn.Activated:Connect(function()
 		tallyModal.Visible = false
+		Network.FireServer("ReturnToLobby")
 	end)
 end
 
@@ -347,6 +432,7 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 	if state.Status == "Active" then
 		activeMatchId = state.MatchId
 		matchHudFrame.Visible = true
+		backToLobbyButton.Visible = true
 		tallyModal.Visible = false
 
 		local remaining = math.max(0, config.TimeLimitSeconds - state.ElapsedTime)
@@ -401,7 +487,10 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 			elseif strikes == 1 then Color3.fromRGB(255, 215, 110)
 			else Color3.fromRGB(230, 245, 255)
 	else
+		activeMatchId = nil
 		matchHudFrame.Visible = false
+		backToLobbyButton.Visible = false
+		self:SetNoiseHudHighlight(false)
 	end
 end
 
@@ -412,6 +501,7 @@ function UIController:ShowEndOfRoundTally(
 )
 	activeMatchId = nil
 	matchHudFrame.Visible = false
+	backToLobbyButton.Visible = false
 	tallyModal.Visible = true
 
 	local isFailed = (state.Status == "Failed")
@@ -474,6 +564,8 @@ function UIController:ShowEndOfRoundTally(
 
 	if #unlocks > 0 then
 		tallyUnlocksLabel.Text = table.concat(unlocks, "  •  ")
+	elseif isFailed then
+		tallyUnlocksLabel.Text = "Returned to North Pole Lobby."
 	else
 		tallyUnlocksLabel.Text = "Returning squad to North Pole Lobby shortly..."
 	end

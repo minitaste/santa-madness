@@ -855,10 +855,12 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	shopPrompt.Parent = keeperRoot
 
 	local keeperBillboard = Instance.new("BillboardGui")
+	keeperBillboard.Name = "ShopKeeperBillboard"
 	keeperBillboard.Adornee = keeperHead
 	keeperBillboard.Size = UDim2.fromOffset(220, 50)
 	keeperBillboard.StudsOffset = Vector3.new(0, 3.2, 0)
-	keeperBillboard.AlwaysOnTop = true
+	keeperBillboard.MaxDistance = 45
+	keeperBillboard.AlwaysOnTop = false
 	keeperBillboard.Parent = keeperRig
 
 	local keeperTag = Instance.new("TextLabel")
@@ -1133,7 +1135,9 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		Parent = model,
 	})
 
-	local selectedArchetypes = HouseConfig.SelectArchetypes(config.HouseCount, config.Seed)
+	local selectedArchetypes = if config.ForcedArchetypes and #config.ForcedArchetypes > 0
+		then config.ForcedArchetypes
+		else HouseConfig.SelectArchetypes(config.HouseCount, config.Seed)
 	local builtHouses: { BuiltHouse } = {}
 
 	for i = 1, config.HouseCount do
