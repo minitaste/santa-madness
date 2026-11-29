@@ -204,9 +204,12 @@ export type PlayerProfile = {
 	EquippedSkin: string,
 	OwnedPerks: { string },
 	EquippedPerk: string,
+	EquippedPerks: { string },
 	OwnedToys: { string },
 	EquippedToy: string,
 	Consumables: { [string]: number },
+	OwnedGamePasses: { [string]: boolean },
+	ProcessedReceipts: { string },
 	HasCompletedTutorial: boolean,
 }
 
@@ -233,7 +236,57 @@ export type TutorialStatePayload = {
 	ShowAcknowledgeButton: boolean,
 }
 
-export type ShopCategory = "Skin" | "Perk" | "Toy" | "Consumable"
+export type CurrencyType = "CandyCanes" | "Robux"
+
+export type GamePassKey =
+	"SilentNightCloak"
+	| "SantaXRaySpecs"
+	| "HyperSleighDash"
+	| "DualPerkHarness"
+	| "VIPNorthPolePass"
+	| "AuroraCrystalSkin"
+
+export type DevProductKey =
+	"CandyPack_Small"
+	| "CandyPack_Medium"
+	| "CandyPack_Large"
+	| "CandyPack_Mega"
+	| "BusPassPack_5"
+	| "DogBiscuitPack_5"
+	| "SquadNoiseReset"
+	| "SquadTimeFreeze"
+
+export type GamePassDefinition = {
+	Key: GamePassKey,
+	AssetId: number,
+	DisplayName: string,
+	Icon: string,
+	Description: string,
+	PriceRobux: number,
+	AccentColor: Color3,
+	BadgeText: string?,
+	GrantsPerkId: string?,
+	GrantsSkinId: string?,
+}
+
+export type DevProductRewardType = "CandyCanes" | "Consumable" | "SquadNoiseReset" | "SquadTimeFreeze"
+
+export type DevProductDefinition = {
+	Key: DevProductKey,
+	AssetId: number,
+	DisplayName: string,
+	Icon: string,
+	Description: string,
+	PriceRobux: number,
+	AccentColor: Color3,
+	BadgeText: string?,
+	RewardType: DevProductRewardType,
+	RewardItemId: string?,
+	RewardAmount: number,
+	InMatchOnly: boolean?,
+}
+
+export type ShopCategory = "Skin" | "Perk" | "Toy" | "Consumable" | "RobuxStore"
 
 export type ShopItemDefinition = {
 	Id: string,
@@ -241,7 +294,12 @@ export type ShopItemDefinition = {
 	DisplayName: string,
 	Icon: string,
 	Description: string,
+	Currency: CurrencyType?,
 	PriceCandyCanes: number,
+	PriceRobux: number?,
+	GamePassKey: GamePassKey?,
+	DevProductKey: DevProductKey?,
+	PackQuantity: number?,
 	RequiredLevel: number,
 	AccentColor: Color3,
 	IsConsumable: boolean?,
@@ -251,10 +309,19 @@ export type ShopItemDefinition = {
 	HatColor: Color3?,
 	HasAura: boolean?,
 	AuraColor: Color3?,
+	IsPrismaticAura: boolean?,
 	-- Perk modifiers
 	WalkSpeedBonus: number?,
 	DisguiseRevealMultiplier: number?,
 	CandyCaneMultiplier: number?,
+	NoiseReductionMultiplier: number?,
+	IndoorFootstepSilent: boolean?,
+	DoorChimneyNoiseMultiplier: number?,
+	GuardDogRadiusMultiplier: number?,
+	IgnoreParentFlashlight: boolean?,
+	XRayDisguiseReveal: boolean?,
+	MinigameSweetSpotBonus: number?,
+	GrantsActiveDash: boolean?,
 }
 
 export type PracticeDummySlot = {

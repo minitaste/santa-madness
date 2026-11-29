@@ -1,8 +1,9 @@
 --!strict
 --[[
 	DataService.luau
-	Manages persistent player profiles (Candy Canes, XP, Level, Unlocked Titles & Skins)
-	using DataStoreService with an automatic in-memory fallback for unpublished local Studio sessions.
+	Manages persistent player profiles (Candy Canes, XP, Level, Unlocked Titles & Skins,
+	Multi-Slot Perks, Consumables, GamePasses, and Processed Receipts) using DataStoreService
+	with an automatic in-memory fallback for unpublished local Studio sessions.
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -15,6 +16,7 @@ local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local DATASTORE_NAME = "SantaSquad_Profiles_v1"
+local MAX_PROCESSED_RECEIPTS = 50
 
 local DataService = {}
 local profiles: { [number]: Types.PlayerProfile } = {}
@@ -39,9 +41,12 @@ local function createDefaultProfile(): Types.PlayerProfile
 		EquippedSkin = "Classic Red Coat",
 		OwnedPerks = {},
 		EquippedPerk = "",
+		EquippedPerks = {},
 		OwnedToys = {},
 		EquippedToy = "",
 		Consumables = {},
+		OwnedGamePasses = {},
+		ProcessedReceipts = {},
 		HasCompletedTutorial = false,
 	}
 end
@@ -52,6 +57,30 @@ local function reconcileConsumables(raw: any): { [string]: number }
 		for k, v in pairs(raw) do
 			if type(k) == "string" and type(v) == "number" and v > 0 then
 				result[k] = math.floor(v)
+			end
+		end
+	end
+	return result
+end
+
+local function reconcileStringList(raw: any): { string }
+	local result: { string } = {}
+	if type(raw) == "table" then
+		for _, v in ipairs(raw) do
+			if type(v) == "string" and v ~= "" then
+				table.insert(result, v)
+			end
+		end
+	end
+	return result
+end
+
+local function reconcileBoolMap(raw: any): { [string]: boolean }
+	local result: { [string]: boolean } = {}
+	if type(raw) == "table" then
+		for k, v in pairs(raw) do
+			if type(k) == "string" and v == true then
+				result[k] = true
 			end
 		end
 	end
@@ -69,6 +98,13 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		then raw.HasCompletedTutorial
 		else (roundsPlayed > 0)
 
+	local legacyEquippedPerk = if type(raw.EquippedPerk) == "string" then raw.EquippedPerk else ""
+	local equippedPerks = reconcileStringList(raw.EquippedPerks)
+	if #equippedPerks == 0 and legacyEquippedPerk ~= "" then
+		table.insert(equippedPerks, legacyEquippedPerk)
+	end
+	local primaryPerk = equippedPerks[1] or ""
+
 	return {
 		CandyCanes = if type(raw.CandyCanes) == "number" then raw.CandyCanes else default.CandyCanes,
 		XP = if type(raw.XP) == "number" then raw.XP else default.XP,
@@ -82,10 +118,13 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		EquippedTitle = if type(raw.EquippedTitle) == "string" then raw.EquippedTitle else default.EquippedTitle,
 		EquippedSkin = if type(raw.EquippedSkin) == "string" then raw.EquippedSkin else default.EquippedSkin,
 		OwnedPerks = if type(raw.OwnedPerks) == "table" then raw.OwnedPerks else default.OwnedPerks,
-		EquippedPerk = if type(raw.EquippedPerk) == "string" then raw.EquippedPerk else default.EquippedPerk,
+		EquippedPerk = primaryPerk,
+		EquippedPerks = equippedPerks,
 		OwnedToys = if type(raw.OwnedToys) == "table" then raw.OwnedToys else default.OwnedToys,
 		EquippedToy = if type(raw.EquippedToy) == "string" then raw.EquippedToy else default.EquippedToy,
 		Consumables = reconcileConsumables(raw.Consumables),
+		OwnedGamePasses = reconcileBoolMap(raw.OwnedGamePasses),
+		ProcessedReceipts = reconcileStringList(raw.ProcessedReceipts),
 		HasCompletedTutorial = hasCompletedTutorial,
 	}
 end
@@ -123,12 +162,19 @@ local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
 	end
 	(levelVal :: IntValue).Value = profile.Level
 
+	-- Keep legacy EquippedPerk in sync with EquippedPerks[1]
+	profile.EquippedPerk = profile.EquippedPerks[1] or ""
+
 	player:SetAttribute("EquippedTitle", profile.EquippedTitle)
 	player:SetAttribute("EquippedSkin", profile.EquippedSkin)
 	player:SetAttribute("EquippedPerk", profile.EquippedPerk)
+	player:SetAttribute("EquippedPerks", table.concat(profile.EquippedPerks, ","))
+	player:SetAttribute("MaxPerkSlots", if profile.OwnedGamePasses.DualPerkHarness then 2 else 1)
+	player:SetAttribute("IsVIP", profile.OwnedGamePasses.VIPNorthPolePass == true)
 	player:SetAttribute("EquippedToy", profile.EquippedToy)
 	player:SetAttribute("HasCompletedTutorial", profile.HasCompletedTutorial)
 	player:SetAttribute("Consumable_PatrolBusPass", profile.Consumables.PatrolBusPass or 0)
+	player:SetAttribute("Consumable_DogBiscuit", profile.Consumables.DogBiscuit or 0)
 end
 
 function DataService:LoadProfile(player: Player): Types.PlayerProfile
@@ -187,16 +233,23 @@ function DataService:MarkTutorialCompleted(player: Player, grantWelcomeBonus: bo
 	return bonusGranted
 end
 
-function DataService:SaveProfile(player: Player)
+function DataService:SaveProfile(player: Player): boolean
 	local userId = player.UserId
 	local profile = profiles[userId]
-	if not profile or useMemoryFallback or not dataStore then
-		return
+	if not profile then
+		return false
+	end
+	if useMemoryFallback or not dataStore then
+		return true
 	end
 
-	pcall(function()
+	local ok, err = pcall(function()
 		(dataStore :: DataStore):SetAsync("Player_" .. tostring(userId), profile)
 	end)
+	if not ok then
+		warn(string.format("[DataService] Failed to save profile for %s: %s", player.Name, tostring(err)))
+	end
+	return ok
 end
 
 function DataService:GetProfile(player: Player): Types.PlayerProfile
@@ -207,6 +260,55 @@ function DataService:SyncProfile(player: Player)
 	local profile = self:GetProfile(player)
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
+end
+
+function DataService:HasEquippedPerk(player: Player, perkId: string): boolean
+	local profile = self:GetProfile(player)
+	return hasEntry(profile.EquippedPerks, perkId)
+end
+
+function DataService:HasGamePass(player: Player, passKey: string): boolean
+	local profile = self:GetProfile(player)
+	return profile.OwnedGamePasses[passKey] == true
+end
+
+function DataService:GetMaxPerkSlots(player: Player): number
+	return if self:HasGamePass(player, "DualPerkHarness") then 2 else 1
+end
+
+function DataService:GrantCandyCanes(player: Player, amount: number)
+	if amount <= 0 then
+		return
+	end
+	local profile = self:GetProfile(player)
+	profile.CandyCanes += math.floor(amount)
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+end
+
+function DataService:GrantConsumable(player: Player, itemId: string, count: number)
+	if count <= 0 then
+		return
+	end
+	local profile = self:GetProfile(player)
+	profile.Consumables[itemId] = (profile.Consumables[itemId] or 0) + math.floor(count)
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+end
+
+function DataService:HasProcessedReceipt(player: Player, purchaseId: string): boolean
+	local profile = self:GetProfile(player)
+	return hasEntry(profile.ProcessedReceipts, purchaseId)
+end
+
+function DataService:MarkReceiptProcessed(player: Player, purchaseId: string)
+	local profile = self:GetProfile(player)
+	if not hasEntry(profile.ProcessedReceipts, purchaseId) then
+		table.insert(profile.ProcessedReceipts, purchaseId)
+		while #profile.ProcessedReceipts > MAX_PROCESSED_RECEIPTS do
+			table.remove(profile.ProcessedReceipts, 1)
+		end
+	end
 end
 
 function DataService:GetConsumableCount(player: Player, itemId: string): number
@@ -228,17 +330,26 @@ end
 
 function DataService:ApplyRoundRewards(
 	player: Player,
-	reward: Types.RewardResult,
+	baseReward: Types.RewardResult,
 	roundChaos: number
-): (Types.PlayerProfile, { string }, { string })
+): (Types.PlayerProfile, { string }, { string }, number, number)
 	local profile = self:GetProfile(player)
-	local coinsEarned = reward.Coins
-	if profile.EquippedPerk == "PeppermintMagnet" then
-		coinsEarned = math.floor(coinsEarned * 1.25)
-		reward.Coins = coinsEarned
+	local coinsEarned = baseReward.Coins
+	local xpEarned = baseReward.XP
+
+	-- VIP North Pole Commander: 2.0x Candy Canes & 1.5x XP
+	if profile.OwnedGamePasses.VIPNorthPolePass then
+		coinsEarned = math.floor(coinsEarned * 2.0)
+		xpEarned = math.floor(xpEarned * 1.5)
 	end
+
+	-- Golden Peppermint Charm: +25% Candy Canes (stacks multiplicatively with VIP -> 2.5x)
+	if hasEntry(profile.EquippedPerks, "PeppermintMagnet") then
+		coinsEarned = math.floor(coinsEarned * 1.25)
+	end
+
 	profile.CandyCanes += coinsEarned
-	profile.XP += reward.XP
+	profile.XP += xpEarned
 	profile.RoundsPlayed += 1
 	profile.TotalChaosPoints += roundChaos
 	profile.Level = GameConfig.GetLevelForXP(profile.XP)
@@ -278,7 +389,7 @@ function DataService:ApplyRoundRewards(
 
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
-	return profile, newTitles, newSkins
+	return profile, newTitles, newSkins, coinsEarned, xpEarned
 end
 
 function DataService:Init()

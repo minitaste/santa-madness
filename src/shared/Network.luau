@@ -29,6 +29,9 @@ export type RemoteName =
 	| "ReturnToLobby"
 	| "PlayCutscene"
 	| "CutsceneSkip"
+	| "MonetizationAction"
+	| "MonetizationFeedback"
+	| "TriggerPerkSkill"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -50,6 +53,9 @@ local REMOTE_NAMES: { RemoteName } = {
 	"ReturnToLobby",
 	"PlayCutscene",
 	"CutsceneSkip",
+	"MonetizationAction",
+	"MonetizationFeedback",
+	"TriggerPerkSkill",
 }
 
 local Network = {}

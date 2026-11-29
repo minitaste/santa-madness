@@ -45,6 +45,10 @@ local noiseCalloutLabel: TextLabel
 local noiseHighlightThread: thread? = nil
 local backToLobbyButton: TextButton
 local busTicketsBadge: TextLabel
+local dogBiscuitsBadge: TextLabel
+local noiseResetBoostBtn: TextButton
+local timeFreezeBoostBtn: TextButton
+local sleighDashPill: TextLabel
 local toastLabel: TextLabel
 
 local tallyModal: Frame
@@ -344,6 +348,77 @@ function UIController:BuildUI()
 	addCorner(busTicketsBadge, 10)
 	addStroke(busTicketsBadge, Color3.fromRGB(255, 195, 55), 2)
 
+	-- 2d. Sleepy Dog Biscuits Badge (shown during active match when player owns >= 1 biscuit)
+	dogBiscuitsBadge = Instance.new("TextLabel")
+	dogBiscuitsBadge.Name = "DogBiscuitsBadge"
+	dogBiscuitsBadge.Size = UDim2.fromOffset(220, 34)
+	dogBiscuitsBadge.AnchorPoint = Vector2.new(1, 0)
+	dogBiscuitsBadge.Position = UDim2.new(1, -18, 0, 148)
+	dogBiscuitsBadge.BackgroundColor3 = Color3.fromRGB(28, 38, 62)
+	dogBiscuitsBadge.BackgroundTransparency = 0.08
+	dogBiscuitsBadge.Font = Enum.Font.FredokaOne
+	dogBiscuitsBadge.TextColor3 = Color3.fromRGB(245, 185, 115)
+	dogBiscuitsBadge.TextSize = 14
+	dogBiscuitsBadge.Text = "🦴 Biscuits: 0 [E on Dog]"
+	dogBiscuitsBadge.Visible = false
+	dogBiscuitsBadge.Parent = screenGui
+	addCorner(dogBiscuitsBadge, 10)
+	addStroke(dogBiscuitsBadge, Color3.fromRGB(235, 165, 95), 2)
+
+	-- 2e. Contextual In-Match Squad Boost Buttons (Robux DevProducts)
+	noiseResetBoostBtn = Instance.new("TextButton")
+	noiseResetBoostBtn.Name = "NoiseResetBoostBtn"
+	noiseResetBoostBtn.Size = UDim2.fromOffset(220, 38)
+	noiseResetBoostBtn.AnchorPoint = Vector2.new(1, 0)
+	noiseResetBoostBtn.Position = UDim2.new(1, -18, 0, 190)
+	noiseResetBoostBtn.BackgroundColor3 = Color3.fromRGB(32, 155, 105)
+	noiseResetBoostBtn.Font = Enum.Font.FredokaOne
+	noiseResetBoostBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	noiseResetBoostBtn.TextSize = 14
+	noiseResetBoostBtn.Text = "🔇 Clear Noise • 49 R$"
+	noiseResetBoostBtn.Visible = false
+	noiseResetBoostBtn.Parent = screenGui
+	addCorner(noiseResetBoostBtn, 10)
+	addStroke(noiseResetBoostBtn, Color3.fromRGB(150, 255, 195), 2)
+	noiseResetBoostBtn.Activated:Connect(function()
+		Network.FireServer("MonetizationAction", "DevProduct", "SquadNoiseReset")
+	end)
+
+	timeFreezeBoostBtn = Instance.new("TextButton")
+	timeFreezeBoostBtn.Name = "TimeFreezeBoostBtn"
+	timeFreezeBoostBtn.Size = UDim2.fromOffset(220, 38)
+	timeFreezeBoostBtn.AnchorPoint = Vector2.new(1, 0)
+	timeFreezeBoostBtn.Position = UDim2.new(1, -18, 0, 234)
+	timeFreezeBoostBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 215)
+	timeFreezeBoostBtn.Font = Enum.Font.FredokaOne
+	timeFreezeBoostBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	timeFreezeBoostBtn.TextSize = 14
+	timeFreezeBoostBtn.Text = "⏱️ +60s Magic Clock • 49 R$"
+	timeFreezeBoostBtn.Visible = false
+	timeFreezeBoostBtn.Parent = screenGui
+	addCorner(timeFreezeBoostBtn, 10)
+	addStroke(timeFreezeBoostBtn, Color3.fromRGB(165, 225, 255), 2)
+	timeFreezeBoostBtn.Activated:Connect(function()
+		Network.FireServer("MonetizationAction", "DevProduct", "SquadTimeFreeze")
+	end)
+
+	-- 2f. Active Skill Indicator for Hyper Sleigh Dash ([Q])
+	sleighDashPill = Instance.new("TextLabel")
+	sleighDashPill.Name = "SleighDashPill"
+	sleighDashPill.Size = UDim2.fromOffset(186, 36)
+	sleighDashPill.AnchorPoint = Vector2.new(1, 1)
+	sleighDashPill.Position = UDim2.new(1, -18, 1, -20)
+	sleighDashPill.BackgroundColor3 = Color3.fromRGB(22, 42, 68)
+	sleighDashPill.BackgroundTransparency = 0.08
+	sleighDashPill.Font = Enum.Font.FredokaOne
+	sleighDashPill.TextColor3 = Color3.fromRGB(115, 240, 255)
+	sleighDashPill.TextSize = 14
+	sleighDashPill.Text = "⚡ [Q] Sleigh Dash Ready"
+	sleighDashPill.Visible = false
+	sleighDashPill.Parent = screenGui
+	addCorner(sleighDashPill, 10)
+	addStroke(sleighDashPill, Color3.fromRGB(85, 230, 255), 2)
+
 	-- 3. Center-Top Reaction / Hazard Toast Banner
 	toastLabel = Instance.new("TextLabel")
 	toastLabel.Name = "ToastBanner"
@@ -446,21 +521,46 @@ function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
 	if not canesLabel then
 		return
 	end
-	canesLabel.Text = string.format("🍬 %d Canes", profile.CandyCanes)
+	local isVIP = profile.OwnedGamePasses and profile.OwnedGamePasses.VIPNorthPolePass == true
+	local vipTag = if isVIP then "👑 [VIP] " else ""
+	canesLabel.Text = string.format("%s🍬 %d Canes", vipTag, profile.CandyCanes)
 	levelLabel.Text = string.format("Lv. %d • %d XP", profile.Level, profile.XP)
-	local perkSuffix = if profile.EquippedPerk and profile.EquippedPerk ~= ""
-		then "  |  ⚡ " .. profile.EquippedPerk
+
+	local perksList = profile.EquippedPerks or {}
+	local perkSuffix = if #perksList > 0
+		then "  |  ⚡ " .. table.concat(perksList, " + ")
+		elseif profile.EquippedPerk and profile.EquippedPerk ~= "" then "  |  ⚡ " .. profile.EquippedPerk
 		else ""
 	titleBadgeLabel.Text = string.format("🎖️ %s  |  🧥 %s%s", profile.EquippedTitle, profile.EquippedSkin, perkSuffix)
+
+	if sleighDashPill then
+		local hasDash = false
+		for _, p in ipairs(perksList) do
+			if p == "HyperSleighDash" then
+				hasDash = true
+				break
+			end
+		end
+		sleighDashPill.Visible = hasDash
+	end
 end
 
-local function refreshBusTicketsBadge()
-	if not busTicketsBadge then
-		return
+local function refreshConsumableBadges()
+	if busTicketsBadge then
+		local count = tonumber(LocalPlayer:GetAttribute("Consumable_PatrolBusPass")) or 0
+		local isVIP = LocalPlayer:GetAttribute("IsVIP") == true
+		if isVIP and count == 0 then
+			busTicketsBadge.Text = "👑🚌 VIP Free Bus [E on Patrol]"
+		else
+			busTicketsBadge.Text = string.format("🚌 Bus Tickets: %d [E on Patrol]", count)
+		end
+		busTicketsBadge.Visible = (activeMatchId ~= nil) and (count > 0 or isVIP)
 	end
-	local count = tonumber(LocalPlayer:GetAttribute("Consumable_PatrolBusPass")) or 0
-	busTicketsBadge.Text = string.format("🚌 Bus Tickets: %d [E on Patrol]", count)
-	busTicketsBadge.Visible = (activeMatchId ~= nil) and (count > 0)
+	if dogBiscuitsBadge then
+		local count = tonumber(LocalPlayer:GetAttribute("Consumable_DogBiscuit")) or 0
+		dogBiscuitsBadge.Text = string.format("🦴 Biscuits: %d [E on Dog]", count)
+		dogBiscuitsBadge.Visible = (activeMatchId ~= nil) and (count > 0)
+	end
 end
 
 function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.MatchConfig)
@@ -478,7 +578,7 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 		activeMatchId = state.MatchId
 		matchHudFrame.Visible = true
 		backToLobbyButton.Visible = true
-		refreshBusTicketsBadge()
+		refreshConsumableBadges()
 		tallyModal.Visible = false
 		pendingTally = nil
 
@@ -533,11 +633,18 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 			then Color3.fromRGB(255, 110, 110)
 			elseif strikes == 1 then Color3.fromRGB(255, 215, 110)
 			else Color3.fromRGB(230, 245, 255)
+
+		-- Contextual In-Match Squad Boost buttons (non-intrusive)
+		local isTutorial = config.IsTutorial == true
+		noiseResetBoostBtn.Visible = (not isTutorial) and (strikes >= 1 or noiseInt >= 60)
+		timeFreezeBoostBtn.Visible = (not isTutorial) and (remaining <= 60)
 	else
 		activeMatchId = nil
 		matchHudFrame.Visible = false
 		backToLobbyButton.Visible = false
-		refreshBusTicketsBadge()
+		noiseResetBoostBtn.Visible = false
+		timeFreezeBoostBtn.Visible = false
+		refreshConsumableBadges()
 		self:SetNoiseHudHighlight(false)
 	end
 end
@@ -550,7 +657,9 @@ function UIController:ShowEndOfRoundTally(
 	activeMatchId = nil
 	matchHudFrame.Visible = false
 	backToLobbyButton.Visible = false
-	refreshBusTicketsBadge()
+	noiseResetBoostBtn.Visible = false
+	timeFreezeBoostBtn.Visible = false
+	refreshConsumableBadges()
 	tallyModal.Visible = true
 
 	local isFailed = (state.Status == "Failed")
@@ -625,10 +734,12 @@ function UIController:Init()
 
 	Network.OnClientEvent("ProfileUpdated", function(profile: Types.PlayerProfile)
 		self:UpdateProfileHUD(profile)
-		refreshBusTicketsBadge()
+		refreshConsumableBadges()
 	end)
 
-	LocalPlayer:GetAttributeChangedSignal("Consumable_PatrolBusPass"):Connect(refreshBusTicketsBadge)
+	LocalPlayer:GetAttributeChangedSignal("Consumable_PatrolBusPass"):Connect(refreshConsumableBadges)
+	LocalPlayer:GetAttributeChangedSignal("Consumable_DogBiscuit"):Connect(refreshConsumableBadges)
+	LocalPlayer:GetAttributeChangedSignal("IsVIP"):Connect(refreshConsumableBadges)
 
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState, config: Types.MatchConfig)
 		self:UpdateMatchHUD(state, config)
@@ -649,7 +760,9 @@ function UIController:Init()
 				activeMatchId = nil
 				matchHudFrame.Visible = false
 				backToLobbyButton.Visible = false
-				refreshBusTicketsBadge()
+				noiseResetBoostBtn.Visible = false
+				timeFreezeBoostBtn.Visible = false
+				refreshConsumableBadges()
 				self:SetNoiseHudHighlight(false)
 				pendingTally = {
 					State = state,

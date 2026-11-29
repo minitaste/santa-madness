@@ -250,15 +250,28 @@ local function refreshNPCBillboard(record: TrackedNPC)
 	local inActionBy = model:GetAttribute("InActionBy")
 	local stagedItemId = model:GetAttribute("StagedItemId")
 
+	local function hasEquippedPerk(perkId: string): boolean
+		local csv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
+		for token in string.gmatch(csv, "[^,]+") do
+			if token == perkId then
+				return true
+			end
+		end
+		return LocalPlayer:GetAttribute("EquippedPerk") == perkId
+	end
+
 	-- Check if LocalPlayer is close enough, on the same floor, and has clear line of sight to see through a Disguise
 	local revealDisguise = not isDisguised
-	if isDisguised and not isResolved and LocalPlayer.Character then
+	if isDisguised and not isResolved and hasEquippedPerk("SantaXRaySpecs") then
+		-- Santa's X-Ray Specs (Robux Perk): reveals all disguised NPCs through walls at any distance
+		revealDisguise = true
+	elseif isDisguised and not isResolved and LocalPlayer.Character then
 		local character = LocalPlayer.Character
 		local myRootInst = character:FindFirstChild("HumanoidRootPart")
 		local npcRoot = model.PrimaryPart
 		if myRootInst and myRootInst:IsA("BasePart") and npcRoot then
 			local revealDist = GameConfig.DisguiseRevealDistanceStuds
-			if LocalPlayer:GetAttribute("EquippedPerk") == "TruthGoggles" then
+			if hasEquippedPerk("TruthGoggles") then
 				revealDist *= 2
 			end
 			local offset = myRootInst.Position - npcRoot.Position
@@ -897,7 +910,12 @@ function InteractionController:OnInteractivePromptActivated()
 
 	if session.PromptType == "TimingBar" then
 		local distFromCenter = math.abs(session.BarValue - 0.5)
-		local sweetHalf = (session.ItemDef.SweetSpotWidth or 0.26) * 0.5
+		local baseSweetW = session.ItemDef.SweetSpotWidth or 0.26
+		local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
+		if string.find(equippedCsv, "SantaXRaySpecs", 1, true) then
+			baseSweetW = math.min(0.65, baseSweetW * 1.35)
+		end
+		local sweetHalf = baseSweetW * 0.5
 		local quality: Types.MinigameQuality = if distFromCenter <= (sweetHalf * 0.42)
 			then "Perfect"
 			elseif distFromCenter <= sweetHalf then "Great"
@@ -964,6 +982,12 @@ function InteractionController:OnHoldReleased()
 	local targetMax = session.ItemDef.HoldTargetMax or 0.90
 	local targetCenter = (targetMin + targetMax) * 0.5
 	local halfBand = (targetMax - targetMin) * 0.5
+	local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
+	if string.find(equippedCsv, "SantaXRaySpecs", 1, true) then
+		halfBand = math.min(0.32, halfBand * 1.35)
+		targetMin = math.max(0.05, targetCenter - halfBand)
+		targetMax = math.min(0.98, targetCenter + halfBand)
+	end
 
 	local quality: Types.MinigameQuality = if math.abs(session.BarValue - targetCenter) <= (halfBand * 0.45)
 		then "Perfect"
@@ -1155,8 +1179,12 @@ function InteractionController:BeginInteractiveAction(
 		interactiveCancelBtn.Position = UDim2.new(0.88, 0, 0, 162)
 		interactiveCancelBtn.Size = UDim2.fromOffset(88, 52)
 
+		local hasXRayBonus = string.find(tostring(LocalPlayer:GetAttribute("EquippedPerks") or ""), "SantaXRaySpecs", 1, true) ~= nil
 		if promptType == "TimingBar" then
 			local sweetW = itemDef.SweetSpotWidth or 0.26
+			if hasXRayBonus then
+				sweetW = math.min(0.65, sweetW * 1.35)
+			end
 			minigameGreatZone.Visible = true
 			minigameGreatZone.Position = UDim2.fromScale(0.5 - sweetW * 0.5, 0)
 			minigameGreatZone.Size = UDim2.fromScale(sweetW, 1)
@@ -1171,8 +1199,14 @@ function InteractionController:BeginInteractiveAction(
 		elseif promptType == "HoldCharge" then
 			local tMin = itemDef.HoldTargetMin or 0.66
 			local tMax = itemDef.HoldTargetMax or 0.90
-			local tW = tMax - tMin
 			local tMid = (tMin + tMax) * 0.5
+			local tW = tMax - tMin
+			if hasXRayBonus then
+				tW = math.min(0.64, tW * 1.35)
+				tMin = math.max(0.05, tMid - tW * 0.5)
+				tMax = math.min(0.98, tMid + tW * 0.5)
+				tW = tMax - tMin
+			end
 			minigameGreatZone.Visible = true
 			minigameGreatZone.Position = UDim2.fromScale(tMin, 0)
 			minigameGreatZone.Size = UDim2.fromScale(tW, 1)
@@ -1639,7 +1673,21 @@ function InteractionController:Init()
 		[Enum.KeyCode.Nine] = "ExplosiveFruitcake",
 	}
 
+	local lastHyperDashClock = 0
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		-- 0. Active [Q] Hyper Sleigh Dash (Robux-Exclusive Perk)
+		if not gameProcessed and input.KeyCode == Enum.KeyCode.Q and activeSession == nil and not choiceModal.Visible then
+			local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
+			if string.find(equippedCsv, "HyperSleighDash", 1, true) then
+				local now = os.clock()
+				if (now - lastHyperDashClock) >= 6.0 then
+					lastHyperDashClock = now
+					Network.FireServer("TriggerPerkSkill", "HyperSleighDash")
+					UIController:ShowToast("⚡ Hyper Sleigh Blink Dash!", Color3.fromRGB(95, 240, 255))
+				end
+			end
+		end
+
 		-- 1. Handle active interactive action prompt / minigame
 		if activeSession ~= nil then
 			if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Backspace then

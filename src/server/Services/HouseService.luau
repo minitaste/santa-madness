@@ -15,6 +15,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local DataService = require(script.Parent.DataService)
 
 local DOOR_MAX_DISTANCE = 14
 local DOOR_DEBOUNCE_SECONDS = 0.4
@@ -247,10 +248,14 @@ local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorMo
 
 		if onHouseNoiseCallback then
 			local actionVerb = if nextOpen then "creaked open a door" else "slammed a door shut"
+			local doorNoise = GameConfig.Noise.DoorToggleNoise
+			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
+				doorNoise = math.max(1, math.floor(doorNoise * 0.5))
+			end
 			onHouseNoiseCallback(
 				matchId,
 				player,
-				GameConfig.Noise.DoorToggleNoise,
+				doorNoise,
 				string.format("🚪 %s %s", player.DisplayName, actionVerb)
 			)
 		end
@@ -304,10 +309,14 @@ local function wireChimneyDrop(matchId: string, runtime: MatchHouseRuntime, hous
 		emitChimneyLandingBurst(landingCFrame)
 
 		if onHouseNoiseCallback then
+			local chimneyNoise = GameConfig.Noise.ChimneyDropNoise
+			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
+				chimneyNoise = math.max(1, math.floor(chimneyNoise * 0.5))
+			end
 			onHouseNoiseCallback(
 				matchId,
 				player,
-				GameConfig.Noise.ChimneyDropNoise,
+				chimneyNoise,
 				string.format("🧱 %s thudded down a chimney!", player.DisplayName)
 			)
 		end

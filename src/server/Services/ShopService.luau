@@ -22,10 +22,22 @@ local DataService = require(script.Parent.DataService)
 
 local ShopService = {}
 local toyCooldowns: { [number]: number } = {}
+local dashCooldowns: { [number]: number } = {}
+local HYPER_DASH_COOLDOWN_SECONDS = 6.0
 
 local function hasEntry(list: { string }, value: string): boolean
 	for _, entry in ipairs(list) do
 		if entry == value then
+			return true
+		end
+	end
+	return false
+end
+
+local function removeEntry(list: { string }, value: string): boolean
+	for i, entry in ipairs(list) do
+		if entry == value then
+			table.remove(list, i)
 			return true
 		end
 	end
@@ -44,10 +56,14 @@ local function weldCosmetic(root: BasePart, part: BasePart, offset: CFrame)
 end
 
 local function getBaseWalkSpeed(profile: Types.PlayerProfile): number
-	if profile.EquippedPerk == "TurboElfBoots" then
-		return 20
+	local bonus = 0
+	if hasEntry(profile.EquippedPerks, "HyperSleighDash") then
+		bonus += 6
 	end
-	return 16
+	if hasEntry(profile.EquippedPerks, "TurboElfBoots") then
+		bonus += 4
+	end
+	return math.min(24, 16 + bonus)
 end
 
 --[[
@@ -268,13 +284,22 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 	if skinDef.HasAura then
 		local aura = Instance.new("ParticleEmitter")
 		aura.Name = "SkinAuraEmitter"
-		aura.Color = ColorSequence.new(skinDef.AuraColor or skinDef.AccentColor)
+		if skinDef.IsPrismaticAura then
+			aura.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, skinDef.AuraColor or Color3.fromRGB(115, 255, 225)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 220, 95)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(195, 130, 255)),
+			})
+			aura.LightEmission = 0.7
+		else
+			aura.Color = ColorSequence.new(skinDef.AuraColor or skinDef.AccentColor)
+		end
 		aura.Size = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0.45),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		aura.Lifetime = NumberRange.new(1.0, 1.6)
-		aura.Rate = 22
+		aura.Rate = 24
 		aura.Speed = NumberRange.new(2, 4)
 		aura.SpreadAngle = Vector2.new(180, 180)
 		aura.Parent = coat
@@ -284,19 +309,22 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 	local nameplate = Instance.new("BillboardGui")
 	nameplate.Name = "SquadNameplate"
 	nameplate.Adornee = head
-	nameplate.Size = UDim2.fromOffset(220, 48)
+	nameplate.Size = UDim2.fromOffset(240, 50)
 	nameplate.StudsOffset = Vector3.new(0, 2.8, 0)
 	nameplate.MaxDistance = 75
 	nameplate.Parent = cosmeticsFolder
+
+	local isVIP = profile.OwnedGamePasses.VIPNorthPolePass == true
+	local vipPrefix = if isVIP then "👑 [VIP] " else "🎖️ "
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Size = UDim2.fromScale(1, 0.5)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.FredokaOne
-	titleLbl.TextColor3 = skinDef.AccentColor
+	titleLbl.TextColor3 = if isVIP then Color3.fromRGB(255, 225, 75) else skinDef.AccentColor
 	titleLbl.TextStrokeTransparency = 0.2
 	titleLbl.TextScaled = true
-	titleLbl.Text = string.format("🎖️ %s • Lv.%d", profile.EquippedTitle, profile.Level)
+	titleLbl.Text = string.format("%s%s • Lv.%d", vipPrefix, profile.EquippedTitle, profile.Level)
 	titleLbl.Parent = nameplate
 
 	local nameLbl = Instance.new("TextLabel")
@@ -335,7 +363,8 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 
 	if action == "Unequip" then
 		if category == "Perk" then
-			profile.EquippedPerk = ""
+			removeEntry(profile.EquippedPerks, itemId)
+			profile.EquippedPerk = profile.EquippedPerks[1] or ""
 		elseif category == "Toy" then
 			profile.EquippedToy = ""
 		end
@@ -354,8 +383,19 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 		return
 	end
 
-	-- Stackable Consumable purchase flow (can be bought repeatedly)
+	local isRobuxOnly = (itemDef.Currency == "Robux")
+
+	-- Stackable Consumable purchase flow (can be bought repeatedly with Candy Canes unless Robux-only)
 	if category == "Consumable" then
+		if isRobuxOnly then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				false,
+				"💎 This item is Robux-exclusive! Use the Robux purchase button."
+			)
+			return
+		end
 		if profile.Level < itemDef.RequiredLevel then
 			Network.FireClient(
 				"ShopFeedback",
@@ -397,6 +437,15 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	local isOwned = hasEntry(ownedList, itemId)
 
 	if not isOwned then
+		if isRobuxOnly then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				false,
+				"💎 This item is Robux-exclusive! Unlock it with Robux."
+			)
+			return
+		end
 		if profile.Level < itemDef.RequiredLevel then
 			Network.FireClient(
 				"ShopFeedback",
@@ -423,7 +472,14 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	if category == "Skin" then
 		profile.EquippedSkin = itemId
 	elseif category == "Perk" then
-		profile.EquippedPerk = itemId
+		if not hasEntry(profile.EquippedPerks, itemId) then
+			local maxSlots = DataService:GetMaxPerkSlots(player)
+			while #profile.EquippedPerks >= maxSlots do
+				table.remove(profile.EquippedPerks, 1)
+			end
+			table.insert(profile.EquippedPerks, itemId)
+		end
+		profile.EquippedPerk = profile.EquippedPerks[1] or ""
 	elseif category == "Toy" then
 		profile.EquippedToy = itemId
 	end
@@ -437,9 +493,81 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	Network.FireClient("ShopFeedback", player, true, feedbackMsg)
 end
 
+--[[
+	Executes active Robux Perk skills (e.g., [Q] Hyper Sleigh Dash) with server-side validation & cooldown.
+]]
+function ShopService:HandleTriggerPerkSkill(player: Player, skillId: any)
+	if skillId ~= "HyperSleighDash" then
+		return
+	end
+	if not DataService:HasEquippedPerk(player, "HyperSleighDash") then
+		return
+	end
+
+	local now = os.clock()
+	local lastUse = dashCooldowns[player.UserId]
+	if lastUse and (now - lastUse) < HYPER_DASH_COOLDOWN_SECONDS then
+		return
+	end
+	dashCooldowns[player.UserId] = now
+
+	local character = player.Character
+	local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if not character or not hrp or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local look = hrp.CFrame.LookVector
+	local flatDir = Vector3.new(look.X, 0, look.Z)
+	if flatDir.Magnitude < 0.01 then
+		flatDir = Vector3.new(0, 0, -1)
+	else
+		flatDir = flatDir.Unit
+	end
+
+	local att = Instance.new("Attachment")
+	att.Name = "HyperDashAttachment"
+	att.Parent = hrp
+
+	local lv = Instance.new("LinearVelocity")
+	lv.Name = "HyperDashVelocity"
+	lv.Attachment0 = att
+	lv.MaxForce = 55000
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Line
+	lv.LineDirection = flatDir
+	lv.LineVelocity = 68
+	lv.Parent = hrp
+
+	local burst = Instance.new("ParticleEmitter")
+	burst.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(95, 240, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+	})
+	burst.LightEmission = 0.8
+	burst.Size = NumberSequence.new(0.7, 0)
+	burst.Lifetime = NumberRange.new(0.3, 0.6)
+	burst.Speed = NumberRange.new(6, 14)
+	burst.SpreadAngle = Vector2.new(120, 120)
+	burst.Rate = 90
+	burst.Parent = hrp
+
+	Debris:AddItem(lv, 0.22)
+	Debris:AddItem(att, 0.25)
+	task.delay(0.24, function()
+		if burst and burst.Parent then
+			burst.Enabled = false
+		end
+	end)
+	Debris:AddItem(burst, 0.9)
+end
+
 function ShopService:Init()
 	Network.OnServerEvent("ShopAction", function(player: Player, action: any, category: any, itemId: any)
 		self:HandleShopAction(player, action, category, itemId)
+	end)
+	Network.OnServerEvent("TriggerPerkSkill", function(player: Player, skillId: any)
+		self:HandleTriggerPerkSkill(player, skillId)
 	end)
 end
 
