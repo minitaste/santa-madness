@@ -27,6 +27,8 @@ export type RemoteName =
 	| "TutorialAction"
 	| "TutorialStateUpdated"
 	| "ReturnToLobby"
+	| "PlayCutscene"
+	| "CutsceneSkip"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -46,6 +48,8 @@ local REMOTE_NAMES: { RemoteName } = {
 	"TutorialAction",
 	"TutorialStateUpdated",
 	"ReturnToLobby",
+	"PlayCutscene",
+	"CutsceneSkip",
 }
 
 local Network = {}

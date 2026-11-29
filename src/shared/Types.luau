@@ -7,12 +7,32 @@
 export type NPCType = "Kid" | "Adult"
 export type ReputationType = "Good" | "Bad"
 export type Difficulty = "Easy" | "Normal" | "Hard"
-export type MatchStatus = "Waiting" | "Countdown" | "Active" | "Completed" | "Failed"
+export type MatchStatus = "Waiting" | "Countdown" | "IntroCutscene" | "Active" | "Completed" | "Failed"
 export type ActionCategory = "Gift" | "Punishment"
 export type Grade = "S" | "A" | "B" | "C" | "D" | "F" | "CHAOS"
 export type ReactionAnimationType = "Cheer" | "Cry" | "EvilLaugh" | "CartoonShock"
 export type InteractionPromptType = "PressButton" | "TimingBar" | "HoldCharge" | "MashFill" | "RhythmSequence"
 export type MinigameQuality = "Normal" | "Great" | "Perfect"
+export type CutsceneType = "Intro" | "Outro"
+export type CutsceneOutcome = "OrderVictory" | "ChaosEnding" | "BustedFailed"
+
+export type CutscenePayload = {
+	MatchId: string,
+	CutsceneType: CutsceneType,
+	Outcome: CutsceneOutcome?,
+	DurationSeconds: number,
+	BaseOrigin: Vector3,
+	SpawnCFrame: CFrame,
+	MinZ: number,
+	MaxZ: number,
+	LevelName: string,
+	Difficulty: Difficulty,
+	CorrectCount: number?,
+	WrongCount: number?,
+	TotalNPCs: number?,
+	Grade: Grade?,
+	FailureReason: string?,
+}
 
 export type GiftId = "ClassicToyBox" | "NoisySaxophone" | "CoalInDisguise" | "OversizedTeddy"
 export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "CandyPunch" | "EggnogSlip" | "ExplosiveFruitcake"

@@ -18,6 +18,13 @@ GameConfig.NPCSightRangeStuds = 28
 GameConfig.NPCSightGraceSeconds = 1.5
 GameConfig.ActionLockTimeoutSeconds = 15
 
+GameConfig.Cutscenes = {
+	IntroDurationSeconds = 6.5,
+	OutroDurationSeconds = 6.0,
+	OrderVictoryAccuracyThreshold = 0.65,
+	EnableInTutorial = false,
+}
+
 GameConfig.Levels = {
 	SuburbanSnowdrift = {
 		Id = "SuburbanSnowdrift",

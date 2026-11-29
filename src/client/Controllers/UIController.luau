@@ -14,8 +14,16 @@ local LocalPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
+local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
 
 local UIController = {}
+
+type PendingTallyData = {
+	State: Types.MatchState,
+	Reward: Types.RewardResult,
+	Config: Types.MatchConfig,
+}
+local pendingTally: PendingTallyData? = nil
 
 local screenGui: ScreenGui
 local canesLabel: TextLabel
@@ -429,11 +437,22 @@ function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
 end
 
 function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.MatchConfig)
+	if state.Status == "IntroCutscene" then
+		activeMatchId = state.MatchId
+		matchHudFrame.Visible = false
+		backToLobbyButton.Visible = false
+		tallyModal.Visible = false
+		pendingTally = nil
+		self:SetNoiseHudHighlight(false)
+		return
+	end
+
 	if state.Status == "Active" then
 		activeMatchId = state.MatchId
 		matchHudFrame.Visible = true
 		backToLobbyButton.Visible = true
 		tallyModal.Visible = false
+		pendingTally = nil
 
 		local remaining = math.max(0, config.TimeLimitSeconds - state.ElapsedTime)
 		housesProgressLabel.Text = string.format("🏠 Houses: %d / %d", state.CurrentHouse, state.TotalHouses)
@@ -582,10 +601,31 @@ function UIController:Init()
 		self:UpdateMatchHUD(state, config)
 	end)
 
+	CutsceneController:SetOnOutroFinishedCallback(function(_matchId: string)
+		if pendingTally then
+			local data = pendingTally
+			pendingTally = nil
+			self:ShowEndOfRoundTally(data.State, data.Reward, data.Config)
+		end
+	end)
+
 	Network.OnClientEvent(
 		"MatchEnded",
 		function(state: Types.MatchState, reward: Types.RewardResult, config: Types.MatchConfig)
-			self:ShowEndOfRoundTally(state, reward, config)
+			if CutsceneController:IsPlayingOutro() then
+				activeMatchId = nil
+				matchHudFrame.Visible = false
+				backToLobbyButton.Visible = false
+				self:SetNoiseHudHighlight(false)
+				pendingTally = {
+					State = state,
+					Reward = reward,
+					Config = config,
+				}
+			else
+				pendingTally = nil
+				self:ShowEndOfRoundTally(state, reward, config)
+			end
 		end
 	)
 

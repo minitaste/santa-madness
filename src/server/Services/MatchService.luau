@@ -46,6 +46,9 @@ type ActiveMatch = {
 	HousesById: { [string]: HouseProgress },
 	HazardThreads: { thread },
 	LastStrikeClock: number,
+	IntroCutsceneThread: thread?,
+	IntroSkippedBy: { [number]: boolean },
+	OutroCleanupThread: thread?,
 }
 
 export type OnTutorialNPCResolvedCallback = (
@@ -84,6 +87,16 @@ local function cancelHazardThreads(match: ActiveMatch)
 end
 
 local function cleanupMatchArena(matchId: string, match: ActiveMatch)
+	local currentThread = coroutine.running()
+	if match.IntroCutsceneThread and match.IntroCutsceneThread ~= currentThread then
+		task.cancel(match.IntroCutsceneThread)
+	end
+	match.IntroCutsceneThread = nil
+	if match.OutroCleanupThread and match.OutroCleanupThread ~= currentThread then
+		task.cancel(match.OutroCleanupThread)
+	end
+	match.OutroCleanupThread = nil
+
 	cancelHazardThreads(match)
 	HouseService:CleanupMatch(matchId)
 	NPCService:CleanupMatchNPCs(matchId)
@@ -91,6 +104,26 @@ local function cleanupMatchArena(matchId: string, match: ActiveMatch)
 		match.Neighborhood.Model:Destroy()
 	end
 	activeMatches[matchId] = nil
+end
+
+local function getLevelDisplayName(levelId: string): string
+	local levelDef = GameConfig.Levels[levelId]
+	return if levelDef then levelDef.DisplayName else levelId
+end
+
+local function computeCutsceneOutcome(state: Types.MatchState, reward: Types.RewardResult): Types.CutsceneOutcome
+	if state.Status == "Failed" then
+		return "BustedFailed"
+	end
+
+	local correctCount = state.NiceDeedsHonored + state.NaughtyPunishmentsDealt
+	local totalJudged = math.max(1, correctCount + state.WrongActionsCount)
+	local accuracy = correctCount / totalJudged
+
+	if reward.Grade == "CHAOS" or accuracy < GameConfig.Cutscenes.OrderVictoryAccuracyThreshold then
+		return "ChaosEnding"
+	end
+	return "OrderVictory"
 end
 
 local function teleportPlayer(player: Player, targetCFrame: CFrame)
@@ -600,7 +633,11 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 
 	if player.Parent then
 		teleportPlayer(player, lobbySpawnCFrame)
-		if match.State.Status == "Active" or match.State.Status == "Countdown" then
+		if
+			match.State.Status == "Active"
+			or match.State.Status == "Countdown"
+			or match.State.Status == "IntroCutscene"
+		then
 			local returnedState = table.clone(match.State)
 			returnedState.Status = "Completed"
 			Network.FireClient("MatchStateUpdated", player, returnedState, match.Config)
@@ -608,11 +645,38 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 	end
 
 	if #match.Players == 0 then
-		if match.State.Status == "Active" or match.State.Status == "Countdown" then
+		if
+			match.State.Status == "Active"
+			or match.State.Status == "Countdown"
+			or match.State.Status == "IntroCutscene"
+		then
 			match.State.Status = "Completed"
 		end
 		cleanupMatchArena(matchId, match)
 	end
+end
+
+local function activateMatchGameplay(match: ActiveMatch)
+	if activeMatches[match.MatchId] ~= match or match.State.Status ~= "IntroCutscene" then
+		return
+	end
+
+	match.IntroCutsceneThread = nil
+	match.State.Status = "Active"
+
+	-- Ensure all squad members are cleanly positioned at the Neighborhood starting line
+	for index, player in ipairs(match.Players) do
+		if player and player.Parent then
+			local spreadOffset = Vector3.new((index - 2.5) * 4.5, 0, 0)
+			teleportPlayer(player, match.Neighborhood.SpawnCFrame + spreadOffset)
+		end
+	end
+
+	-- Spawn difficulty hazards now that the intro flight has landed
+	spawnDifficultyHazards(match)
+
+	-- Broadcast Active state so HUD appears and gameplay begins
+	Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
 end
 
 --[[
@@ -647,6 +711,8 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		}
 	end
 
+	local playIntro = (not config.IsTutorial) or GameConfig.Cutscenes.EnableInTutorial
+
 	local state: Types.MatchState = {
 		MatchId = matchId,
 		CurrentHouse = 0,
@@ -664,7 +730,7 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		NoiseStrikes = 0,
 		MaxNoiseStrikes = GameConfig.Noise.MaxNoiseStrikes,
 		FailureReason = nil,
-		Status = "Active",
+		Status = if playIntro then "IntroCutscene" else "Active",
 	}
 
 	local activeMatch: ActiveMatch = {
@@ -677,6 +743,9 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		HousesById = housesById,
 		HazardThreads = {},
 		LastStrikeClock = 0,
+		IntroCutsceneThread = nil,
+		IntroSkippedBy = {},
+		OutroCleanupThread = nil,
 	}
 
 	activeMatches[matchId] = activeMatch
@@ -688,11 +757,31 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		teleportPlayer(player, neighborhood.SpawnCFrame + spreadOffset)
 	end
 
-	-- Spawn difficulty hazards if Normal or Hard
-	spawnDifficultyHazards(activeMatch)
-
 	-- Broadcast initial match state to squad members
 	Network.FireClients("MatchStateUpdated", players, state, config)
+
+	if playIntro then
+		local introPayload: Types.CutscenePayload = {
+			MatchId = matchId,
+			CutsceneType = "Intro",
+			Outcome = nil,
+			DurationSeconds = GameConfig.Cutscenes.IntroDurationSeconds,
+			BaseOrigin = neighborhood.BaseOrigin,
+			SpawnCFrame = neighborhood.SpawnCFrame,
+			MinZ = neighborhood.MinZ,
+			MaxZ = neighborhood.MaxZ,
+			LevelName = getLevelDisplayName(config.LevelId),
+			Difficulty = config.Difficulty,
+		}
+		Network.FireClients("PlayCutscene", players, introPayload)
+
+		activeMatch.IntroCutsceneThread = task.delay(GameConfig.Cutscenes.IntroDurationSeconds, function()
+			activateMatchGameplay(activeMatch)
+		end)
+	else
+		-- Spawn difficulty hazards immediately when intro cutscene is skipped (e.g. Tutorial)
+		spawnDifficultyHazards(activeMatch)
+	end
 
 	return matchId
 end
@@ -785,9 +874,22 @@ end
 ]]
 function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 	local match = activeMatches[matchId]
-	if not match or (match.State.Status ~= "Active" and match.State.Status ~= "Countdown") then
+	if
+		not match
+		or (
+			match.State.Status ~= "Active"
+			and match.State.Status ~= "Countdown"
+			and match.State.Status ~= "IntroCutscene"
+		)
+	then
 		return
 	end
+
+	local currentThread = coroutine.running()
+	if match.IntroCutsceneThread and match.IntroCutsceneThread ~= currentThread then
+		task.cancel(match.IntroCutsceneThread)
+	end
+	match.IntroCutsceneThread = nil
 
 	match.State.Status = finalStatus
 
@@ -797,6 +899,30 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 
 	-- Compute base rewards for the squad
 	local baseReward = ScoreService:CalculateFinalRewards(match.State, match.Config)
+	local playOutro = (not match.Config.IsTutorial) or GameConfig.Cutscenes.EnableInTutorial
+
+	if playOutro then
+		local outcome = computeCutsceneOutcome(match.State, baseReward)
+		local outroPayload: Types.CutscenePayload = {
+			MatchId = matchId,
+			CutsceneType = "Outro",
+			Outcome = outcome,
+			DurationSeconds = GameConfig.Cutscenes.OutroDurationSeconds,
+			BaseOrigin = match.Neighborhood.BaseOrigin,
+			SpawnCFrame = match.Neighborhood.SpawnCFrame,
+			MinZ = match.Neighborhood.MinZ,
+			MaxZ = match.Neighborhood.MaxZ,
+			LevelName = getLevelDisplayName(match.Config.LevelId),
+			Difficulty = match.Config.Difficulty,
+			CorrectCount = match.State.NiceDeedsHonored + match.State.NaughtyPunishmentsDealt,
+			WrongCount = match.State.WrongActionsCount,
+			TotalNPCs = match.State.TotalNPCs,
+			Grade = baseReward.Grade,
+			FailureReason = match.State.FailureReason,
+		}
+		-- Fire PlayCutscene before MatchEnded so clients hold the Tally Modal until the outro finishes
+		Network.FireClients("PlayCutscene", match.Players, outroPayload)
+	end
 
 	for _, player in ipairs(match.Players) do
 		if player and player.Parent then
@@ -818,6 +944,7 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 		if activeMatches[matchId] ~= match then
 			return
 		end
+		match.OutroCleanupThread = nil
 		for index, player in ipairs(match.Players) do
 			if playerToMatchId[player.UserId] == matchId then
 				playerToMatchId[player.UserId] = nil
@@ -831,12 +958,15 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 		cleanupMatchArena(matchId, match)
 	end
 
-	-- When caught / failed (e.g., 3 noise strikes), teleport squad back to the Lobby immediately
-	if finalStatus == "Failed" then
+	if playOutro then
+		local returnDelay = if finalStatus == "Failed"
+			then GameConfig.Cutscenes.OutroDurationSeconds + 2.5
+			else GameConfig.Cutscenes.OutroDurationSeconds + GameConfig.PostRoundReturnDelaySeconds
+		match.OutroCleanupThread = task.delay(returnDelay, returnRemainingPlayersAndCleanup)
+	elseif finalStatus == "Failed" then
 		returnRemainingPlayersAndCleanup()
 	else
-		-- Schedule return to Main Lobby & arena cleanup after victory celebration
-		task.delay(GameConfig.PostRoundReturnDelaySeconds, returnRemainingPlayersAndCleanup)
+		match.OutroCleanupThread = task.delay(GameConfig.PostRoundReturnDelaySeconds, returnRemainingPlayersAndCleanup)
 	end
 end
 
@@ -851,6 +981,37 @@ function MatchService:Init()
 
 	Network.OnServerEvent("ReturnToLobby", function(player: Player)
 		self:ReturnPlayerToLobby(player)
+	end)
+
+	Network.OnServerEvent("CutsceneSkip", function(player: Player, matchId: any)
+		if type(matchId) ~= "string" then
+			return
+		end
+		if playerToMatchId[player.UserId] ~= matchId then
+			return
+		end
+		local match = activeMatches[matchId]
+		if not match or match.State.Status ~= "IntroCutscene" then
+			return
+		end
+
+		match.IntroSkippedBy[player.UserId] = true
+
+		local allSkipped = true
+		for _, member in ipairs(match.Players) do
+			if member and member.Parent and not match.IntroSkippedBy[member.UserId] then
+				allSkipped = false
+				break
+			end
+		end
+
+		if allSkipped then
+			if match.IntroCutsceneThread then
+				task.cancel(match.IntroCutsceneThread)
+				match.IntroCutsceneThread = nil
+			end
+			activateMatchGameplay(match)
+		end
 	end)
 end
 
@@ -872,10 +1033,29 @@ function MatchService:Start()
 			end
 		end
 		if #match.Players == 0 and not match.Config.IsTutorial then
-			if match.State.Status == "Active" or match.State.Status == "Countdown" then
+			if
+				match.State.Status == "Active"
+				or match.State.Status == "Countdown"
+				or match.State.Status == "IntroCutscene"
+			then
 				match.State.Status = "Completed"
 			end
 			cleanupMatchArena(matchId, match)
+		elseif match.State.Status == "IntroCutscene" then
+			local allSkipped = true
+			for _, member in ipairs(match.Players) do
+				if member and member.Parent and not match.IntroSkippedBy[member.UserId] then
+					allSkipped = false
+					break
+				end
+			end
+			if allSkipped and #match.Players > 0 then
+				if match.IntroCutsceneThread then
+					task.cancel(match.IntroCutsceneThread)
+					match.IntroCutsceneThread = nil
+				end
+				activateMatchGameplay(match)
+			end
 		end
 	end)
 

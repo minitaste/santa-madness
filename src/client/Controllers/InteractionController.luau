@@ -25,6 +25,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
+local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
 
 type TrackedNPC = {
 	Model: Model,
@@ -713,17 +714,19 @@ local function endInteractiveSession(sendCancelToServer: boolean)
 		Network.FireServer("CancelNPCAction", session.NPCId)
 	end
 
-	local character = LocalPlayer.Character
-	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-	if humanoid then
-		humanoid.WalkSpeed = session.SavedWalkSpeed
-		humanoid.JumpPower = session.SavedJumpPower
-		humanoid.AutoRotate = session.SavedAutoRotate
-	end
+	if not CutsceneController:IsPlaying() then
+		local character = LocalPlayer.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		if humanoid then
+			humanoid.WalkSpeed = session.SavedWalkSpeed
+			humanoid.JumpPower = session.SavedJumpPower
+			humanoid.AutoRotate = session.SavedAutoRotate
+		end
 
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera.CameraType = Enum.CameraType.Custom
+		local camera = Workspace.CurrentCamera
+		if camera then
+			camera.CameraType = Enum.CameraType.Custom
+		end
 	end
 end
 
@@ -1263,7 +1266,7 @@ function InteractionController:SubmitAction(category: Types.ActionCategory, item
 end
 
 function InteractionController:OpenChoiceModal(npcModel: Model)
-	if activeSession ~= nil then
+	if activeSession ~= nil or CutsceneController:IsPlaying() then
 		return
 	end
 	if npcModel:GetAttribute("IsResolved") == true or npcModel:GetAttribute("InActionBy") ~= nil then
@@ -1700,6 +1703,15 @@ function InteractionController:Init()
 	Network.OnClientEvent("NPCReaction", function(payload: Types.ReactionPayload)
 		if activeSession and activeSession.NPCId == payload.NPCId then
 			interactiveSubLabel.Text = string.format('💬 %s: "%s"', payload.NPCData.Name, payload.Evaluation.ReactionDialogue)
+		end
+	end)
+
+	-- Yield camera & close modals immediately whenever a cutscene begins
+	CutsceneController:SetOnCutsceneStartCallback(function(_cutsceneType: Types.CutsceneType)
+		selectedNPCModel = nil
+		choiceModal.Visible = false
+		if activeSession then
+			endInteractiveSession(false)
 		end
 	end)
 

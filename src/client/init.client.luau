@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Network = require(Shared:WaitForChild("Network"))
 
 local ControllersFolder = script:WaitForChild("Controllers")
+local CutsceneController = require(ControllersFolder:WaitForChild("CutsceneController"))
 local UIController = require(ControllersFolder:WaitForChild("UIController"))
 local ShopController = require(ControllersFolder:WaitForChild("ShopController"))
 local LobbyController = require(ControllersFolder:WaitForChild("LobbyController"))
@@ -18,6 +19,7 @@ local InteractionController = require(ControllersFolder:WaitForChild("Interactio
 local TutorialController = require(ControllersFolder:WaitForChild("TutorialController"))
 
 local orderedControllers: { { Name: string, Module: any } } = {
+	{ Name = "CutsceneController", Module = CutsceneController },
 	{ Name = "UIController", Module = UIController },
 	{ Name = "ShopController", Module = ShopController },
 	{ Name = "LobbyController", Module = LobbyController },
