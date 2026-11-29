@@ -2,24 +2,20 @@
 --[[
 	WorldBuilder.luau
 	Procedural 3D builder for the Main Lobby, Party Matchmaking Stations,
-	Neighborhood Streets, Multi-Room Winter Houses, NPC Rigs, and Roaming Hazards.
+	Neighborhood Streets, Multi-Room Winter Houses with Hiding Spots, Articulated NPC Rigs,
+	and Roaming Hazards.
 	Ensures the game is 100% playable in Roblox Studio immediately without external assets.
 ]]
 
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 local Types = require(script.Parent.Parent.Types)
+local HouseConfig = require(script.Parent.Parent.Config.HouseConfig)
+local HouseBuilder = require(script.Parent.HouseBuilder)
 
 local WorldBuilder = {}
 
-export type BuiltHouse = {
-	HouseId: string,
-	Model: Model,
-	SpawnCFrames: { CFrame },
-	BeaconPart: Part,
-	StatusLabel: TextLabel,
-	FrontDoorCFrame: CFrame,
-}
+export type BuiltHouse = Types.BuiltHouse
 
 export type BuiltNeighborhood = {
 	Model: Model,
@@ -32,17 +28,6 @@ export type BuiltStation = {
 	PadPart: Part,
 	StatusLabel: TextLabel,
 	SubStatusLabel: TextLabel,
-}
-
-local HOUSE_COLORS = {
-	Color3.fromRGB(185, 65, 65),
-	Color3.fromRGB(65, 130, 185),
-	Color3.fromRGB(80, 155, 100),
-	Color3.fromRGB(175, 135, 75),
-	Color3.fromRGB(140, 95, 175),
-	Color3.fromRGB(190, 95, 70),
-	Color3.fromRGB(70, 155, 155),
-	Color3.fromRGB(170, 75, 120),
 }
 
 local function makePart(props: {
@@ -80,6 +65,17 @@ local function weldParts(root: BasePart, part: BasePart)
 	weld.Part0 = root
 	weld.Part1 = part
 	weld.Parent = root
+end
+
+local function makeArticulatedWeld(name: string, part0: BasePart, part1: BasePart, c0: CFrame): Weld
+	local weld = Instance.new("Weld")
+	weld.Name = name
+	weld.Part0 = part0
+	weld.Part1 = part1
+	weld.C0 = c0
+	weld.C1 = CFrame.identity
+	weld.Parent = part0
+	return weld
 end
 
 --[[
@@ -987,7 +983,90 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 end
 
 --[[
+	Builds a per-plot snow yard (100 x 4 x 65) in houseCFrame local space.
+	If the house has a basement, constructs 4 non-overlapping perimeter skirt slabs
+	framing the exact (FootprintWidth - 1) x (FootprintDepth - 1) opening.
+]]
+local function buildPlotYard(
+	houseCFrame: CFrame,
+	def: Types.HouseArchetypeDefinition?,
+	plotIndex: number,
+	parent: Instance
+)
+	local snowColor = Color3.fromRGB(240, 247, 255)
+	local yardFrontZ = -28 -- Meets central road corridor edge (|X| = 30, house center at |X| = 58)
+	local yardBackZ = 72 -- Outer yard edge (|X| = 130); total depth = 100
+	local yardHalfW = 32.5 -- Total width along street = 65
+
+	if not def or not def.HasBasement then
+		makePart({
+			Name = string.format("PlotYard_%d", plotIndex),
+			Size = Vector3.new(yardHalfW * 2, 4, yardBackZ - yardFrontZ),
+			CFrame = houseCFrame * CFrame.new(0, -2, (yardFrontZ + yardBackZ) * 0.5),
+			Color = snowColor,
+			Material = Enum.Material.Snow,
+			Parent = parent,
+		})
+		return
+	end
+
+	local openW = def.FootprintWidth - 1
+	local openD = def.FootprintDepth - 1
+	local openHalfW = openW * 0.5
+	local openHalfD = openD * 0.5
+
+	-- Front skirt (between road corridor and basement front edge)
+	local dFront = (-openHalfD) - yardFrontZ
+	if dFront > 0.05 then
+		makePart({
+			Name = string.format("PlotYard_%d_FrontSkirt", plotIndex),
+			Size = Vector3.new(yardHalfW * 2, 4, dFront),
+			CFrame = houseCFrame * CFrame.new(0, -2, yardFrontZ + dFront * 0.5),
+			Color = snowColor,
+			Material = Enum.Material.Snow,
+			Parent = parent,
+		})
+	end
+
+	-- Back skirt (between basement back edge and outer yard edge)
+	local dBack = yardBackZ - openHalfD
+	if dBack > 0.05 then
+		makePart({
+			Name = string.format("PlotYard_%d_BackSkirt", plotIndex),
+			Size = Vector3.new(yardHalfW * 2, 4, dBack),
+			CFrame = houseCFrame * CFrame.new(0, -2, openHalfD + dBack * 0.5),
+			Color = snowColor,
+			Material = Enum.Material.Snow,
+			Parent = parent,
+		})
+	end
+
+	-- Left & right side skirts (framing exact openD length with zero overlap)
+	local wSide = yardHalfW - openHalfW
+	if wSide > 0.05 then
+		makePart({
+			Name = string.format("PlotYard_%d_LeftSkirt", plotIndex),
+			Size = Vector3.new(wSide, 4, openD),
+			CFrame = houseCFrame * CFrame.new(-yardHalfW + wSide * 0.5, -2, 0),
+			Color = snowColor,
+			Material = Enum.Material.Snow,
+			Parent = parent,
+		})
+		makePart({
+			Name = string.format("PlotYard_%d_RightSkirt", plotIndex),
+			Size = Vector3.new(wSide, 4, openD),
+			CFrame = houseCFrame * CFrame.new(yardHalfW - wSide * 0.5, -2, 0),
+			Color = snowColor,
+			Material = Enum.Material.Snow,
+			Parent = parent,
+		})
+	end
+end
+
+--[[
 	Builds an instanced Neighborhood street for a Match round.
+	Each house features interior partition walls, room dividers, and 5 occluded hiding spots
+	so players must enter and search the house to establish line-of-sight with NPCs.
 ]]
 function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConfig, arenaIndex: number): BuiltNeighborhood
 	local model = Instance.new("Model")
@@ -995,14 +1074,37 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 
 	-- Offset each active match arena so multiple parties can play simultaneously
 	local baseOrigin = Vector3.new(arenaIndex * 450, 20, -500)
-	local rows = math.ceil(config.HouseCount / 2)
-	local streetLength = math.max(160, rows * 68 + 60)
+	local rows = math.max(1, math.ceil(config.HouseCount / 2))
+	local rowSpacing = 65
+	local southEdgeZ = rowSpacing * 0.5 -- +32.5
+	local northEdgeZ = -((rows - 1) * rowSpacing) - rowSpacing * 0.5
+	local corridorLength = southEdgeZ - northEdgeZ
+	local corridorCenterZ = (southEdgeZ + northEdgeZ) * 0.5
+	local endcapDepth = 30
 
-	-- Snow Ground
+	-- Central Road Corridor Snow Base (X in [-30, +30])
 	makePart({
-		Name = "NeighborhoodGround",
-		Size = Vector3.new(260, 4, streetLength + 40),
-		CFrame = CFrame.new(baseOrigin + Vector3.new(0, -2, -streetLength / 2 + 30)),
+		Name = "RoadCorridorBase",
+		Size = Vector3.new(60, 4, corridorLength),
+		CFrame = CFrame.new(baseOrigin + Vector3.new(0, -2, corridorCenterZ)),
+		Color = Color3.fromRGB(240, 247, 255),
+		Material = Enum.Material.Snow,
+		Parent = model,
+	})
+
+	-- South & North Snow Endcaps (full 260 width, edge-to-edge with zero overlap)
+	makePart({
+		Name = "NeighborhoodSouthEndcap",
+		Size = Vector3.new(260, 4, endcapDepth),
+		CFrame = CFrame.new(baseOrigin + Vector3.new(0, -2, southEdgeZ + endcapDepth * 0.5)),
+		Color = Color3.fromRGB(240, 247, 255),
+		Material = Enum.Material.Snow,
+		Parent = model,
+	})
+	makePart({
+		Name = "NeighborhoodNorthEndcap",
+		Size = Vector3.new(260, 4, endcapDepth),
+		CFrame = CFrame.new(baseOrigin + Vector3.new(0, -2, northEdgeZ - endcapDepth * 0.5)),
 		Color = Color3.fromRGB(240, 247, 255),
 		Material = Enum.Material.Snow,
 		Parent = model,
@@ -1011,189 +1113,41 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 	-- Asphalt Road Down the Center
 	makePart({
 		Name = "MainStreetRoad",
-		Size = Vector3.new(34, 0.3, streetLength),
-		CFrame = CFrame.new(baseOrigin + Vector3.new(0, 0.15, -streetLength / 2 + 30)),
+		Size = Vector3.new(34, 0.3, corridorLength + 20),
+		CFrame = CFrame.new(baseOrigin + Vector3.new(0, 0.15, corridorCenterZ)),
 		Color = Color3.fromRGB(55, 60, 70),
 		Material = Enum.Material.Asphalt,
 		Parent = model,
 	})
 
+	local selectedArchetypes = HouseConfig.SelectArchetypes(config.HouseCount, config.Seed)
 	local builtHouses: { BuiltHouse } = {}
 
 	for i = 1, config.HouseCount do
 		local isLeft = (i % 2 == 1)
 		local row = math.ceil(i / 2)
-		local zPos = -(row - 1) * 65
+		local zPos = -(row - 1) * rowSpacing
 		local xPos = if isLeft then -58 else 58
 		local houseOrigin = baseOrigin + Vector3.new(xPos, 0, zPos)
 		-- Face towards the street center (x = 0)
 		local lookTarget = baseOrigin + Vector3.new(0, 0, zPos)
 		local houseCFrame = CFrame.lookAt(houseOrigin, lookTarget)
 
-		local houseId = string.format("House_%d", i)
-		local houseModel = Instance.new("Model")
-		houseModel.Name = houseId
-		houseModel:SetAttribute("HouseId", houseId)
-		houseModel:SetAttribute("HouseNumber", i)
-		houseModel.Parent = model
+		local archetypeId = selectedArchetypes[i]
+		local def = HouseConfig.GetArchetype(archetypeId)
 
-		local wallColor = HOUSE_COLORS[((i - 1) % #HOUSE_COLORS) + 1]
+		buildPlotYard(houseCFrame, def, i, model)
 
-		-- House Floor
-		makePart({
-			Name = "Floor",
-			Size = Vector3.new(38, 1, 34),
-			CFrame = houseCFrame * CFrame.new(0, 0.5, 0),
-			Color = Color3.fromRGB(165, 125, 85),
-			Material = Enum.Material.WoodPlanks,
-			Parent = houseModel,
-		})
+		local builtHouse = HouseBuilder.BuildHouse(archetypeId, i, houseCFrame, model)
+		table.insert(builtHouses, builtHouse)
+	end
 
-		-- Front Path to Street
-		makePart({
-			Name = "Walkway",
-			Size = Vector3.new(8, 0.25, 24),
-			CFrame = houseCFrame * CFrame.new(0, 0.15, -29),
-			Color = Color3.fromRGB(180, 185, 195),
-			Material = Enum.Material.Cobblestone,
-			Parent = houseModel,
-		})
-
-		-- Back Wall & Side Walls (Open wide front doorway so players can dash in easily)
-		makePart({
-			Name = "BackWall",
-			Size = Vector3.new(38, 16, 1.5),
-			CFrame = houseCFrame * CFrame.new(0, 8.5, 16.25),
-			Color = wallColor,
-			Material = Enum.Material.Brick,
-			Parent = houseModel,
-		})
-		makePart({
-			Name = "LeftWall",
-			Size = Vector3.new(1.5, 16, 34),
-			CFrame = houseCFrame * CFrame.new(-18.25, 8.5, 0),
-			Color = wallColor,
-			Material = Enum.Material.Brick,
-			Parent = houseModel,
-		})
-		makePart({
-			Name = "RightWall",
-			Size = Vector3.new(1.5, 16, 34),
-			CFrame = houseCFrame * CFrame.new(18.25, 8.5, 0),
-			Color = wallColor,
-			Material = Enum.Material.Brick,
-			Parent = houseModel,
-		})
-
-		-- Front Wall Segments leaving a 14-stud wide open festive doorway
-		makePart({
-			Name = "FrontWallLeft",
-			Size = Vector3.new(12, 16, 1.5),
-			CFrame = houseCFrame * CFrame.new(-13, 8.5, -16.25),
-			Color = wallColor,
-			Material = Enum.Material.Brick,
-			Parent = houseModel,
-		})
-		makePart({
-			Name = "FrontWallRight",
-			Size = Vector3.new(12, 16, 1.5),
-			CFrame = houseCFrame * CFrame.new(13, 8.5, -16.25),
-			Color = wallColor,
-			Material = Enum.Material.Brick,
-			Parent = houseModel,
-		})
-
-		-- High Roof & Chimney (High enough that camera never clips inside)
-		makePart({
-			Name = "Roof",
-			Size = Vector3.new(42, 2, 38),
-			CFrame = houseCFrame * CFrame.new(0, 17.5, 0),
-			Color = Color3.fromRGB(235, 245, 255),
-			Material = Enum.Material.Snow,
-			Parent = houseModel,
-		})
-		makePart({
-			Name = "Chimney",
-			Size = Vector3.new(5, 7, 5),
-			CFrame = houseCFrame * CFrame.new(10, 21, 8),
-			Color = Color3.fromRGB(135, 50, 45),
-			Material = Enum.Material.Brick,
-			Parent = houseModel,
-		})
-
-		-- Interior Christmas Tree Decoration
-		makePart({
-			Name = "ChristmasTree",
-			Size = Vector3.new(5, 11, 5),
-			CFrame = houseCFrame * CFrame.new(0, 6, 11),
-			Color = Color3.fromRGB(35, 135, 65),
-			Material = Enum.Material.Grass,
-			Parent = houseModel,
-		})
-
-		-- Warm Interior Light
-		local lightHolder = makePart({
-			Name = "CeilingLamp",
-			Size = Vector3.new(3, 0.6, 3),
-			CFrame = houseCFrame * CFrame.new(0, 16, 0),
-			Color = Color3.fromRGB(255, 230, 160),
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-			Parent = houseModel,
-		})
-		local pointLight = Instance.new("PointLight")
-		pointLight.Range = 36
-		pointLight.Brightness = 2
-		pointLight.Color = Color3.fromRGB(255, 235, 190)
-		pointLight.Parent = lightHolder
-
-		-- Roof Status Beacon & Address Sign
-		local beacon = makePart({
-			Name = "CompletionBeacon",
-			Size = Vector3.new(4, 4, 4),
-			CFrame = houseCFrame * CFrame.new(0, 22, -14),
-			Color = Color3.fromRGB(255, 175, 50),
-			Material = Enum.Material.Neon,
-			Shape = Enum.PartType.Ball,
-			Parent = houseModel,
-		})
-
-		local signPart = makePart({
-			Name = "HouseSign",
-			Size = Vector3.new(16, 4.5, 1),
-			CFrame = houseCFrame * CFrame.new(0, 14, -17.2),
-			Color = Color3.fromRGB(25, 35, 50),
-			Parent = houseModel,
-		})
-
-		local signGui = Instance.new("SurfaceGui")
-		signGui.Face = Enum.NormalId.Front
-		signGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		signGui.PixelsPerStud = 30
-		signGui.Parent = signPart
-
-		local statusLbl = Instance.new("TextLabel")
-		statusLbl.Size = UDim2.fromScale(1, 1)
-		statusLbl.BackgroundTransparency = 1
-		statusLbl.Text = string.format("🏠 HOUSE #%d • PENDING", i)
-		statusLbl.TextColor3 = Color3.fromRGB(255, 220, 100)
-		statusLbl.Font = Enum.Font.FredokaOne
-		statusLbl.TextScaled = true
-		statusLbl.Parent = signGui
-
-		-- Two interior NPC spawn points facing the front door
-		local spawn1 = (houseCFrame * CFrame.new(-9, 3, 4)) * CFrame.Angles(0, math.pi, 0)
-		local spawn2 = (houseCFrame * CFrame.new(9, 3, 4)) * CFrame.Angles(0, math.pi, 0)
-		local frontDoorCFrame = houseCFrame * CFrame.new(0, 3, -18)
-
-		table.insert(builtHouses, {
-			HouseId = houseId,
-			Model = houseModel,
-			SpawnCFrames = { spawn1, spawn2 },
-			BeaconPart = beacon,
-			StatusLabel = statusLbl,
-			FrontDoorCFrame = frontDoorCFrame,
-		})
+	-- Fill trailing empty plot on right side if HouseCount is odd so ground stays seamless
+	if config.HouseCount % 2 == 1 then
+		local lastZ = -((rows - 1) * rowSpacing)
+		local emptyOrigin = baseOrigin + Vector3.new(58, 0, lastZ)
+		local emptyLook = baseOrigin + Vector3.new(0, 0, lastZ)
+		buildPlotYard(CFrame.lookAt(emptyOrigin, emptyLook), nil, config.HouseCount + 1, model)
 	end
 
 	model.Parent = Workspace
@@ -1206,7 +1160,8 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 end
 
 --[[
-	Constructs a custom blocky NPC character rig with ProximityPrompt and full attributes.
+	Constructs an articulated blocky NPC character rig (with Head, LeftArm, RightArm, LeftLeg, RightLeg welds),
+	Line-of-Sight ProximityPrompt, and full attributes.
 ]]
 function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, parent: Instance): Model
 	local npcModel = Instance.new("Model")
@@ -1214,6 +1169,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	local isKid = (npcData.Type == "Kid")
 	local scale = if isKid then 0.75 else 1.05
+	local skinColor = Color3.fromRGB(255, 215, 180)
 
 	local torsoColor = if npcData.Reputation == "Good"
 		then Color3.fromRGB(70, 160, 110)
@@ -1237,14 +1193,14 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		Name = "Head",
 		Size = Vector3.new(1.8 * scale, 1.8 * scale, 1.8 * scale),
 		CFrame = spawnCFrame * CFrame.new(0, 1.9 * scale, 0),
-		Color = Color3.fromRGB(255, 215, 180),
+		Color = skinColor,
 		Anchored = false,
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, head)
+	makeArticulatedWeld("NeckWeld", hrp, head, CFrame.new(0, 1.9 * scale, 0))
 
-	-- Eyes / Smile Decal substitute using small face parts
+	-- Eyes
 	local leftEye = makePart({
 		Name = "LeftEye",
 		Size = Vector3.new(0.25 * scale, 0.35 * scale, 0.1 * scale),
@@ -1267,6 +1223,29 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 	})
 	weldParts(head, rightEye)
 
+	-- Articulated Arms for cheering, holding PS5 / gifts, or flailing in shock
+	local leftArm = makePart({
+		Name = "LeftArm",
+		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
+		CFrame = spawnCFrame * CFrame.new(-1.45 * scale, 0.1 * scale, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = npcModel,
+	})
+	makeArticulatedWeld("LeftShoulderWeld", hrp, leftArm, CFrame.new(-1.45 * scale, 0.1 * scale, 0))
+
+	local rightArm = makePart({
+		Name = "RightArm",
+		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
+		CFrame = spawnCFrame * CFrame.new(1.45 * scale, 0.1 * scale, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = npcModel,
+	})
+	makeArticulatedWeld("RightShoulderWeld", hrp, rightArm, CFrame.new(1.45 * scale, 0.1 * scale, 0))
+
 	local leftLeg = makePart({
 		Name = "LeftLeg",
 		Size = Vector3.new(0.9 * scale, 1.8 * scale, 0.9 * scale),
@@ -1276,7 +1255,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, leftLeg)
+	makeArticulatedWeld("LeftHipWeld", hrp, leftLeg, CFrame.new(-0.5 * scale, -1.9 * scale, 0))
 
 	local rightLeg = makePart({
 		Name = "RightLeg",
@@ -1287,7 +1266,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, rightLeg)
+	makeArticulatedWeld("RightHipWeld", hrp, rightLeg, CFrame.new(0.5 * scale, -1.9 * scale, 0))
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -1297,6 +1276,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	-- Sync all NPCData onto Attributes for instant Client controller inspection
 	npcModel:SetAttribute("IsSantaSquadNPC", true)
+	npcModel:SetAttribute("RigScale", scale)
 	npcModel:SetAttribute("NPCId", npcData.ID)
 	npcModel:SetAttribute("NPCName", npcData.Name)
 	npcModel:SetAttribute("NPCType", npcData.Type)
@@ -1307,16 +1287,22 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 	npcModel:SetAttribute("HouseId", npcData.HouseId)
 	npcModel:SetAttribute("IsResolved", npcData.IsResolved)
 	npcModel:SetAttribute("Disguised", npcData.Disguised == true)
+	if npcData.RoomName then
+		npcModel:SetAttribute("RoomName", npcData.RoomName)
+	end
+	if npcData.Floor then
+		npcModel:SetAttribute("Floor", npcData.Floor)
+	end
 
-	-- ProximityPrompt for Gift or Punishment selection
+	-- ProximityPrompt for Gift or Punishment selection (Requires line-of-sight!)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "NPCActionPrompt"
 	prompt.ObjectText = string.format("%s (%s)", npcData.Name, npcData.Type)
 	prompt.ActionText = "Judge: Gift or Punish"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 16
-	prompt.RequiresLineOfSight = false
+	prompt.MaxActivationDistance = 13
+	prompt.RequiresLineOfSight = true
 	prompt.Parent = hrp
 
 	npcModel.Parent = parent

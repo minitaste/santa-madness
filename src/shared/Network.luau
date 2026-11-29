@@ -14,6 +14,9 @@ export type RemoteName =
 	| "PartyUpdated"
 	| "MatchStateUpdated"
 	| "MatchEnded"
+	| "BeginNPCAction"
+	| "CancelNPCAction"
+	| "NPCActionStarted"
 	| "ExecuteNPCAction"
 	| "NPCReaction"
 	| "ProfileUpdated"
@@ -26,6 +29,9 @@ local REMOTE_NAMES: { RemoteName } = {
 	"PartyUpdated",
 	"MatchStateUpdated",
 	"MatchEnded",
+	"BeginNPCAction",
+	"CancelNPCAction",
+	"NPCActionStarted",
 	"ExecuteNPCAction",
 	"NPCReaction",
 	"ProfileUpdated",
