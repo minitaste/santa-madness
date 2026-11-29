@@ -30,9 +30,17 @@ type TrackedNPC = {
 	BioLabel: TextLabel,
 }
 
+local DISGUISE_MAX_FLOOR_DELTA_STUDS = 7
+local MODAL_MAX_FLOOR_DELTA_STUDS = 8
+
 local InteractionController = {}
 local trackedNPCs: { [Model]: TrackedNPC } = {}
 local selectedNPCModel: Model? = nil
+
+local lineOfSightParams = RaycastParams.new()
+lineOfSightParams.FilterType = Enum.RaycastFilterType.Exclude
+lineOfSightParams.RespectCanCollide = true
+lineOfSightParams.IgnoreWater = true
 
 local modalGui: ScreenGui
 local choiceModal: Frame
@@ -52,8 +60,28 @@ local function addStroke(parent: GuiObject, color: Color3, thickness: number)
 	stroke.Parent = parent
 end
 
+local function hasClearLineOfSight(character: Model, playerRoot: BasePart, npcModel: Model, npcRoot: BasePart): boolean
+	local playerHeadInst = character:FindFirstChild("Head")
+	local npcHeadInst = npcModel:FindFirstChild("Head")
+	local origin = if playerHeadInst and playerHeadInst:IsA("BasePart")
+		then playerHeadInst.Position
+		else playerRoot.Position + Vector3.new(0, 1.5, 0)
+	local targetPos = if npcHeadInst and npcHeadInst:IsA("BasePart")
+		then npcHeadInst.Position
+		else npcRoot.Position + Vector3.new(0, 1.5, 0)
+
+	local direction = targetPos - origin
+	if direction.Magnitude < 0.05 then
+		return true
+	end
+
+	lineOfSightParams.FilterDescendantsInstances = { character, npcModel }
+	local result = Workspace:Raycast(origin, direction, lineOfSightParams)
+	return result == nil or result.Instance:IsDescendantOf(npcModel)
+end
+
 --[[
-	Updates an NPC's overhead BillboardGui based on Reputation, Disguise distance, and Resolution status.
+	Updates an NPC's overhead BillboardGui based on Reputation, Disguise distance/LOS, and Resolution status.
 ]]
 local function refreshNPCBillboard(record: TrackedNPC)
 	local model = record.Model
@@ -70,13 +98,19 @@ local function refreshNPCBillboard(record: TrackedNPC)
 	local isResolved = model:GetAttribute("IsResolved") == true
 	local isDisguised = model:GetAttribute("Disguised") == true
 
-	-- Check if LocalPlayer is close enough to see through a Hard-mode Disguise
+	-- Check if LocalPlayer is close enough, on the same floor, and has clear line of sight to see through a Disguise
 	local revealDisguise = not isDisguised
-	if isDisguised and LocalPlayer.Character then
-		local myRoot = LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if isDisguised and not isResolved and LocalPlayer.Character then
+		local character = LocalPlayer.Character
+		local myRootInst = character:FindFirstChild("HumanoidRootPart")
 		local npcRoot = model.PrimaryPart
-		if myRoot and npcRoot then
-			if (myRoot.Position - npcRoot.Position).Magnitude <= GameConfig.DisguiseRevealDistanceStuds then
+		if myRootInst and myRootInst:IsA("BasePart") and npcRoot then
+			local offset = myRootInst.Position - npcRoot.Position
+			if
+				offset.Magnitude <= GameConfig.DisguiseRevealDistanceStuds
+				and math.abs(offset.Y) <= DISGUISE_MAX_FLOOR_DELTA_STUDS
+				and hasClearLineOfSight(character, myRootInst, model, npcRoot)
+			then
 				revealDisguise = true
 			end
 		end
@@ -92,7 +126,10 @@ local function refreshNPCBillboard(record: TrackedNPC)
 	elseif not revealDisguise then
 		record.HeaderLabel.Text = string.format("🎭 %s (%s) • [??? DISGUISED]", npcName, npcType)
 		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(115, 60, 175)
-		record.BioLabel.Text = "🔍 Move closer (within 14 studs) to inspect their Naughty/Nice file!"
+		record.BioLabel.Text = string.format(
+			"🔍 Move closer (within %d studs) to inspect their Naughty/Nice file!",
+			GameConfig.DisguiseRevealDistanceStuds
+		)
 		record.BioLabel.TextColor3 = Color3.fromRGB(225, 195, 255)
 	elseif reputation == "Good" then
 		record.HeaderLabel.Text = string.format("😇 NICE [%+d] • %s (%s)", repScore, npcName, npcType)
@@ -125,8 +162,8 @@ local function attachNPCBillboard(npcModel: Model)
 	bGui.Adornee = head
 	bGui.Size = UDim2.fromOffset(290, 96)
 	bGui.StudsOffset = Vector3.new(0, 3.6, 0)
-	bGui.MaxDistance = 85
-	bGui.AlwaysOnTop = true
+	bGui.MaxDistance = 42
+	bGui.AlwaysOnTop = false
 	bGui.Parent = npcModel
 
 	local container = Instance.new("Frame")
@@ -424,14 +461,21 @@ function InteractionController:Start()
 			end
 		end
 
-		-- Auto-close modal if player walks too far away from the selected NPC
+		-- Auto-close modal if player walks too far away or changes floors relative to the selected NPC
 		if choiceModal.Visible and selectedNPCModel then
 			local char = LocalPlayer.Character
-			local myRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			local npcRoot = selectedNPCModel.PrimaryPart
-			if not myRoot or not npcRoot or (myRoot.Position - npcRoot.Position).Magnitude > GameConfig.InteractionRangeStuds then
+			local myRootInst = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			local myRoot = if myRootInst and myRootInst:IsA("BasePart") then myRootInst else nil
+			local npcRoot = if selectedNPCModel.Parent then selectedNPCModel.PrimaryPart else nil
+			if not myRoot or not npcRoot then
 				selectedNPCModel = nil
 				choiceModal.Visible = false
+			else
+				local offset = myRoot.Position - npcRoot.Position
+				if offset.Magnitude > GameConfig.InteractionRangeStuds or math.abs(offset.Y) > MODAL_MAX_FLOOR_DELTA_STUDS then
+					selectedNPCModel = nil
+					choiceModal.Visible = false
+				end
 			end
 		end
 	end)

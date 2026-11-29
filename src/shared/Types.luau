@@ -16,6 +16,54 @@ export type GiftId = "ClassicToyBox" | "NoisySaxophone" | "CoalInDisguise" | "Ov
 export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "MiniBlizzard" | "EggnogSlip" | "ExplosiveFruitcake"
 export type ActionItemId = GiftId | PunishmentId
 
+export type HouseArchetypeId =
+	"CozyRanch"
+	| "GingerbreadCottage"
+	| "WorkshopGarage"
+	| "SnowyColonial"
+	| "AFrameCabin"
+	| "VictorianManor"
+	| "SplitLevelCellar"
+	| "SuburbanFrostVilla"
+
+export type HouseCategory = "SingleStory" | "TwoStory" | "Basement"
+export type HouseFloorTag = "Basement" | "Ground" | "Upper"
+
+export type NPCSpawnSlot = {
+	CFrame: CFrame,
+	RoomName: string,
+	Floor: HouseFloorTag,
+}
+
+export type HouseArchetypeDefinition = {
+	Id: HouseArchetypeId,
+	DisplayName: string,
+	Category: HouseCategory,
+	FootprintWidth: number,
+	FootprintDepth: number,
+	HasSecondFloor: boolean,
+	HasBasement: boolean,
+	NPCCount: number,
+	ExteriorColor: Color3,
+	AccentColor: Color3,
+}
+
+export type BuiltHouse = {
+	HouseId: string,
+	ArchetypeId: HouseArchetypeId,
+	ArchetypeName: string,
+	HasBasement: boolean,
+	Model: Model,
+	SpawnCFrames: { CFrame },
+	SpawnSlots: { NPCSpawnSlot },
+	BeaconPart: BasePart,
+	StatusLabel: TextLabel,
+	FrontDoorCFrame: CFrame,
+	DoorModels: { Model },
+	ChimneyEntryPart: BasePart?,
+	FireplaceLandingCFrame: CFrame?,
+}
+
 export type NPCData = {
 	ID: string,
 	Name: string,
@@ -27,6 +75,8 @@ export type NPCData = {
 	HouseId: string,
 	IsResolved: boolean,
 	Disguised: boolean?, -- When true on Hard/Normal difficulty, reputation is masked until close proximity
+	RoomName: string?,
+	Floor: HouseFloorTag?,
 }
 
 export type MatchConfig = {

@@ -12,8 +12,8 @@ GameConfig.MaxPartySize = 4
 GameConfig.PartyCountdownSeconds = 5
 GameConfig.PartialReadyCountdownSeconds = 12
 GameConfig.PostRoundReturnDelaySeconds = 10
-GameConfig.InteractionRangeStuds = 22
-GameConfig.DisguiseRevealDistanceStuds = 14
+GameConfig.InteractionRangeStuds = 16
+GameConfig.DisguiseRevealDistanceStuds = 12
 
 GameConfig.Levels = {
 	SuburbanSnowdrift = {
@@ -32,37 +32,37 @@ GameConfig.Difficulties = {
 	Easy = {
 		Id = "Easy",
 		DisplayName = "Easy (Silent Night)",
-		HouseCountBonus = 0, -- 4 Houses total (8 NPCs)
+		HouseCountBonus = 0, -- 4 unique houses (10 NPCs)
 		TimeLimitSeconds = 300,
 		RewardMultiplier = 1.0,
 		DisguiseChance = 0.0,
 		EnableRoamingParents = false,
 		EnableGuardDogs = false,
-		Description = "4 Houses, 5:00 timer, clear reputations, and sound-asleep hazards.",
+		Description = "4 unique multi-room houses (10 NPCs, 2–3 per house), 5:00 timer, clear reputations, and sound-asleep hazards.",
 	} :: Types.DifficultyDefinition,
 
 	Normal = {
 		Id = "Normal",
 		DisplayName = "Normal (Jingle Jam)",
-		HouseCountBonus = 2, -- 6 Houses total (12 NPCs)
-		TimeLimitSeconds = 240,
+		HouseCountBonus = 2, -- 6 unique houses (16 NPCs)
+		TimeLimitSeconds = 270,
 		RewardMultiplier = 1.35,
 		DisguiseChance = 0.2,
 		EnableRoamingParents = true,
 		EnableGuardDogs = false,
-		Description = "6 Houses, 4:00 timer, 20% disguised reputations, and awake roaming parents.",
+		Description = "6 unique multi-room houses (16 NPCs, 2–3 per house), 4:30 timer, 20% disguised reputations, and awake roaming parents.",
 	} :: Types.DifficultyDefinition,
 
 	Hard = {
 		Id = "Hard",
 		DisplayName = "Hard (Blizzard Blitz)",
-		HouseCountBonus = 4, -- 8 Houses total (16 NPCs)
-		TimeLimitSeconds = 180,
+		HouseCountBonus = 4, -- 8 unique houses (21 NPCs)
+		TimeLimitSeconds = 220,
 		RewardMultiplier = 1.85,
 		DisguiseChance = 0.4,
 		EnableRoamingParents = true,
 		EnableGuardDogs = true,
-		Description = "8 Houses, 3:00 timer, 40% disguised reputations, roaming parents & barking guard dogs!",
+		Description = "8 unique multi-room houses (21 NPCs, 2–3 per house), 3:40 timer, 40% disguised reputations, roaming parents & barking guard dogs!",
 	} :: Types.DifficultyDefinition,
 }
 

@@ -120,7 +120,7 @@ local function executePunishmentPhysics(npcModel: Model, punishmentId: Types.Pun
 		coal.Size = Vector3.new(3.2, 3.2, 3.2)
 		coal.Color = Color3.fromRGB(35, 35, 42)
 		coal.Material = Enum.Material.Slate
-		coal.CFrame = hrp.CFrame * CFrame.new(0, 2.5, -11)
+		coal.CFrame = hrp.CFrame * CFrame.new(0, 2.5, -6.5)
 		coal.Anchored = false
 		coal.CanCollide = false
 		coal.Parent = npcModel
@@ -281,7 +281,7 @@ local function executePunishmentPhysics(npcModel: Model, punishmentId: Types.Pun
 			fruitcake:Destroy()
 
 			hrp.Anchored = false
-			hrp:ApplyImpulse(Vector3.new(0, 210, 85))
+			hrp:ApplyImpulse(Vector3.new(0, 135, 85))
 			hrp:ApplyAngularImpulse(Vector3.new(80, 50, 60))
 		end)
 	end
@@ -299,7 +299,7 @@ end
 ]]
 function NPCService:SpawnMatchNPCs(
 	matchId: string,
-	houses: { WorldBuilder.BuiltHouse },
+	houses: { Types.BuiltHouse },
 	config: Types.MatchConfig
 ): { Types.NPCData }
 	local rng = Random.new(config.Seed)
@@ -311,7 +311,21 @@ function NPCService:SpawnMatchNPCs(
 	local npcCounter = 0
 
 	for houseIndex, house in ipairs(houses) do
-		for slotIndex, spawnCF in ipairs(house.SpawnCFrames) do
+		local spawnSlots: { Types.NPCSpawnSlot } = {}
+		if house.SpawnSlots and #house.SpawnSlots > 0 then
+			spawnSlots = house.SpawnSlots
+		else
+			for _, cf in ipairs(house.SpawnCFrames) do
+				table.insert(spawnSlots, {
+					CFrame = cf,
+					RoomName = "Main Room",
+					Floor = "Ground",
+				})
+			end
+		end
+
+		for slotIndex, slot in ipairs(spawnSlots) do
+			local spawnCF = slot.CFrame
 			npcCounter += 1
 			local npcId = string.format("%s_NPC_%d", matchId, npcCounter)
 
@@ -343,6 +357,8 @@ function NPCService:SpawnMatchNPCs(
 				HouseId = house.HouseId,
 				IsResolved = false,
 				Disguised = isDisguised,
+				RoomName = slot.RoomName,
+				Floor = slot.Floor,
 			}
 
 			local rig = WorldBuilder.BuildNPCRig(npcData, spawnCF, house.Model)
@@ -393,7 +409,8 @@ function NPCService:HandlePlayerAction(
 	end
 
 	local distance = (playerRoot.Position - npcRoot.Position).Magnitude
-	if distance > GameConfig.InteractionRangeStuds + 6 then
+	local verticalDelta = math.abs(playerRoot.Position.Y - npcRoot.Position.Y)
+	if distance > GameConfig.InteractionRangeStuds + 4 or verticalDelta > 7 then
 		return
 	end
 
