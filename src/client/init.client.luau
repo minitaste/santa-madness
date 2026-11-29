@@ -1,0 +1,43 @@
+--!strict
+--[[
+	init.client.luau
+	Client bootstrapper for "Naughty or Nice: Santa Squad".
+	Initializes the Network registry and runs all Client Controllers in deterministic order.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Network = require(Shared:WaitForChild("Network"))
+
+local ControllersFolder = script:WaitForChild("Controllers")
+local UIController = require(ControllersFolder:WaitForChild("UIController"))
+local LobbyController = require(ControllersFolder:WaitForChild("LobbyController"))
+local InteractionController = require(ControllersFolder:WaitForChild("InteractionController"))
+
+local orderedControllers: { { Name: string, Module: any } } = {
+	{ Name = "UIController", Module = UIController },
+	{ Name = "LobbyController", Module = LobbyController },
+	{ Name = "InteractionController", Module = InteractionController },
+}
+
+-- 1. Connect to Network Remotes
+Network.Init()
+
+-- 2. Synchronous :Init() phase
+for _, entry in ipairs(orderedControllers) do
+	if type(entry.Module.Init) == "function" then
+		entry.Module:Init()
+	end
+end
+
+-- 3. Asynchronous :Start() phase
+for _, entry in ipairs(orderedControllers) do
+	if type(entry.Module.Start) == "function" then
+		task.spawn(function()
+			entry.Module:Start()
+		end)
+	end
+end
+
+print("[SantaSquad Client] All Controllers initialized and started.")

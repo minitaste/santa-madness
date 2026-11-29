@@ -1,0 +1,139 @@
+--!strict
+--[[
+	Types.luau
+	Core Luau data models and strict type definitions for "Naughty or Nice: Santa Squad".
+]]
+
+export type NPCType = "Kid" | "Adult"
+export type ReputationType = "Good" | "Bad"
+export type Difficulty = "Easy" | "Normal" | "Hard"
+export type MatchStatus = "Waiting" | "Countdown" | "Active" | "Completed" | "Failed"
+export type ActionCategory = "Gift" | "Punishment"
+export type Grade = "S" | "A" | "B" | "C" | "D" | "CHAOS"
+export type ReactionAnimationType = "Cheer" | "Cry" | "EvilLaugh" | "CartoonShock"
+
+export type GiftId = "ClassicToyBox" | "NoisySaxophone" | "CoalInDisguise" | "OversizedTeddy"
+export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "MiniBlizzard" | "EggnogSlip" | "ExplosiveFruitcake"
+export type ActionItemId = GiftId | PunishmentId
+
+export type NPCData = {
+	ID: string,
+	Name: string,
+	Type: NPCType,
+	Reputation: ReputationType,
+	ReputationScore: number, -- Range: -100 (Ultra Naughty) to +100 (Angelic Nice)
+	Personality: string,
+	CrimeOrDeed: string,
+	HouseId: string,
+	IsResolved: boolean,
+	Disguised: boolean?, -- When true on Hard/Normal difficulty, reputation is masked until close proximity
+}
+
+export type MatchConfig = {
+	LevelId: string,
+	Difficulty: Difficulty,
+	MaxPlayers: number,
+	HouseCount: number,
+	TimeLimitSeconds: number,
+	Seed: number,
+}
+
+export type MatchState = {
+	MatchId: string,
+	CurrentHouse: number, -- Number of houses completely cleared
+	TotalHouses: number,
+	ResolvedNPCs: number,
+	TotalNPCs: number,
+	NiceDeedsHonored: number,
+	NaughtyPunishmentsDealt: number,
+	WrongActionsCount: number,
+	Score: number,
+	ChaosPoints: number,
+	ElapsedTime: number,
+	Status: MatchStatus,
+}
+
+export type RewardResult = {
+	Coins: number, -- Candy Canes
+	XP: number,
+	Grade: Grade,
+	ChaosMultiplier: number,
+	OrderMultiplier: number,
+	UnlockedTitles: { string },
+	UnlockedSkins: { string },
+}
+
+export type ActionEvaluation = {
+	MatchedReputation: boolean,
+	ScoreDelta: number,
+	ChaosDelta: number,
+	ReactionDialogue: string,
+	ReactionAnimationType: ReactionAnimationType,
+	ActionCategory: ActionCategory,
+	ItemId: ActionItemId,
+}
+
+export type ReactionPayload = {
+	NPCId: string,
+	HouseId: string,
+	ActorName: string,
+	NPCData: NPCData,
+	Evaluation: ActionEvaluation,
+}
+
+export type PartyState = {
+	StationId: string,
+	LeaderUserId: number?,
+	Members: { number },
+	ReadyMembers: { [number]: boolean },
+	LevelId: string,
+	Difficulty: Difficulty,
+	CountdownRemaining: number?,
+	IsLaunching: boolean,
+}
+
+export type PlayerProfile = {
+	CandyCanes: number,
+	XP: number,
+	Level: number,
+	RoundsPlayed: number,
+	TotalChaosPoints: number,
+	UnlockedTitles: { string },
+	UnlockedSkins: { string },
+	EquippedTitle: string,
+	EquippedSkin: string,
+}
+
+export type LevelDefinition = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	BaseHouseCount: number,
+	NPCsPerHouse: number,
+	ThemeColor: Color3,
+}
+
+export type DifficultyDefinition = {
+	Id: Difficulty,
+	DisplayName: string,
+	HouseCountBonus: number,
+	TimeLimitSeconds: number,
+	RewardMultiplier: number,
+	DisguiseChance: number,
+	EnableRoamingParents: boolean,
+	EnableGuardDogs: boolean,
+	Description: string,
+}
+
+export type ActionItemDefinition = {
+	Id: ActionItemId,
+	Category: ActionCategory,
+	DisplayName: string,
+	Icon: string,
+	Description: string,
+	BaseScoreBonus: number,
+	BaseChaosBonus: number,
+	AccentColor: Color3,
+}
+
+return nil

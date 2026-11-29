@@ -1,0 +1,225 @@
+--!strict
+--[[
+	DataService.luau
+	Manages persistent player profiles (Candy Canes, XP, Level, Unlocked Titles & Skins)
+	using DataStoreService with an automatic in-memory fallback for unpublished local Studio sessions.
+]]
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local Network = require(Shared:WaitForChild("Network"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+
+local DATASTORE_NAME = "SantaSquad_Profiles_v1"
+
+local DataService = {}
+local profiles: { [number]: Types.PlayerProfile } = {}
+local dataStore: DataStore? = nil
+local useMemoryFallback = false
+
+local function createDefaultProfile(): Types.PlayerProfile
+	return {
+		CandyCanes = 100,
+		XP = 0,
+		Level = 1,
+		RoundsPlayed = 0,
+		TotalChaosPoints = 0,
+		UnlockedTitles = { "Rookie Elf" },
+		UnlockedSkins = { "Classic Red Coat" },
+		EquippedTitle = "Rookie Elf",
+		EquippedSkin = "Classic Red Coat",
+	}
+end
+
+local function reconcileProfile(raw: any): Types.PlayerProfile
+	local default = createDefaultProfile()
+	if type(raw) ~= "table" then
+		return default
+	end
+
+	return {
+		CandyCanes = if type(raw.CandyCanes) == "number" then raw.CandyCanes else default.CandyCanes,
+		XP = if type(raw.XP) == "number" then raw.XP else default.XP,
+		Level = if type(raw.Level) == "number" then raw.Level else default.Level,
+		RoundsPlayed = if type(raw.RoundsPlayed) == "number" then raw.RoundsPlayed else default.RoundsPlayed,
+		TotalChaosPoints = if type(raw.TotalChaosPoints) == "number"
+			then raw.TotalChaosPoints
+			else default.TotalChaosPoints,
+		UnlockedTitles = if type(raw.UnlockedTitles) == "table" then raw.UnlockedTitles else default.UnlockedTitles,
+		UnlockedSkins = if type(raw.UnlockedSkins) == "table" then raw.UnlockedSkins else default.UnlockedSkins,
+		EquippedTitle = if type(raw.EquippedTitle) == "string" then raw.EquippedTitle else default.EquippedTitle,
+		EquippedSkin = if type(raw.EquippedSkin) == "string" then raw.EquippedSkin else default.EquippedSkin,
+	}
+end
+
+local function hasEntry(list: { string }, value: string): boolean
+	for _, item in ipairs(list) do
+		if item == value then
+			return true
+		end
+	end
+	return false
+end
+
+local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
+	local leaderstats = player:FindFirstChild("leaderstats") :: Folder?
+	if not leaderstats then
+		leaderstats = Instance.new("Folder")
+		leaderstats.Name = "leaderstats"
+		leaderstats.Parent = player
+	end
+
+	local canesVal = (leaderstats :: Folder):FindFirstChild("Candy Canes") :: IntValue?
+	if not canesVal then
+		canesVal = Instance.new("IntValue")
+		canesVal.Name = "Candy Canes"
+		canesVal.Parent = leaderstats
+	end
+	(canesVal :: IntValue).Value = profile.CandyCanes
+
+	local levelVal = (leaderstats :: Folder):FindFirstChild("Squad Level") :: IntValue?
+	if not levelVal then
+		levelVal = Instance.new("IntValue")
+		levelVal.Name = "Squad Level"
+		levelVal.Parent = leaderstats
+	end
+	(levelVal :: IntValue).Value = profile.Level
+
+	player:SetAttribute("EquippedTitle", profile.EquippedTitle)
+	player:SetAttribute("EquippedSkin", profile.EquippedSkin)
+end
+
+function DataService:LoadProfile(player: Player): Types.PlayerProfile
+	local userId = player.UserId
+	if profiles[userId] then
+		return profiles[userId]
+	end
+
+	local loadedData: any = nil
+	if not useMemoryFallback and dataStore then
+		local ok, result = pcall(function()
+			return (dataStore :: DataStore):GetAsync("Player_" .. tostring(userId))
+		end)
+		if ok then
+			loadedData = result
+		else
+			warn(string.format("[DataService] DataStore read fallback to memory (%s)", tostring(result)))
+			useMemoryFallback = true
+		end
+	end
+
+	local profile = reconcileProfile(loadedData)
+	profile.Level = GameConfig.GetLevelForXP(profile.XP)
+	profiles[userId] = profile
+
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+	return profile
+end
+
+function DataService:SaveProfile(player: Player)
+	local userId = player.UserId
+	local profile = profiles[userId]
+	if not profile or useMemoryFallback or not dataStore then
+		return
+	end
+
+	pcall(function()
+		(dataStore :: DataStore):SetAsync("Player_" .. tostring(userId), profile)
+	end)
+end
+
+function DataService:GetProfile(player: Player): Types.PlayerProfile
+	return profiles[player.UserId] or self:LoadProfile(player)
+end
+
+function DataService:ApplyRoundRewards(
+	player: Player,
+	reward: Types.RewardResult,
+	roundChaos: number
+): (Types.PlayerProfile, { string }, { string })
+	local profile = self:GetProfile(player)
+	profile.CandyCanes += reward.Coins
+	profile.XP += reward.XP
+	profile.RoundsPlayed += 1
+	profile.TotalChaosPoints += roundChaos
+	profile.Level = GameConfig.GetLevelForXP(profile.XP)
+
+	local newTitles: { string } = {}
+	local newSkins: { string } = {}
+
+	-- Check XP Title Milestones
+	for _, milestone in ipairs(GameConfig.TitleMilestones) do
+		if profile.XP >= milestone.RequiredXP and not hasEntry(profile.UnlockedTitles, milestone.Title) then
+			table.insert(profile.UnlockedTitles, milestone.Title)
+			table.insert(newTitles, milestone.Title)
+			profile.EquippedTitle = milestone.Title
+		end
+	end
+
+	-- Check Chaos Title Milestones
+	for _, milestone in ipairs(GameConfig.ChaosTitles) do
+		if
+			profile.TotalChaosPoints >= milestone.RequiredChaos
+			and not hasEntry(profile.UnlockedTitles, milestone.Title)
+		then
+			table.insert(profile.UnlockedTitles, milestone.Title)
+			table.insert(newTitles, milestone.Title)
+			profile.EquippedTitle = milestone.Title
+		end
+	end
+
+	-- Check Level Skin Milestones
+	for _, milestone in ipairs(GameConfig.SkinMilestones) do
+		if profile.Level >= milestone.RequiredLevel and not hasEntry(profile.UnlockedSkins, milestone.Skin) then
+			table.insert(profile.UnlockedSkins, milestone.Skin)
+			table.insert(newSkins, milestone.Skin)
+			profile.EquippedSkin = milestone.Skin
+		end
+	end
+
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+	return profile, newTitles, newSkins
+end
+
+function DataService:Init()
+	local ok, store = pcall(function()
+		return DataStoreService:GetDataStore(DATASTORE_NAME)
+	end)
+	if ok and store then
+		dataStore = store
+	else
+		useMemoryFallback = true
+		warn("[DataService] Running with in-memory session storage (Studio unpublished place)")
+	end
+end
+
+function DataService:Start()
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(function()
+			self:LoadProfile(player)
+		end)
+	end
+
+	Players.PlayerAdded:Connect(function(player: Player)
+		self:LoadProfile(player)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		self:SaveProfile(player)
+		profiles[player.UserId] = nil
+	end)
+
+	game:BindToClose(function()
+		for _, player in ipairs(Players:GetPlayers()) do
+			self:SaveProfile(player)
+		end
+	end)
+end
+
+return DataService
