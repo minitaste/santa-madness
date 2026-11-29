@@ -76,7 +76,11 @@ local function refreshNPCBillboard(record: TrackedNPC)
 		local myRoot = LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local npcRoot = model.PrimaryPart
 		if myRoot and npcRoot then
-			if (myRoot.Position - npcRoot.Position).Magnitude <= GameConfig.DisguiseRevealDistanceStuds then
+			local revealDist = GameConfig.DisguiseRevealDistanceStuds
+			if LocalPlayer:GetAttribute("EquippedPerk") == "TruthGoggles" then
+				revealDist *= 2
+			end
+			if (myRoot.Position - npcRoot.Position).Magnitude <= revealDist then
 				revealDisguise = true
 			end
 		end

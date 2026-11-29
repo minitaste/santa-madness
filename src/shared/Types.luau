@@ -102,6 +102,45 @@ export type PlayerProfile = {
 	UnlockedSkins: { string },
 	EquippedTitle: string,
 	EquippedSkin: string,
+	OwnedPerks: { string },
+	EquippedPerk: string,
+	OwnedToys: { string },
+	EquippedToy: string,
+}
+
+export type ShopCategory = "Skin" | "Perk" | "Toy"
+
+export type ShopItemDefinition = {
+	Id: string,
+	Category: ShopCategory,
+	DisplayName: string,
+	Icon: string,
+	Description: string,
+	PriceCandyCanes: number,
+	RequiredLevel: number,
+	AccentColor: Color3,
+	-- Skin 3D visual properties
+	TorsoColor: Color3?,
+	TrimColor: Color3?,
+	HatColor: Color3?,
+	HasAura: boolean?,
+	AuraColor: Color3?,
+	-- Perk modifiers
+	WalkSpeedBonus: number?,
+	DisguiseRevealMultiplier: number?,
+	CandyCaneMultiplier: number?,
+}
+
+export type PracticeDummySlot = {
+	SlotId: string,
+	Name: string,
+	Type: NPCType,
+	Reputation: ReputationType,
+	ReputationScore: number,
+	Personality: string,
+	CrimeOrDeed: string,
+	CFrame: CFrame,
+	Parent: Instance,
 }
 
 export type LevelDefinition = {

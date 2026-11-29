@@ -15,6 +15,7 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuilder"))
 
 local MatchService = require(script.Parent.MatchService)
+local NPCService = require(script.Parent.NPCService)
 
 type StationRecord = {
 	Built: WorldBuilder.BuiltStation,
@@ -279,8 +280,9 @@ function LobbyMatchmaker:ToggleReady(player: Player)
 end
 
 function LobbyMatchmaker:Init()
-	local _, spawnCF, builtStations = WorldBuilder.BuildLobby()
+	local _, spawnCF, builtStations, practiceSlots = WorldBuilder.BuildLobby()
 	MatchService:SetLobbySpawnCFrame(spawnCF)
+	NPCService:SpawnPracticeYardNPCs(practiceSlots)
 
 	for _, built in ipairs(builtStations) do
 		local initialParty: Types.PartyState = {

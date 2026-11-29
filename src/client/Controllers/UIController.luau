@@ -287,7 +287,10 @@ function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
 	end
 	canesLabel.Text = string.format("🍬 %d Canes", profile.CandyCanes)
 	levelLabel.Text = string.format("Lv. %d • %d XP", profile.Level, profile.XP)
-	titleBadgeLabel.Text = string.format("🎖️ %s  |  🧥 %s", profile.EquippedTitle, profile.EquippedSkin)
+	local perkSuffix = if profile.EquippedPerk and profile.EquippedPerk ~= ""
+		then "  |  ⚡ " .. profile.EquippedPerk
+		else ""
+	titleBadgeLabel.Text = string.format("🎖️ %s  |  🧥 %s%s", profile.EquippedTitle, profile.EquippedSkin, perkSuffix)
 end
 
 function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.MatchConfig)
