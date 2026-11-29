@@ -664,13 +664,6 @@ local function spawnGiftPropEffect(npcModel: Model, giftId: Types.GiftId, qualit
 		end
 	end
 
-	-- Festive Gold Ribbon Overlay
-	local ribbon = Instance.new("SelectionBox")
-	ribbon.Color3 = Color3.fromRGB(255, 225, 85)
-	ribbon.LineThickness = 0.06
-	ribbon.Adornee = prop
-	ribbon.Parent = prop
-
 	-- Sparkle Emitter
 	local particles = Instance.new("ParticleEmitter")
 	particles.Color = ColorSequence.new(accent, Color3.fromRGB(255, 245, 150))

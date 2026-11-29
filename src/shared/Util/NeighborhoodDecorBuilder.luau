@@ -256,11 +256,11 @@ local function buildGiantCandyCane(parent: Instance, cf: CFrame, height: number)
 		})
 	end
 
-	-- Hook top
+	-- Hook top (flush atop Shaft_5 with zero coplanar overlap against HookTip)
 	makePart({
 		Name = "HookTop",
-		Size = Vector3.new(2.6, 1.05, 1.05),
-		CFrame = cf * CFrame.new(0.85, height + 0.35, 0),
+		Size = Vector3.new(2.75, 1.05, 1.05),
+		CFrame = cf * CFrame.new(0.825, height + 0.525, 0),
 		Color = Color3.fromRGB(215, 38, 48),
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
@@ -268,8 +268,8 @@ local function buildGiantCandyCane(parent: Instance, cf: CFrame, height: number)
 	})
 	makePart({
 		Name = "HookTip",
-		Size = Vector3.new(1.05, 2.0, 1.05),
-		CFrame = cf * CFrame.new(1.65, height - 0.4, 0),
+		Size = Vector3.new(1.05, 1.8, 1.05),
+		CFrame = cf * CFrame.new(1.675, height - 0.9, 0),
 		Color = Color3.fromRGB(250, 250, 255),
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
