@@ -231,13 +231,19 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 
 	local housesById: { [string]: HouseProgress } = {}
 	for _, house in ipairs(neighborhood.Houses) do
-		local totalHouseNPCs = if house.SpawnSlots and #house.SpawnSlots > 0
+		local houseNPCCount = 0
+		for _, npc in ipairs(spawnedNPCs) do
+			if npc.HouseId == house.HouseId then
+				houseNPCCount += 1
+			end
+		end
+		local fallbackCount = if house.SpawnSlots and #house.SpawnSlots > 0
 			then #house.SpawnSlots
 			else #house.SpawnCFrames
 		housesById[house.HouseId] = {
 			HouseInfo = house,
 			ArchetypeName = house.ArchetypeName or "House",
-			TotalNPCs = totalHouseNPCs,
+			TotalNPCs = if houseNPCCount > 0 then houseNPCCount else math.max(1, fallbackCount),
 			ResolvedNPCs = 0,
 			IsCompleted = false,
 		}

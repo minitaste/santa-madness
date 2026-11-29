@@ -2,7 +2,8 @@
 --[[
 	WorldBuilder.luau
 	Procedural 3D builder for the Main Lobby, Party Matchmaking Stations,
-	Neighborhood Streets, Multi-Room Winter Houses, NPC Rigs, and Roaming Hazards.
+	Neighborhood Streets, Multi-Room Winter Houses with Hiding Spots, Articulated NPC Rigs,
+	and Roaming Hazards.
 	Ensures the game is 100% playable in Roblox Studio immediately without external assets.
 ]]
 
@@ -63,6 +64,17 @@ local function weldParts(root: BasePart, part: BasePart)
 	weld.Part0 = root
 	weld.Part1 = part
 	weld.Parent = root
+end
+
+local function makeArticulatedWeld(name: string, part0: BasePart, part1: BasePart, c0: CFrame): Weld
+	local weld = Instance.new("Weld")
+	weld.Name = name
+	weld.Part0 = part0
+	weld.Part1 = part1
+	weld.C0 = c0
+	weld.C1 = CFrame.identity
+	weld.Parent = part0
+	return weld
 end
 
 --[[
@@ -328,6 +340,8 @@ end
 
 --[[
 	Builds an instanced Neighborhood street for a Match round.
+	Each house features interior partition walls, room dividers, and 5 occluded hiding spots
+	so players must enter and search the house to establish line-of-sight with NPCs.
 ]]
 function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConfig, arenaIndex: number): BuiltNeighborhood
 	local model = Instance.new("Model")
@@ -421,7 +435,8 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 end
 
 --[[
-	Constructs a custom blocky NPC character rig with ProximityPrompt and full attributes.
+	Constructs an articulated blocky NPC character rig (with Head, LeftArm, RightArm, LeftLeg, RightLeg welds),
+	Line-of-Sight ProximityPrompt, and full attributes.
 ]]
 function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, parent: Instance): Model
 	local npcModel = Instance.new("Model")
@@ -429,6 +444,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	local isKid = (npcData.Type == "Kid")
 	local scale = if isKid then 0.75 else 1.05
+	local skinColor = Color3.fromRGB(255, 215, 180)
 
 	local torsoColor = if npcData.Reputation == "Good"
 		then Color3.fromRGB(70, 160, 110)
@@ -452,14 +468,14 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		Name = "Head",
 		Size = Vector3.new(1.8 * scale, 1.8 * scale, 1.8 * scale),
 		CFrame = spawnCFrame * CFrame.new(0, 1.9 * scale, 0),
-		Color = Color3.fromRGB(255, 215, 180),
+		Color = skinColor,
 		Anchored = false,
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, head)
+	makeArticulatedWeld("NeckWeld", hrp, head, CFrame.new(0, 1.9 * scale, 0))
 
-	-- Eyes / Smile Decal substitute using small face parts
+	-- Eyes
 	local leftEye = makePart({
 		Name = "LeftEye",
 		Size = Vector3.new(0.25 * scale, 0.35 * scale, 0.1 * scale),
@@ -482,6 +498,29 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 	})
 	weldParts(head, rightEye)
 
+	-- Articulated Arms for cheering, holding PS5 / gifts, or flailing in shock
+	local leftArm = makePart({
+		Name = "LeftArm",
+		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
+		CFrame = spawnCFrame * CFrame.new(-1.45 * scale, 0.1 * scale, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = npcModel,
+	})
+	makeArticulatedWeld("LeftShoulderWeld", hrp, leftArm, CFrame.new(-1.45 * scale, 0.1 * scale, 0))
+
+	local rightArm = makePart({
+		Name = "RightArm",
+		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
+		CFrame = spawnCFrame * CFrame.new(1.45 * scale, 0.1 * scale, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = npcModel,
+	})
+	makeArticulatedWeld("RightShoulderWeld", hrp, rightArm, CFrame.new(1.45 * scale, 0.1 * scale, 0))
+
 	local leftLeg = makePart({
 		Name = "LeftLeg",
 		Size = Vector3.new(0.9 * scale, 1.8 * scale, 0.9 * scale),
@@ -491,7 +530,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, leftLeg)
+	makeArticulatedWeld("LeftHipWeld", hrp, leftLeg, CFrame.new(-0.5 * scale, -1.9 * scale, 0))
 
 	local rightLeg = makePart({
 		Name = "RightLeg",
@@ -502,7 +541,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		CanCollide = false,
 		Parent = npcModel,
 	})
-	weldParts(hrp, rightLeg)
+	makeArticulatedWeld("RightHipWeld", hrp, rightLeg, CFrame.new(0.5 * scale, -1.9 * scale, 0))
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -512,6 +551,7 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	-- Sync all NPCData onto Attributes for instant Client controller inspection
 	npcModel:SetAttribute("IsSantaSquadNPC", true)
+	npcModel:SetAttribute("RigScale", scale)
 	npcModel:SetAttribute("NPCId", npcData.ID)
 	npcModel:SetAttribute("NPCName", npcData.Name)
 	npcModel:SetAttribute("NPCType", npcData.Type)
@@ -529,14 +569,14 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 		npcModel:SetAttribute("Floor", npcData.Floor)
 	end
 
-	-- ProximityPrompt for Gift or Punishment selection
+	-- ProximityPrompt for Gift or Punishment selection (Requires line-of-sight!)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "NPCActionPrompt"
 	prompt.ObjectText = string.format("%s (%s)", npcData.Name, npcData.Type)
 	prompt.ActionText = "Judge: Gift or Punish"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
+	prompt.MaxActivationDistance = 13
 	prompt.RequiresLineOfSight = true
 	prompt.Parent = hrp
 

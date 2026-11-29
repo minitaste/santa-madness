@@ -1,7 +1,8 @@
 --!strict
 --[[
 	ActionConfig.luau
-	Definitions for the 4 Gifts and 5 Comedic Punishments available to players.
+	Definitions for the 4 Gifts and 5 Comedic Punishments available to players,
+	including interactive prompt mechanics and locked animation durations.
 ]]
 
 local Types = require(script.Parent.Parent.Types)
@@ -18,6 +19,11 @@ ActionConfig.Gifts = {
 		BaseScoreBonus = 25,
 		BaseChaosBonus = 0,
 		AccentColor = Color3.fromRGB(65, 200, 95),
+		PromptType = "PressButton",
+		PromptButtonText = "🎁 UNWRAP & PRESENT GIFT!",
+		PromptSubText = "Hold out the Wonder Toy Box and pop the golden ribbon!",
+		AnimationDuration = 1.45,
+		CustomThankfulDialogue = "HOORAY!! A Wonder Toy Box! Thank you so much, Santa Squad!",
 	} :: Types.ActionItemDefinition,
 
 	NoisySaxophone = {
@@ -29,17 +35,28 @@ ActionConfig.Gifts = {
 		BaseScoreBonus = 15,
 		BaseChaosBonus = 35,
 		AccentColor = Color3.fromRGB(245, 195, 50),
+		PromptType = "TapRepeatedly",
+		PromptButtonText = "🎷 PLAY JAZZ SOLO! (TAP)",
+		PromptSubText = "Tap 3 times to blast an ear-splitting holiday jazz riff before gifting!",
+		RequiredTaps = 3,
+		AnimationDuration = 1.5,
+		CustomThankfulDialogue = "SO LOUD AND SHINY! I'm practicing my sax solo at 3 AM! Thank you!!",
 	} :: Types.ActionItemDefinition,
 
 	CoalInDisguise = {
 		Id = "CoalInDisguise",
 		Category = "Gift",
-		DisplayName = "PS5 Box (Coal in Disguise)",
-		Icon = "🪨",
-		Description = "Looks like a luxury console box, weighs 40 pounds of pure anthracite coal.",
-		BaseScoreBonus = 10,
-		BaseChaosBonus = 55,
-		AccentColor = Color3.fromRGB(115, 125, 145),
+		DisplayName = "Next-Gen PS5 Console",
+		Icon = "🎮",
+		Description = "A brand-new PS5 console box! Guarantees ecstatic jumps of joy and endless gratitude.",
+		BaseScoreBonus = 40,
+		BaseChaosBonus = 15,
+		AccentColor = Color3.fromRGB(65, 145, 255),
+		PromptType = "PressButton",
+		PromptButtonText = "🎮 HAND OVER PS5!",
+		PromptSubText = "Present the Next-Gen PS5 Console box for the ultimate Christmas reaction!",
+		AnimationDuration = 1.65,
+		CustomThankfulDialogue = "OMG A PS5?! NO WAY!! BEST CHRISTMAS EVER! THANK YOU, SANTA SQUAD!!",
 	} :: Types.ActionItemDefinition,
 
 	OversizedTeddy = {
@@ -47,10 +64,15 @@ ActionConfig.Gifts = {
 		Category = "Gift",
 		DisplayName = "8-Foot Grizzly Plushie",
 		Icon = "🧸",
-		Description = "A colossal festive teddy bear that takes up 90% of the living room.",
+		Description = "A colossal festive teddy bear that inflates to take up 90% of the living room.",
 		BaseScoreBonus = 35,
 		BaseChaosBonus = 10,
 		AccentColor = Color3.fromRGB(195, 125, 70),
+		PromptType = "PressButton",
+		PromptButtonText = "🧸 INFLATE GIANT PLUSHIE!",
+		PromptSubText = "Pull the ripcord to inflate the 8-Foot Grizzly Plushie right in front of them!",
+		AnimationDuration = 1.5,
+		CustomThankfulDialogue = "IT'S HUGE AND SO FLUFFY!! Thank you for the giant bear hug, Santa!!",
 	} :: Types.ActionItemDefinition,
 }
 
@@ -71,6 +93,10 @@ ActionConfig.Punishments = {
 		BaseScoreBonus = 20,
 		BaseChaosBonus = 25,
 		AccentColor = Color3.fromRGB(80, 80, 95),
+		PromptType = "PressButton",
+		PromptButtonText = "🎯 FIRE COAL CANNON!",
+		PromptSubText = "Lock onto the target with your shoulder cannon and launch the coal boulder!",
+		AnimationDuration = 1.45,
 	} :: Types.ActionItemDefinition,
 
 	GiftMummyWrap = {
@@ -82,6 +108,11 @@ ActionConfig.Punishments = {
 		BaseScoreBonus = 25,
 		BaseChaosBonus = 30,
 		AccentColor = Color3.fromRGB(235, 65, 90),
+		PromptType = "TapRepeatedly",
+		PromptButtonText = "🎀 SPIN & WRAP! (TAP)",
+		PromptSubText = "Tap 3 times to spin them into a tight wrapping-paper mummy cocoon!",
+		RequiredTaps = 3,
+		AnimationDuration = 1.5,
 	} :: Types.ActionItemDefinition,
 
 	MiniBlizzard = {
@@ -93,6 +124,10 @@ ActionConfig.Punishments = {
 		BaseScoreBonus = 20,
 		BaseChaosBonus = 25,
 		AccentColor = Color3.fromRGB(110, 210, 255),
+		PromptType = "PressButton",
+		PromptButtonText = "🌨️ UNLEASH BLIZZARD!",
+		PromptSubText = "Wave the Frost Rod to summon a freezing storm cloud and encase them in ice!",
+		AnimationDuration = 1.45,
 	} :: Types.ActionItemDefinition,
 
 	EggnogSlip = {
@@ -104,6 +139,10 @@ ActionConfig.Punishments = {
 		BaseScoreBonus = 15,
 		BaseChaosBonus = 40,
 		AccentColor = Color3.fromRGB(250, 220, 75),
+		PromptType = "PressButton",
+		PromptButtonText = "🍌 TOSS BANANA TRAP!",
+		PromptSubText = "Slide spiced eggnog and a slippery banana peel right under their boots!",
+		AnimationDuration = 1.4,
 	} :: Types.ActionItemDefinition,
 
 	ExplosiveFruitcake = {
@@ -111,10 +150,14 @@ ActionConfig.Punishments = {
 		Category = "Punishment",
 		DisplayName = "Explosive Grandma Fruitcake",
 		Icon = "🧨",
-		Description = "A dense holiday fruitcake that detonates in a colorful confetti & shockwave blast!",
+		Description = "Place the ticking holiday fruitcake, pull out the detonator, and press BOOM!",
 		BaseScoreBonus = 30,
 		BaseChaosBonus = 60,
-		AccentColor = Color3.fromRGB(255, 110, 45),
+		AccentColor = Color3.fromRGB(255, 85, 45),
+		PromptType = "PressButton",
+		PromptButtonText = "💥 BOOM!",
+		PromptSubText = "Explosive Fruitcake armed! Press the red BOOM button on your detonator!",
+		AnimationDuration = 1.65,
 	} :: Types.ActionItemDefinition,
 }
 

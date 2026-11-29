@@ -11,6 +11,7 @@ export type MatchStatus = "Waiting" | "Countdown" | "Active" | "Completed" | "Fa
 export type ActionCategory = "Gift" | "Punishment"
 export type Grade = "S" | "A" | "B" | "C" | "D" | "CHAOS"
 export type ReactionAnimationType = "Cheer" | "Cry" | "EvilLaugh" | "CartoonShock"
+export type InteractionPromptType = "PressButton" | "TapRepeatedly"
 
 export type GiftId = "ClassicToyBox" | "NoisySaxophone" | "CoalInDisguise" | "OversizedTeddy"
 export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "MiniBlizzard" | "EggnogSlip" | "ExplosiveFruitcake"
@@ -123,6 +124,15 @@ export type ActionEvaluation = {
 	ItemId: ActionItemId,
 }
 
+export type ActionStartPayload = {
+	NPCId: string,
+	HouseId: string,
+	ActorUserId: number,
+	ActorName: string,
+	ActionCategory: ActionCategory,
+	ItemId: ActionItemId,
+}
+
 export type ReactionPayload = {
 	NPCId: string,
 	HouseId: string,
@@ -184,6 +194,12 @@ export type ActionItemDefinition = {
 	BaseScoreBonus: number,
 	BaseChaosBonus: number,
 	AccentColor: Color3,
+	PromptType: InteractionPromptType,
+	PromptButtonText: string,
+	PromptSubText: string,
+	RequiredTaps: number?,
+	AnimationDuration: number,
+	CustomThankfulDialogue: string?,
 }
 
 return nil
