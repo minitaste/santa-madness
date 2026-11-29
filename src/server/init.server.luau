@@ -12,6 +12,7 @@ local Network = require(Shared:WaitForChild("Network"))
 
 local ServicesFolder = script:WaitForChild("Services")
 local DataService = require(ServicesFolder:WaitForChild("DataService"))
+local ShopService = require(ServicesFolder:WaitForChild("ShopService"))
 local ScoreService = require(ServicesFolder:WaitForChild("ScoreService"))
 local NPCService = require(ServicesFolder:WaitForChild("NPCService"))
 local HouseService = require(ServicesFolder:WaitForChild("HouseService"))
@@ -20,6 +21,7 @@ local LobbyMatchmaker = require(ServicesFolder:WaitForChild("LobbyMatchmaker"))
 
 local orderedServices: { { Name: string, Module: any } } = {
 	{ Name = "DataService", Module = DataService },
+	{ Name = "ShopService", Module = ShopService },
 	{ Name = "ScoreService", Module = ScoreService },
 	{ Name = "NPCService", Module = NPCService },
 	{ Name = "HouseService", Module = HouseService },

@@ -23,7 +23,7 @@ local useMemoryFallback = false
 
 local function createDefaultProfile(): Types.PlayerProfile
 	return {
-		CandyCanes = 100,
+		CandyCanes = 250,
 		XP = 0,
 		Level = 1,
 		RoundsPlayed = 0,
@@ -32,6 +32,10 @@ local function createDefaultProfile(): Types.PlayerProfile
 		UnlockedSkins = { "Classic Red Coat" },
 		EquippedTitle = "Rookie Elf",
 		EquippedSkin = "Classic Red Coat",
+		OwnedPerks = {},
+		EquippedPerk = "",
+		OwnedToys = {},
+		EquippedToy = "",
 	}
 end
 
@@ -53,6 +57,10 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		UnlockedSkins = if type(raw.UnlockedSkins) == "table" then raw.UnlockedSkins else default.UnlockedSkins,
 		EquippedTitle = if type(raw.EquippedTitle) == "string" then raw.EquippedTitle else default.EquippedTitle,
 		EquippedSkin = if type(raw.EquippedSkin) == "string" then raw.EquippedSkin else default.EquippedSkin,
+		OwnedPerks = if type(raw.OwnedPerks) == "table" then raw.OwnedPerks else default.OwnedPerks,
+		EquippedPerk = if type(raw.EquippedPerk) == "string" then raw.EquippedPerk else default.EquippedPerk,
+		OwnedToys = if type(raw.OwnedToys) == "table" then raw.OwnedToys else default.OwnedToys,
+		EquippedToy = if type(raw.EquippedToy) == "string" then raw.EquippedToy else default.EquippedToy,
 	}
 end
 
@@ -91,6 +99,8 @@ local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
 
 	player:SetAttribute("EquippedTitle", profile.EquippedTitle)
 	player:SetAttribute("EquippedSkin", profile.EquippedSkin)
+	player:SetAttribute("EquippedPerk", profile.EquippedPerk)
+	player:SetAttribute("EquippedToy", profile.EquippedToy)
 end
 
 function DataService:LoadProfile(player: Player): Types.PlayerProfile
@@ -137,13 +147,24 @@ function DataService:GetProfile(player: Player): Types.PlayerProfile
 	return profiles[player.UserId] or self:LoadProfile(player)
 end
 
+function DataService:SyncProfile(player: Player)
+	local profile = self:GetProfile(player)
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+end
+
 function DataService:ApplyRoundRewards(
 	player: Player,
 	reward: Types.RewardResult,
 	roundChaos: number
 ): (Types.PlayerProfile, { string }, { string })
 	local profile = self:GetProfile(player)
-	profile.CandyCanes += reward.Coins
+	local coinsEarned = reward.Coins
+	if profile.EquippedPerk == "PeppermintMagnet" then
+		coinsEarned = math.floor(coinsEarned * 1.25)
+		reward.Coins = coinsEarned
+	end
+	profile.CandyCanes += coinsEarned
 	profile.XP += reward.XP
 	profile.RoundsPlayed += 1
 	profile.TotalChaosPoints += roundChaos

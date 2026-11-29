@@ -21,6 +21,8 @@ export type RemoteName =
 	| "NPCReaction"
 	| "ProfileUpdated"
 	| "HazardAlert"
+	| "ShopAction"
+	| "ShopFeedback"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -34,6 +36,8 @@ local REMOTE_NAMES: { RemoteName } = {
 	"NPCReaction",
 	"ProfileUpdated",
 	"HazardAlert",
+	"ShopAction",
+	"ShopFeedback",
 }
 
 local Network = {}

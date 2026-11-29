@@ -43,6 +43,7 @@ export type OnNPCResolvedCallback = (
 local NPCService = {}
 local activeNPCs: { [string]: ActiveNPCRecord } = {}
 local matchNPCIds: { [string]: { string } } = {}
+local practiceSlotsById: { [string]: Types.PracticeDummySlot } = {}
 local onResolvedCallback: OnNPCResolvedCallback? = nil
 
 local function pickSeeded<T>(list: { T }, rng: Random): T
@@ -599,6 +600,56 @@ function NPCService:SetOnNPCResolvedCallback(callback: OnNPCResolvedCallback)
 end
 
 --[[
+	Spawns or respawns a single Practice Yard Dummy NPC in the North Pole Hub.
+]]
+local function spawnPracticeDummy(slot: Types.PracticeDummySlot)
+	local npcId = "LOBBY_PRACTICE_" .. slot.SlotId
+	local existing = activeNPCs[npcId]
+	if existing then
+		clearStagedState(existing)
+		if existing.Model and existing.Model.Parent then
+			existing.Model:Destroy()
+		end
+	end
+
+	local npcData: Types.NPCData = {
+		ID = npcId,
+		Name = slot.Name,
+		Type = slot.Type,
+		Reputation = slot.Reputation,
+		ReputationScore = slot.ReputationScore,
+		Personality = slot.Personality,
+		CrimeOrDeed = slot.CrimeOrDeed,
+		HouseId = "PracticeYard",
+		IsResolved = false,
+		Disguised = false,
+	}
+
+	local rig = WorldBuilder.BuildNPCRig(npcData, slot.CFrame, slot.Parent)
+	activeNPCs[npcId] = {
+		MatchId = "LOBBY_PRACTICE",
+		Data = npcData,
+		Model = rig,
+		RNG = Random.new(),
+		InActionByUserId = nil,
+		StagedCategory = nil,
+		StagedItemId = nil,
+		StagedProp = nil,
+		ActionTimeoutThread = nil,
+	}
+end
+
+--[[
+	Spawns the interactive Nice & Naughty Training Dummies in the Hub Practice Yard.
+]]
+function NPCService:SpawnPracticeYardNPCs(slots: { Types.PracticeDummySlot })
+	for _, slot in ipairs(slots) do
+		practiceSlotsById[slot.SlotId] = slot
+		spawnPracticeDummy(slot)
+	end
+end
+
+--[[
 	Spawns all NPCs for a Match across randomized interior hiding spots using a deterministic seed.
 ]]
 function NPCService:SpawnMatchNPCs(
@@ -858,6 +909,20 @@ function NPCService:HandlePlayerAction(
 		Evaluation = evaluation,
 	}
 	Network.FireAllClients("NPCReaction", reactionPayload)
+
+	-- If this is a Hub Practice Dummy, automatically respawn it after 4.2 seconds
+	if record.MatchId == "LOBBY_PRACTICE" then
+		local slotId = string.gsub(record.Data.ID, "^LOBBY_PRACTICE_", "")
+		local slot = practiceSlotsById[slotId]
+		if slot then
+			task.delay(4.2, function()
+				if slot.Parent and slot.Parent.Parent then
+					spawnPracticeDummy(slot)
+				end
+			end)
+		end
+		return
+	end
 
 	-- Notify MatchService
 	if onResolvedCallback then

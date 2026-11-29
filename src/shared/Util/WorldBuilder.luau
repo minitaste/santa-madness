@@ -7,6 +7,7 @@
 	Ensures the game is 100% playable in Roblox Studio immediately without external assets.
 ]]
 
+local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 local Types = require(script.Parent.Parent.Types)
 local HouseConfig = require(script.Parent.Parent.Config.HouseConfig)
@@ -78,9 +79,193 @@ local function makeArticulatedWeld(name: string, part0: BasePart, part1: BasePar
 end
 
 --[[
-	Builds the North Pole Dispatch Lobby and 2 Interactive Party Matchmaking Portals.
+	Configures production-ready winter twilight lighting, post-processing effects,
+	and removes any default Studio Baseplate.
 ]]
-function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
+local function configureWinterEnvironment()
+	local baseplate = Workspace:FindFirstChild("Baseplate")
+	if baseplate then
+		baseplate:Destroy()
+	end
+
+	Lighting.Ambient = Color3.fromRGB(48, 58, 84)
+	Lighting.OutdoorAmbient = Color3.fromRGB(75, 92, 128)
+	Lighting.Brightness = 2.2
+	Lighting.ClockTime = 17.8
+	Lighting.GeographicLatitude = 68
+
+	if not Lighting:FindFirstChild("NorthPoleAtmosphere") then
+		local atmosphere = Instance.new("Atmosphere")
+		atmosphere.Name = "NorthPoleAtmosphere"
+		atmosphere.Density = 0.25
+		atmosphere.Offset = 0.1
+		atmosphere.Color = Color3.fromRGB(165, 195, 235)
+		atmosphere.Decay = Color3.fromRGB(95, 125, 175)
+		atmosphere.Glare = 0.15
+		atmosphere.Haze = 1.2
+		atmosphere.Parent = Lighting
+	end
+
+	if not Lighting:FindFirstChild("NorthPoleBloom") then
+		local bloom = Instance.new("BloomEffect")
+		bloom.Name = "NorthPoleBloom"
+		bloom.Intensity = 0.65
+		bloom.Size = 24
+		bloom.Threshold = 0.9
+		bloom.Parent = Lighting
+	end
+
+	if not Lighting:FindFirstChild("NorthPoleColor") then
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "NorthPoleColor"
+		cc.Brightness = 0.03
+		cc.Contrast = 0.08
+		cc.Saturation = 0.14
+		cc.TintColor = Color3.fromRGB(242, 247, 255)
+		cc.Parent = Lighting
+	end
+end
+
+--[[
+	Builds a decorative festive Pine Tree with snow-dusted tiers and glowing ornaments.
+]]
+local function buildPineTree(parent: Instance, position: Vector3, scale: number)
+	local treeModel = Instance.new("Model")
+	treeModel.Name = "FestivePineTree"
+	treeModel.Parent = parent
+
+	makePart({
+		Name = "Trunk",
+		Size = Vector3.new(2.2 * scale, 4.5 * scale, 2.2 * scale),
+		CFrame = CFrame.new(position + Vector3.new(0, 2.25 * scale, 0)),
+		Color = Color3.fromRGB(105, 68, 42),
+		Material = Enum.Material.Wood,
+		Parent = treeModel,
+	})
+
+	local tiers = {
+		{ Y = 5.5, Width = 9.5, Height = 4.5, Color = Color3.fromRGB(32, 115, 62) },
+		{ Y = 8.8, Width = 7.4, Height = 4.2, Color = Color3.fromRGB(38, 130, 70) },
+		{ Y = 11.8, Width = 5.2, Height = 3.8, Color = Color3.fromRGB(45, 145, 78) },
+		{ Y = 14.3, Width = 3.0, Height = 3.0, Color = Color3.fromRGB(235, 245, 255) },
+	}
+
+	for idx, tier in ipairs(tiers) do
+		makePart({
+			Name = "FoliageTier_" .. tostring(idx),
+			Size = Vector3.new(tier.Width * scale, tier.Height * scale, tier.Width * scale),
+			CFrame = CFrame.new(position + Vector3.new(0, tier.Y * scale, 0))
+				* CFrame.Angles(0, math.rad(idx * 22.5), 0),
+			Color = tier.Color,
+			Material = if idx == 4 then Enum.Material.Snow else Enum.Material.Grass,
+			Parent = treeModel,
+		})
+	end
+end
+
+--[[
+	Builds a candy-cane streetlamp with warm glowing PointLight.
+]]
+local function buildStreetLamp(parent: Instance, position: Vector3)
+	local lamp = Instance.new("Model")
+	lamp.Name = "NorthPoleStreetLamp"
+	lamp.Parent = parent
+
+	makePart({
+		Name = "Base",
+		Size = Vector3.new(2.4, 1.2, 2.4),
+		CFrame = CFrame.new(position + Vector3.new(0, 0.6, 0)),
+		Color = Color3.fromRGB(45, 55, 72),
+		Material = Enum.Material.Metal,
+		Parent = lamp,
+	})
+
+	makePart({
+		Name = "Pole",
+		Size = Vector3.new(0.9, 11, 0.9),
+		CFrame = CFrame.new(position + Vector3.new(0, 6.5, 0)),
+		Color = Color3.fromRGB(195, 40, 50),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = lamp,
+	})
+
+	local lantern = makePart({
+		Name = "LanternGlobe",
+		Size = Vector3.new(2.2, 2.2, 2.2),
+		CFrame = CFrame.new(position + Vector3.new(0, 12.6, 0)),
+		Color = Color3.fromRGB(255, 230, 150),
+		Material = Enum.Material.Neon,
+		Shape = Enum.PartType.Ball,
+		Parent = lamp,
+	})
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 225, 160)
+	light.Brightness = 1.8
+	light.Range = 34
+	light.Shadows = true
+	light.Parent = lantern
+end
+
+--[[
+	Builds a decorative 3D Santa Sleigh prop docked behind a matchmaking portal.
+]]
+local function buildDockedSleigh(parent: Instance, centerCF: CFrame, accentColor: Color3)
+	local sleigh = Instance.new("Model")
+	sleigh.Name = "DockedSantaSleigh"
+	sleigh.Parent = parent
+
+	-- Gold Sleigh Runners
+	for _, xSide in ipairs({ -4.2, 4.2 }) do
+		makePart({
+			Name = "Runner",
+			Size = Vector3.new(0.6, 0.6, 13),
+			CFrame = centerCF * CFrame.new(xSide, 0.6, 0),
+			Color = Color3.fromRGB(245, 195, 55),
+			Material = Enum.Material.Metal,
+			Parent = sleigh,
+		})
+	end
+
+	-- Sleigh Body Chassis
+	makePart({
+		Name = "SleighHull",
+		Size = Vector3.new(8.5, 3.2, 10.5),
+		CFrame = centerCF * CFrame.new(0, 2.6, 0),
+		Color = accentColor,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = sleigh,
+	})
+
+	-- Gold Trim & Backrest
+	makePart({
+		Name = "Backrest",
+		Size = Vector3.new(8.7, 3.8, 1.4),
+		CFrame = centerCF * CFrame.new(0, 4.8, 4.6),
+		Color = Color3.fromRGB(245, 200, 65),
+		Material = Enum.Material.Metal,
+		Parent = sleigh,
+	})
+
+	-- Toy Sack in the back
+	makePart({
+		Name = "GiftSack",
+		Size = Vector3.new(5.5, 4.8, 4.5),
+		CFrame = centerCF * CFrame.new(0, 5.2, 1.6),
+		Color = Color3.fromRGB(165, 110, 65),
+		Material = Enum.Material.Fabric,
+		Shape = Enum.PartType.Ball,
+		Parent = sleigh,
+	})
+end
+
+--[[
+	Builds the North Pole Dispatch Village Hub, Candy Cane Shop Cabin, Practice Yard,
+	and 2 Interactive Party Matchmaking Portals.
+]]
+function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.PracticeDummySlot })
+	configureWinterEnvironment()
+
 	local existing = Workspace:FindFirstChild("SantaSquadLobby")
 	if existing then
 		existing:Destroy()
@@ -92,45 +277,313 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
 
 	local origin = Vector3.new(0, 2, 0)
 
-	-- Snowy Plaza Floor
+	-- 1. Multi-Layered Glacial & Snowy Island Foundation (Replaces Default Baseplate)
 	makePart({
-		Name = "LobbyFloor",
-		Size = Vector3.new(160, 4, 140),
+		Name = "GlacialBedrock",
+		Size = Vector3.new(360, 28, 340),
+		CFrame = CFrame.new(origin - Vector3.new(0, 17, 0)),
+		Color = Color3.fromRGB(85, 110, 145),
+		Material = Enum.Material.Slate,
+		Parent = lobbyModel,
+	})
+
+	makePart({
+		Name = "IceShelfLayer",
+		Size = Vector3.new(348, 6, 328),
+		CFrame = CFrame.new(origin - Vector3.new(0, 4, 0)),
+		Color = Color3.fromRGB(155, 215, 245),
+		Material = Enum.Material.Ice,
+		Parent = lobbyModel,
+	})
+
+	makePart({
+		Name = "LobbySnowGround",
+		Size = Vector3.new(336, 4, 316),
 		CFrame = CFrame.new(origin - Vector3.new(0, 2, 0)),
-		Color = Color3.fromRGB(238, 245, 255),
+		Color = Color3.fromRGB(238, 246, 255),
 		Material = Enum.Material.Snow,
 		Parent = lobbyModel,
 	})
 
-	-- Festive Red & Gold Carpet Runner
+	-- Invisible Safety Perimeter Walls so players cannot walk off the island into the void
+	local wallConfigs = {
+		{ Size = Vector3.new(336, 40, 2), Offset = Vector3.new(0, 20, -155) },
+		{ Size = Vector3.new(336, 40, 2), Offset = Vector3.new(0, 20, 155) },
+		{ Size = Vector3.new(2, 40, 316), Offset = Vector3.new(-165, 20, 0) },
+		{ Size = Vector3.new(2, 40, 316), Offset = Vector3.new(165, 20, 0) },
+	}
+	for idx, wc in ipairs(wallConfigs) do
+		makePart({
+			Name = "SafetyBoundary_" .. tostring(idx),
+			Size = wc.Size,
+			CFrame = CFrame.new(origin + wc.Offset),
+			Color = Color3.fromRGB(255, 255, 255),
+			Transparency = 1,
+			CanCollide = true,
+			Parent = lobbyModel,
+		})
+	end
+
+	-- Perimeter Mountain Peaks framing the Village Horizon
+	local mountainRing = Instance.new("Model")
+	mountainRing.Name = "PerimeterMountains"
+	mountainRing.Parent = lobbyModel
+
+	local mountainPositions = {
+		Vector3.new(-145, 0, -135),
+		Vector3.new(-85, 0, -148),
+		Vector3.new(0, 0, -152),
+		Vector3.new(85, 0, -148),
+		Vector3.new(145, 0, -135),
+		Vector3.new(-155, 0, -60),
+		Vector3.new(-155, 0, 20),
+		Vector3.new(-148, 0, 100),
+		Vector3.new(155, 0, -60),
+		Vector3.new(155, 0, 20),
+		Vector3.new(148, 0, 100),
+		Vector3.new(-110, 0, 145),
+		Vector3.new(-40, 0, 150),
+		Vector3.new(40, 0, 150),
+		Vector3.new(110, 0, 145),
+	}
+	for idx, mPos in ipairs(mountainPositions) do
+		local height = 38 + (idx % 3) * 14
+		local width = 56 + (idx % 2) * 18
+		makePart({
+			Name = "MountainBase_" .. tostring(idx),
+			Size = Vector3.new(width, height, width),
+			CFrame = CFrame.new(origin + mPos + Vector3.new(0, height * 0.4, 0))
+				* CFrame.Angles(0, math.rad(idx * 37), 0),
+			Color = Color3.fromRGB(110, 130, 160),
+			Material = Enum.Material.Slate,
+			Parent = mountainRing,
+		})
+		makePart({
+			Name = "SnowCap_" .. tostring(idx),
+			Size = Vector3.new(width * 0.78, height * 0.45, width * 0.78),
+			CFrame = CFrame.new(origin + mPos + Vector3.new(0, height * 0.78, 0))
+				* CFrame.Angles(0, math.rad(idx * 37), 0),
+			Color = Color3.fromRGB(240, 248, 255),
+			Material = Enum.Material.Snow,
+			Parent = mountainRing,
+		})
+	end
+
+	-- Overhead Gentle Snowfall Emitter across the Village Hub
+	local snowCloud = makePart({
+		Name = "HubSnowfallEmitter",
+		Size = Vector3.new(260, 1, 240),
+		CFrame = CFrame.new(origin + Vector3.new(0, 55, 0)),
+		Color = Color3.fromRGB(255, 255, 255),
+		Transparency = 1,
+		CanCollide = false,
+		Parent = lobbyModel,
+	})
+	local snowParticles = Instance.new("ParticleEmitter")
+	snowParticles.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+	snowParticles.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.7, 0.3),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	snowParticles.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0.8, 0.3),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	snowParticles.Lifetime = NumberRange.new(7, 10)
+	snowParticles.Rate = 95
+	snowParticles.Speed = NumberRange.new(6, 10)
+	snowParticles.EmissionDirection = Enum.NormalId.Bottom
+	snowParticles.SpreadAngle = Vector2.new(15, 15)
+	snowParticles.Parent = snowCloud
+
+	-- 2. Cobblestone Town Square & Cross-Paths
+	makePart({
+		Name = "CentralCobbleSquare",
+		Size = Vector3.new(96, 0.25, 96),
+		CFrame = CFrame.new(origin + Vector3.new(0, 0.12, 10)),
+		Color = Color3.fromRGB(145, 152, 168),
+		Material = Enum.Material.Cobblestone,
+		Parent = lobbyModel,
+	})
+
+	-- Festive Red & Gold Carpet Runner from Spawn to Sleigh Portals
 	makePart({
 		Name = "FestiveCarpet",
-		Size = Vector3.new(28, 0.25, 95),
-		CFrame = CFrame.new(origin + Vector3.new(0, 0.1, -5)),
+		Size = Vector3.new(24, 0.3, 110),
+		CFrame = CFrame.new(origin + Vector3.new(0, 0.16, 12)),
 		Color = Color3.fromRGB(190, 35, 45),
 		Material = Enum.Material.Fabric,
 		Parent = lobbyModel,
 	})
+	makePart({
+		Name = "CrossCarpetEastWest",
+		Size = Vector3.new(150, 0.28, 16),
+		CFrame = CFrame.new(origin + Vector3.new(0, 0.15, 14)),
+		Color = Color3.fromRGB(175, 35, 45),
+		Material = Enum.Material.Fabric,
+		Parent = lobbyModel,
+	})
 
-	-- SpawnLocation
+	-- SpawnLocation at South Entrance of the Plaza
 	local spawnLoc = Instance.new("SpawnLocation")
 	spawnLoc.Name = "LobbySpawn"
-	spawnLoc.Size = Vector3.new(14, 1, 14)
-	spawnLoc.CFrame = CFrame.new(origin + Vector3.new(0, 0.5, 38))
+	spawnLoc.Size = Vector3.new(16, 1, 16)
+	spawnLoc.CFrame = CFrame.new(origin + Vector3.new(0, 0.5, 58))
 	spawnLoc.Anchored = true
 	spawnLoc.Color = Color3.fromRGB(245, 205, 80)
 	spawnLoc.Material = Enum.Material.Neon
 	spawnLoc.TopSurface = Enum.SurfaceType.Smooth
 	spawnLoc.Parent = lobbyModel
 
-	-- Welcome Archway / Signboard
+	-- 3. Giant Decorated Christmas Tree Centerpiece in the Town Square
+	local treeOrigin = origin + Vector3.new(0, 0, 14)
+	local centerTree = Instance.new("Model")
+	centerTree.Name = "GrandChristmasTree"
+	centerTree.Parent = lobbyModel
+
+	makePart({
+		Name = "PlanterBase",
+		Size = Vector3.new(16, 2.2, 16),
+		CFrame = CFrame.new(treeOrigin + Vector3.new(0, 1.1, 0)),
+		Color = Color3.fromRGB(185, 50, 55),
+		Material = Enum.Material.Brick,
+		Parent = centerTree,
+	})
+	makePart({
+		Name = "TreeTrunk",
+		Size = Vector3.new(4.5, 8, 4.5),
+		CFrame = CFrame.new(treeOrigin + Vector3.new(0, 5, 0)),
+		Color = Color3.fromRGB(105, 65, 38),
+		Material = Enum.Material.Wood,
+		Parent = centerTree,
+	})
+
+	local grandTiers = {
+		{ Y = 9, W = 18, H = 6 },
+		{ Y = 14, W = 14.5, H = 5.5 },
+		{ Y = 18.5, W = 11, H = 5 },
+		{ Y = 22.5, W = 7.5, H = 4.5 },
+		{ Y = 26, W = 4.2, H = 4 },
+	}
+	local baubleColors = {
+		Color3.fromRGB(255, 70, 85),
+		Color3.fromRGB(255, 215, 65),
+		Color3.fromRGB(85, 225, 255),
+		Color3.fromRGB(195, 95, 255),
+	}
+	for idx, gt in ipairs(grandTiers) do
+		makePart({
+			Name = "GrandFoliage_" .. tostring(idx),
+			Size = Vector3.new(gt.W, gt.H, gt.W),
+			CFrame = CFrame.new(treeOrigin + Vector3.new(0, gt.Y, 0)) * CFrame.Angles(0, math.rad(idx * 25), 0),
+			Color = Color3.fromRGB(34, 130, 68),
+			Material = Enum.Material.Grass,
+			Parent = centerTree,
+		})
+
+		-- Glowing Baubles around each tier
+		for b = 1, 4 do
+			local angle = math.rad((b - 1) * 90 + idx * 35)
+			local radius = gt.W * 0.52
+			makePart({
+				Name = string.format("Ornament_%d_%d", idx, b),
+				Size = Vector3.new(1.5, 1.5, 1.5),
+				CFrame = CFrame.new(
+					treeOrigin + Vector3.new(math.cos(angle) * radius, gt.Y - 0.8, math.sin(angle) * radius)
+				),
+				Color = baubleColors[((idx + b) % #baubleColors) + 1],
+				Material = Enum.Material.Neon,
+				Shape = Enum.PartType.Ball,
+				Parent = centerTree,
+			})
+		end
+	end
+
+	local topStar = makePart({
+		Name = "NorthStarTopper",
+		Size = Vector3.new(3.8, 3.8, 1.4),
+		CFrame = CFrame.new(treeOrigin + Vector3.new(0, 29.8, 0)) * CFrame.Angles(0, 0, math.rad(45)),
+		Color = Color3.fromRGB(255, 235, 95),
+		Material = Enum.Material.Neon,
+		Parent = centerTree,
+	})
+	local starLight = Instance.new("PointLight")
+	starLight.Color = Color3.fromRGB(255, 230, 140)
+	starLight.Brightness = 2.5
+	starLight.Range = 45
+	starLight.Parent = topStar
+
+	-- Decorative pine trees & streetlamps around the plaza
+	local pineSpots = {
+		{ Pos = Vector3.new(-65, 0, -58), Scale = 1.35 },
+		{ Pos = Vector3.new(65, 0, -58), Scale = 1.35 },
+		{ Pos = Vector3.new(-95, 0, -35), Scale = 1.5 },
+		{ Pos = Vector3.new(95, 0, -35), Scale = 1.5 },
+		{ Pos = Vector3.new(-92, 0, 55), Scale = 1.4 },
+		{ Pos = Vector3.new(92, 0, 55), Scale = 1.4 },
+		{ Pos = Vector3.new(-48, 0, 75), Scale = 1.25 },
+		{ Pos = Vector3.new(48, 0, 75), Scale = 1.25 },
+	}
+	for _, ps in ipairs(pineSpots) do
+		buildPineTree(lobbyModel, origin + ps.Pos, ps.Scale)
+	end
+
+	local lampSpots = {
+		Vector3.new(-16, 0, 42),
+		Vector3.new(16, 0, 42),
+		Vector3.new(-16, 0, -10),
+		Vector3.new(16, 0, -10),
+		Vector3.new(-46, 0, 22),
+		Vector3.new(46, 0, 22),
+	}
+	for _, ls in ipairs(lampSpots) do
+		buildStreetLamp(lobbyModel, origin + ls)
+	end
+
+	-- 4. Santa's Command Workshop Facade & Welcome Signboard (North End)
+	local workshopModel = Instance.new("Model")
+	workshopModel.Name = "SantasCommandWorkshop"
+	workshopModel.Parent = lobbyModel
+
+	local wsCenter = origin + Vector3.new(0, 0, -82)
+	makePart({
+		Name = "WorkshopMainWall",
+		Size = Vector3.new(104, 24, 18),
+		CFrame = CFrame.new(wsCenter + Vector3.new(0, 12, 0)),
+		Color = Color3.fromRGB(155, 48, 48),
+		Material = Enum.Material.Brick,
+		Parent = workshopModel,
+	})
+	makePart({
+		Name = "WorkshopSnowRoof",
+		Size = Vector3.new(110, 3, 24),
+		CFrame = CFrame.new(wsCenter + Vector3.new(0, 25.5, 0)),
+		Color = Color3.fromRGB(240, 248, 255),
+		Material = Enum.Material.Snow,
+		Parent = workshopModel,
+	})
+
+	-- Glowing Workshop Windows
+	for _, wx in ipairs({ -34, -18, 18, 34 }) do
+		makePart({
+			Name = "GlowingWindow",
+			Size = Vector3.new(8, 10, 0.6),
+			CFrame = CFrame.new(wsCenter + Vector3.new(wx, 12, 9.1)),
+			Color = Color3.fromRGB(255, 225, 135),
+			Material = Enum.Material.Neon,
+			Parent = workshopModel,
+		})
+	end
+
 	local signBoard = makePart({
 		Name = "WelcomeSign",
-		Size = Vector3.new(44, 10, 2),
-		CFrame = CFrame.new(origin + Vector3.new(0, 14, -48)),
-		Color = Color3.fromRGB(30, 45, 70),
+		Size = Vector3.new(54, 11, 2),
+		CFrame = CFrame.new(wsCenter + Vector3.new(0, 31, 8)),
+		Color = Color3.fromRGB(25, 38, 62),
 		Material = Enum.Material.WoodPlanks,
-		Parent = lobbyModel,
+		Parent = workshopModel,
 	})
 
 	local surfaceGui = Instance.new("SurfaceGui")
@@ -152,17 +605,27 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
 	subLabel.Size = UDim2.fromScale(1, 0.35)
 	subLabel.Position = UDim2.fromScale(0, 0.6)
 	subLabel.BackgroundTransparency = 1
-	subLabel.Text = "Step onto a Sleigh Portal below to form a 1-4 Player Squad!"
+	subLabel.Text = "Visit the Candy Cane Shop • Practice in the Training Yard • Board a Sleigh Portal!"
 	subLabel.TextColor3 = Color3.fromRGB(220, 245, 255)
 	subLabel.Font = Enum.Font.GothamBold
 	subLabel.TextScaled = true
 	subLabel.Parent = surfaceGui
 
-	-- Build 2 Interactive Party Matchmaking Stations
+	-- 5. Build 2 Interactive Party Matchmaking Stations with Docked 3D Sleighs
 	local stations: { BuiltStation } = {}
 	local stationOffsets = {
-		{ Id = "Station_1", Title = "SLEIGH PORTAL ALPHA", Offset = Vector3.new(-32, 0, -18) },
-		{ Id = "Station_2", Title = "SLEIGH PORTAL BRAVO", Offset = Vector3.new(32, 0, -18) },
+		{
+			Id = "Station_1",
+			Title = "SLEIGH PORTAL ALPHA",
+			Offset = Vector3.new(-34, 0, -28),
+			SleighColor = Color3.fromRGB(195, 38, 48),
+		},
+		{
+			Id = "Station_2",
+			Title = "SLEIGH PORTAL BRAVO",
+			Offset = Vector3.new(34, 0, -28),
+			SleighColor = Color3.fromRGB(45, 125, 195),
+		},
 	}
 
 	for _, info in ipairs(stationOffsets) do
@@ -171,6 +634,16 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
 		stationModel.Parent = lobbyModel
 
 		local center = origin + info.Offset
+
+		-- Timber Platform Trim
+		makePart({
+			Name = "PadFrame",
+			Size = Vector3.new(25, 0.8, 25),
+			CFrame = CFrame.new(center + Vector3.new(0, 0.4, 0)),
+			Color = Color3.fromRGB(245, 195, 65),
+			Material = Enum.Material.Metal,
+			Parent = stationModel,
+		})
 
 		-- Glowing Matchmaking Pad
 		local pad = makePart({
@@ -183,19 +656,19 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
 		})
 		pad:SetAttribute("StationId", info.Id)
 
-		-- Portal Pillars
+		-- Portal Pillars & Canopy Roof
 		makePart({
 			Name = "LeftPillar",
-			Size = Vector3.new(2.5, 15, 2.5),
-			CFrame = CFrame.new(center + Vector3.new(-10, 7.5, -10)),
+			Size = Vector3.new(2.5, 16, 2.5),
+			CFrame = CFrame.new(center + Vector3.new(-10.5, 8, -10.5)),
 			Color = Color3.fromRGB(200, 40, 50),
 			Material = Enum.Material.SmoothPlastic,
 			Parent = stationModel,
 		})
 		makePart({
 			Name = "RightPillar",
-			Size = Vector3.new(2.5, 15, 2.5),
-			CFrame = CFrame.new(center + Vector3.new(10, 7.5, -10)),
+			Size = Vector3.new(2.5, 16, 2.5),
+			CFrame = CFrame.new(center + Vector3.new(10.5, 8, -10.5)),
 			Color = Color3.fromRGB(200, 40, 50),
 			Material = Enum.Material.SmoothPlastic,
 			Parent = stationModel,
@@ -203,11 +676,14 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
 
 		local headerPart = makePart({
 			Name = "StationBoard",
-			Size = Vector3.new(24, 7, 1.5),
-			CFrame = CFrame.new(center + Vector3.new(0, 14, -10)),
+			Size = Vector3.new(25, 7.5, 1.6),
+			CFrame = CFrame.new(center + Vector3.new(0, 14.5, -10.5)),
 			Color = Color3.fromRGB(25, 35, 55),
 			Parent = stationModel,
 		})
+
+		-- Docked 3D Santa Sleigh right behind the Portal
+		buildDockedSleigh(stationModel, CFrame.new(center + Vector3.new(0, 0, -21)), info.SleighColor)
 
 		local boardGui = Instance.new("SurfaceGui")
 		boardGui.Face = Enum.NormalId.Back
@@ -254,7 +730,256 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation })
 		})
 	end
 
-	return lobbyModel, spawnLoc.CFrame + Vector3.new(0, 4, 0), stations
+	-- 6. West Wing: North Pole Candy Cane Shop & Outfitter Cabin
+	local shopModel = Instance.new("Model")
+	shopModel.Name = "NorthPoleCandyCaneShop"
+	shopModel.Parent = lobbyModel
+
+	local shopCenter = origin + Vector3.new(-74, 0, 14)
+	local shopCF = CFrame.lookAt(shopCenter, origin + Vector3.new(0, 0, 14))
+
+	makePart({
+		Name = "ShopDeck",
+		Size = Vector3.new(36, 1.2, 26),
+		CFrame = shopCF * CFrame.new(0, 0.6, 0),
+		Color = Color3.fromRGB(145, 95, 58),
+		Material = Enum.Material.WoodPlanks,
+		Parent = shopModel,
+	})
+	makePart({
+		Name = "ShopBackWall",
+		Size = Vector3.new(34, 15, 2),
+		CFrame = shopCF * CFrame.new(0, 8.5, 11),
+		Color = Color3.fromRGB(175, 52, 55),
+		Material = Enum.Material.WoodPlanks,
+		Parent = shopModel,
+	})
+	makePart({
+		Name = "ShopCounter",
+		Size = Vector3.new(26, 4.2, 3.5),
+		CFrame = shopCF * CFrame.new(0, 3.2, -3.5),
+		Color = Color3.fromRGB(120, 75, 45),
+		Material = Enum.Material.Wood,
+		Parent = shopModel,
+	})
+	makePart({
+		Name = "ShopRoof",
+		Size = Vector3.new(38, 2.2, 28),
+		CFrame = shopCF * CFrame.new(0, 16.5, 0),
+		Color = Color3.fromRGB(240, 248, 255),
+		Material = Enum.Material.Snow,
+		Parent = shopModel,
+	})
+
+	local shopSign = makePart({
+		Name = "ShopSignBoard",
+		Size = Vector3.new(30, 5.5, 1.4),
+		CFrame = shopCF * CFrame.new(0, 14.5, -12.5),
+		Color = Color3.fromRGB(28, 38, 64),
+		Parent = shopModel,
+	})
+	local shopSignGui = Instance.new("SurfaceGui")
+	shopSignGui.Face = Enum.NormalId.Front
+	shopSignGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	shopSignGui.PixelsPerStud = 30
+	shopSignGui.Parent = shopSign
+
+	local shopTitleLbl = Instance.new("TextLabel")
+	shopTitleLbl.Size = UDim2.fromScale(1, 0.6)
+	shopTitleLbl.BackgroundTransparency = 1
+	shopTitleLbl.Text = "🍬 CANDY CANE SHOP & OUTFITTER 🧥"
+	shopTitleLbl.TextColor3 = Color3.fromRGB(255, 225, 85)
+	shopTitleLbl.Font = Enum.Font.FredokaOne
+	shopTitleLbl.TextScaled = true
+	shopTitleLbl.Parent = shopSignGui
+
+	local shopSubLbl = Instance.new("TextLabel")
+	shopSubLbl.Size = UDim2.fromScale(1, 0.35)
+	shopSubLbl.Position = UDim2.fromScale(0, 0.62)
+	shopSubLbl.BackgroundTransparency = 1
+	shopSubLbl.Text = "3D Skins • Match Perks • Hub Fun Toys (Press E or B)"
+	shopSubLbl.TextColor3 = Color3.fromRGB(155, 240, 255)
+	shopSubLbl.Font = Enum.Font.GothamBold
+	shopSubLbl.TextScaled = true
+	shopSubLbl.Parent = shopSignGui
+
+	-- Shopkeeper Elf NPC behind the counter with ShopOpenPrompt
+	local keeperCF = (shopCF * CFrame.new(0, 3.8, 1.5)) * CFrame.Angles(0, math.pi, 0)
+	local keeperRig = Instance.new("Model")
+	keeperRig.Name = "QuartermasterBarnaby"
+	keeperRig.Parent = shopModel
+
+	local keeperRoot = makePart({
+		Name = "HumanoidRootPart",
+		Size = Vector3.new(2, 2, 1),
+		CFrame = keeperCF,
+		Color = Color3.fromRGB(40, 155, 85),
+		Parent = keeperRig,
+	})
+	local keeperHead = makePart({
+		Name = "Head",
+		Size = Vector3.new(1.8, 1.8, 1.8),
+		CFrame = keeperCF * CFrame.new(0, 1.9, 0),
+		Color = Color3.fromRGB(255, 215, 180),
+		Parent = keeperRig,
+	})
+	makePart({
+		Name = "ElfHat",
+		Size = Vector3.new(2.1, 1.4, 2.1),
+		CFrame = keeperCF * CFrame.new(0, 3.1, 0),
+		Color = Color3.fromRGB(215, 45, 55),
+		Parent = keeperRig,
+	})
+
+	local shopPrompt = Instance.new("ProximityPrompt")
+	shopPrompt.Name = "ShopOpenPrompt"
+	shopPrompt.ObjectText = "Quartermaster Barnaby"
+	shopPrompt.ActionText = "Open Candy Cane Shop"
+	shopPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	shopPrompt.HoldDuration = 0
+	shopPrompt.MaxActivationDistance = 18
+	shopPrompt.RequiresLineOfSight = false
+	shopPrompt.Parent = keeperRoot
+
+	local keeperBillboard = Instance.new("BillboardGui")
+	keeperBillboard.Adornee = keeperHead
+	keeperBillboard.Size = UDim2.fromOffset(220, 50)
+	keeperBillboard.StudsOffset = Vector3.new(0, 3.2, 0)
+	keeperBillboard.AlwaysOnTop = true
+	keeperBillboard.Parent = keeperRig
+
+	local keeperTag = Instance.new("TextLabel")
+	keeperTag.Size = UDim2.fromScale(1, 1)
+	keeperTag.BackgroundColor3 = Color3.fromRGB(24, 34, 56)
+	keeperTag.BackgroundTransparency = 0.1
+	keeperTag.TextColor3 = Color3.fromRGB(255, 225, 90)
+	keeperTag.Font = Enum.Font.FredokaOne
+	keeperTag.Text = "🛒 CANDY CANE SHOP\n[Press E to Browse]"
+	keeperTag.TextScaled = true
+	keeperTag.Parent = keeperBillboard
+
+	-- 7. East Wing: Interactive Practice & Tutorial Yard
+	local practiceModel = Instance.new("Model")
+	practiceModel.Name = "PracticeTrainingYard"
+	practiceModel.Parent = lobbyModel
+
+	local yardCenter = origin + Vector3.new(74, 0, 14)
+	local yardCF = CFrame.lookAt(yardCenter, origin + Vector3.new(0, 0, 14))
+
+	makePart({
+		Name = "PracticeFloor",
+		Size = Vector3.new(38, 0.6, 30),
+		CFrame = yardCF * CFrame.new(0, 0.3, 0),
+		Color = Color3.fromRGB(155, 168, 185),
+		Material = Enum.Material.Cobblestone,
+		Parent = practiceModel,
+	})
+
+	-- Split-Rail Timber Corral Fences around the Practice Yard
+	makePart({
+		Name = "BackFence",
+		Size = Vector3.new(38, 3.5, 1.2),
+		CFrame = yardCF * CFrame.new(0, 2, 14.4),
+		Color = Color3.fromRGB(130, 85, 50),
+		Material = Enum.Material.WoodPlanks,
+		Parent = practiceModel,
+	})
+	makePart({
+		Name = "LeftFence",
+		Size = Vector3.new(1.2, 3.5, 30),
+		CFrame = yardCF * CFrame.new(-18.4, 2, 0),
+		Color = Color3.fromRGB(130, 85, 50),
+		Material = Enum.Material.WoodPlanks,
+		Parent = practiceModel,
+	})
+	makePart({
+		Name = "RightFence",
+		Size = Vector3.new(1.2, 3.5, 30),
+		CFrame = yardCF * CFrame.new(18.4, 2, 0),
+		Color = Color3.fromRGB(130, 85, 50),
+		Material = Enum.Material.WoodPlanks,
+		Parent = practiceModel,
+	})
+
+	local yardSign = makePart({
+		Name = "PracticeYardSign",
+		Size = Vector3.new(32, 6, 1.4),
+		CFrame = yardCF * CFrame.new(0, 13, 14),
+		Color = Color3.fromRGB(25, 38, 60),
+		Parent = practiceModel,
+	})
+	local yardGui = Instance.new("SurfaceGui")
+	yardGui.Face = Enum.NormalId.Front
+	yardGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	yardGui.PixelsPerStud = 30
+	yardGui.Parent = yardSign
+
+	local yardTitle = Instance.new("TextLabel")
+	yardTitle.Size = UDim2.fromScale(1, 0.58)
+	yardTitle.BackgroundTransparency = 1
+	yardTitle.Text = "🎯 ELF TRAINING & PRACTICE YARD"
+	yardTitle.TextColor3 = Color3.fromRGB(120, 255, 165)
+	yardTitle.Font = Enum.Font.FredokaOne
+	yardTitle.TextScaled = true
+	yardTitle.Parent = yardGui
+
+	local yardSub = Instance.new("TextLabel")
+	yardSub.Size = UDim2.fromScale(1, 0.36)
+	yardSub.Position = UDim2.fromScale(0, 0.6)
+	yardSub.BackgroundTransparency = 1
+	yardSub.Text = "Press [E] on the Nice & Naughty Dummies below to test Gifts & Punishments!"
+	yardSub.TextColor3 = Color3.fromRGB(220, 240, 255)
+	yardSub.Font = Enum.Font.GothamBold
+	yardSub.TextScaled = true
+	yardSub.Parent = yardGui
+
+	-- Two Practice Dummy Pedestals & Spawn Slots
+	local nicePedestalCF = yardCF * CFrame.new(-9, 0.8, 3)
+	local naughtyPedestalCF = yardCF * CFrame.new(9, 0.8, 3)
+
+	makePart({
+		Name = "NiceDummyPedestal",
+		Size = Vector3.new(7, 0.8, 7),
+		CFrame = nicePedestalCF,
+		Color = Color3.fromRGB(45, 175, 95),
+		Material = Enum.Material.Neon,
+		Parent = practiceModel,
+	})
+	makePart({
+		Name = "NaughtyDummyPedestal",
+		Size = Vector3.new(7, 0.8, 7),
+		CFrame = naughtyPedestalCF,
+		Color = Color3.fromRGB(215, 55, 65),
+		Material = Enum.Material.Neon,
+		Parent = practiceModel,
+	})
+
+	local practiceSlots: { Types.PracticeDummySlot } = {
+		{
+			SlotId = "Practice_Nice_1",
+			Name = "Training Timmy (Nice Dummy)",
+			Type = "Kid",
+			Reputation = "Good",
+			ReputationScore = 95,
+			Personality = "Practice Target",
+			CrimeOrDeed = "Shared hot cocoa with the whole squad! (Test Gifts 1-4 here!)",
+			CFrame = (nicePedestalCF * CFrame.new(0, 3.2, 0)) * CFrame.Angles(0, math.pi, 0),
+			Parent = practiceModel,
+		},
+		{
+			SlotId = "Practice_Naughty_1",
+			Name = "Robbie Rotten-Eggnog (Naughty Dummy)",
+			Type = "Adult",
+			Reputation = "Bad",
+			ReputationScore = -95,
+			Personality = "Practice Target",
+			CrimeOrDeed = "Hid coal in Rudolph's feed bucket! (Test Punishments 5-9 here!)",
+			CFrame = (naughtyPedestalCF * CFrame.new(0, 3.5, 0)) * CFrame.Angles(0, math.pi, 0),
+			Parent = practiceModel,
+		},
+	}
+
+	return lobbyModel, spawnLoc.CFrame + Vector3.new(0, 4, 0), stations, practiceSlots
 end
 
 --[[
