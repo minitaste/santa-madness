@@ -71,15 +71,13 @@ function ScoreService:EvaluateAction(
 		animType = "EvilLaugh"
 	end
 
-	-- Special prank gift twist: CoalInDisguise given to a Nice NPC triggers extra shock chaos!
-	if itemId == "CoalInDisguise" and npcData.Reputation == "Good" then
-		chaosDelta += 45
-		dialogueKey = "Good_Punishment"
-		animType = "CartoonShock"
-	end
-
 	local lines = (NPCConfig.ReactionDialogues :: any)[dialogueKey] :: { string }
 	local dialogue = pickRandomLine(lines, rng)
+
+	-- Use custom thankful dialogue for special gifts (e.g. PS5 Console, Toy Box, Saxophone, Giant Teddy) when gifting a Nice NPC
+	if category == "Gift" and npcData.Reputation == "Good" and itemDef and itemDef.CustomThankfulDialogue then
+		dialogue = itemDef.CustomThankfulDialogue
+	end
 
 	return {
 		MatchedReputation = matchedReputation,
