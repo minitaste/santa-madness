@@ -8,6 +8,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -22,13 +23,19 @@ local levelLabel: TextLabel
 local titleBadgeLabel: TextLabel
 
 local matchHudFrame: Frame
+local matchHudStroke: UIStroke
 local housesProgressLabel: TextLabel
 local scoreValueLabel: TextLabel
 local chaosValueLabel: TextLabel
 local timerValueLabel: TextLabel
+local noiseFillFrame: Frame
+local noiseValueLabel: TextLabel
+local noiseStrikesLabel: TextLabel
 local toastLabel: TextLabel
 
 local tallyModal: Frame
+local tallyStroke: UIStroke
+local tallyHeader: TextLabel
 local tallyGradeLabel: TextLabel
 local tallyStatsLabel: TextLabel
 local tallyRewardsLabel: TextLabel
@@ -42,11 +49,12 @@ local function addCorner(parent: GuiObject, radius: number)
 	corner.Parent = parent
 end
 
-local function addStroke(parent: GuiObject, color: Color3, thickness: number)
+local function addStroke(parent: GuiObject, color: Color3, thickness: number): UIStroke
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = color
 	stroke.Thickness = thickness
 	stroke.Parent = parent
+	return stroke
 end
 
 local function formatClock(seconds: number): string
@@ -132,7 +140,7 @@ function UIController:BuildUI()
 	-- 2. Top-Center Active Match Round HUD
 	matchHudFrame = Instance.new("Frame")
 	matchHudFrame.Name = "MatchHUD"
-	matchHudFrame.Size = UDim2.fromOffset(560, 74)
+	matchHudFrame.Size = UDim2.fromOffset(580, 112)
 	matchHudFrame.AnchorPoint = Vector2.new(0.5, 0)
 	matchHudFrame.Position = UDim2.new(0.5, 0, 0, 48)
 	matchHudFrame.BackgroundColor3 = Color3.fromRGB(18, 26, 42)
@@ -140,10 +148,10 @@ function UIController:BuildUI()
 	matchHudFrame.Visible = false
 	matchHudFrame.Parent = screenGui
 	addCorner(matchHudFrame, 14)
-	addStroke(matchHudFrame, Color3.fromRGB(95, 215, 255), 2.5)
+	matchHudStroke = addStroke(matchHudFrame, Color3.fromRGB(95, 215, 255), 2.5)
 
 	housesProgressLabel = Instance.new("TextLabel")
-	housesProgressLabel.Size = UDim2.new(0.35, -10, 0.5, 0)
+	housesProgressLabel.Size = UDim2.new(0.35, -10, 0, 32)
 	housesProgressLabel.Position = UDim2.fromOffset(14, 6)
 	housesProgressLabel.BackgroundTransparency = 1
 	housesProgressLabel.Font = Enum.Font.FredokaOne
@@ -154,7 +162,7 @@ function UIController:BuildUI()
 	housesProgressLabel.Parent = matchHudFrame
 
 	timerValueLabel = Instance.new("TextLabel")
-	timerValueLabel.Size = UDim2.new(0.3, 0, 0.55, 0)
+	timerValueLabel.Size = UDim2.new(0.3, 0, 0, 34)
 	timerValueLabel.Position = UDim2.new(0.35, 0, 0, 4)
 	timerValueLabel.BackgroundTransparency = 1
 	timerValueLabel.Font = Enum.Font.FredokaOne
@@ -164,7 +172,7 @@ function UIController:BuildUI()
 	timerValueLabel.Parent = matchHudFrame
 
 	scoreValueLabel = Instance.new("TextLabel")
-	scoreValueLabel.Size = UDim2.new(0.35, -14, 0.45, 0)
+	scoreValueLabel.Size = UDim2.new(0.35, -14, 0, 32)
 	scoreValueLabel.Position = UDim2.new(0.65, 0, 0, 6)
 	scoreValueLabel.BackgroundTransparency = 1
 	scoreValueLabel.Font = Enum.Font.FredokaOne
@@ -175,23 +183,65 @@ function UIController:BuildUI()
 	scoreValueLabel.Parent = matchHudFrame
 
 	chaosValueLabel = Instance.new("TextLabel")
-	chaosValueLabel.Size = UDim2.new(1, -28, 0.4, 0)
-	chaosValueLabel.Position = UDim2.fromOffset(14, 42)
+	chaosValueLabel.Size = UDim2.new(1, -28, 0, 22)
+	chaosValueLabel.Position = UDim2.fromOffset(14, 40)
 	chaosValueLabel.BackgroundTransparency = 1
 	chaosValueLabel.Font = Enum.Font.GothamBold
 	chaosValueLabel.TextColor3 = Color3.fromRGB(255, 130, 85)
-	chaosValueLabel.TextSize = 14
+	chaosValueLabel.TextSize = 13
 	chaosValueLabel.Text = "🔥 Chaos Points: 0  |  🧑 NPCs Judged: 0 / 8"
 	chaosValueLabel.Parent = matchHudFrame
+
+	-- Noise Meter Bar & 3-Strike Indicator Row
+	local noiseBarBg = Instance.new("Frame")
+	noiseBarBg.Name = "NoiseBarBackground"
+	noiseBarBg.Size = UDim2.new(0.56, 0, 0, 24)
+	noiseBarBg.Position = UDim2.fromOffset(14, 74)
+	noiseBarBg.BackgroundColor3 = Color3.fromRGB(32, 42, 62)
+	noiseBarBg.ClipsDescendants = true
+	noiseBarBg.Parent = matchHudFrame
+	addCorner(noiseBarBg, 8)
+	addStroke(noiseBarBg, Color3.fromRGB(85, 110, 148), 1.5)
+
+	noiseFillFrame = Instance.new("Frame")
+	noiseFillFrame.Name = "NoiseFill"
+	noiseFillFrame.Size = UDim2.fromScale(0, 1)
+	noiseFillFrame.BackgroundColor3 = Color3.fromRGB(70, 215, 125)
+	noiseFillFrame.BorderSizePixel = 0
+	noiseFillFrame.Parent = noiseBarBg
+	addCorner(noiseFillFrame, 8)
+
+	noiseValueLabel = Instance.new("TextLabel")
+	noiseValueLabel.Size = UDim2.fromScale(1, 1)
+	noiseValueLabel.BackgroundTransparency = 1
+	noiseValueLabel.Font = Enum.Font.GothamBold
+	noiseValueLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	noiseValueLabel.TextSize = 13
+	noiseValueLabel.Text = "🔊 NOISE: 0% (QUIET)"
+	noiseValueLabel.ZIndex = 2
+	noiseValueLabel.Parent = noiseBarBg
+
+	noiseStrikesLabel = Instance.new("TextLabel")
+	noiseStrikesLabel.Name = "NoiseStrikesLabel"
+	noiseStrikesLabel.Size = UDim2.new(0.41, -18, 0, 26)
+	noiseStrikesLabel.Position = UDim2.new(0.59, 4, 0, 73)
+	noiseStrikesLabel.BackgroundColor3 = Color3.fromRGB(32, 40, 60)
+	noiseStrikesLabel.Font = Enum.Font.FredokaOne
+	noiseStrikesLabel.TextColor3 = Color3.fromRGB(230, 245, 255)
+	noiseStrikesLabel.TextSize = 15
+	noiseStrikesLabel.Text = "🔔 STRIKES: ⚪⚪⚪ (0/3)"
+	noiseStrikesLabel.Parent = matchHudFrame
+	addCorner(noiseStrikesLabel, 8)
+	addStroke(noiseStrikesLabel, Color3.fromRGB(245, 185, 70), 1.2)
 
 	-- 3. Center-Top Reaction / Hazard Toast Banner
 	toastLabel = Instance.new("TextLabel")
 	toastLabel.Name = "ToastBanner"
-	toastLabel.Size = UDim2.fromOffset(620, 42)
+	toastLabel.Size = UDim2.fromOffset(640, 44)
 	toastLabel.AnchorPoint = Vector2.new(0.5, 0)
-	toastLabel.Position = UDim2.new(0.5, 0, 0, 130)
+	toastLabel.Position = UDim2.new(0.5, 0, 0, 168)
 	toastLabel.BackgroundColor3 = Color3.fromRGB(22, 30, 48)
-	toastLabel.BackgroundTransparency = 0.1
+	toastLabel.BackgroundTransparency = 0.08
 	toastLabel.Font = Enum.Font.GothamBold
 	toastLabel.TextColor3 = Color3.fromRGB(255, 235, 120)
 	toastLabel.TextSize = 16
@@ -203,22 +253,22 @@ function UIController:BuildUI()
 	-- 4. End-of-Round Tally Screen Modal
 	tallyModal = Instance.new("Frame")
 	tallyModal.Name = "EndOfRoundTallyModal"
-	tallyModal.Size = UDim2.fromOffset(520, 420)
+	tallyModal.Size = UDim2.fromOffset(540, 440)
 	tallyModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	tallyModal.Position = UDim2.fromScale(0.5, 0.5)
 	tallyModal.BackgroundColor3 = Color3.fromRGB(20, 28, 46)
 	tallyModal.Visible = false
 	tallyModal.Parent = screenGui
 	addCorner(tallyModal, 18)
-	addStroke(tallyModal, Color3.fromRGB(255, 210, 75), 3)
+	tallyStroke = addStroke(tallyModal, Color3.fromRGB(255, 210, 75), 3)
 
-	local tallyHeader = Instance.new("TextLabel")
+	tallyHeader = Instance.new("TextLabel")
 	tallyHeader.Size = UDim2.new(1, -24, 0, 44)
 	tallyHeader.Position = UDim2.fromOffset(12, 12)
 	tallyHeader.BackgroundTransparency = 1
 	tallyHeader.Font = Enum.Font.FredokaOne
 	tallyHeader.TextColor3 = Color3.fromRGB(255, 225, 95)
-	tallyHeader.TextSize = 28
+	tallyHeader.TextSize = 27
 	tallyHeader.Text = "🎄 NEIGHBORHOOD ROUND COMPLETE! 🎄"
 	tallyHeader.Parent = tallyModal
 
@@ -311,6 +361,45 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 			state.ResolvedNPCs,
 			state.TotalNPCs
 		)
+
+		-- Update Noise Meter Bar & 3-Strike Badges
+		local maxNoise = math.max(1, state.MaxNoiseLevel or 100)
+		local noisePct = math.clamp((state.NoiseLevel or 0) / maxNoise, 0, 1)
+		local noiseInt = math.floor(noisePct * 100 + 0.5)
+		local barColor = if noiseInt >= 75
+			then Color3.fromRGB(235, 55, 55)
+			elseif noiseInt >= 45 then Color3.fromRGB(245, 165, 45)
+			else Color3.fromRGB(65, 205, 115)
+
+		TweenService:Create(
+			noiseFillFrame,
+			TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = UDim2.fromScale(noisePct, 1), BackgroundColor3 = barColor }
+		):Play()
+
+		local noiseStatus = if noiseInt >= 75
+			then "DANGER!"
+			elseif noiseInt >= 45 then "LOUD"
+			else "QUIET"
+		noiseValueLabel.Text = string.format("🔊 NOISE: %d%% (%s)", noiseInt, noiseStatus)
+
+		local strikes = state.NoiseStrikes or 0
+		local maxStrikes = state.MaxNoiseStrikes or 3
+		local pips = {}
+		for s = 1, maxStrikes do
+			table.insert(pips, if s <= strikes then "🔴" else "⚪")
+		end
+		noiseStrikesLabel.Text = string.format(
+			"%s STRIKES: %s (%d/%d)",
+			if strikes >= 2 then "🚨" else "🔔",
+			table.concat(pips, ""),
+			strikes,
+			maxStrikes
+		)
+		noiseStrikesLabel.TextColor3 = if strikes >= 2
+			then Color3.fromRGB(255, 110, 110)
+			elseif strikes == 1 then Color3.fromRGB(255, 215, 110)
+			else Color3.fromRGB(230, 245, 255)
 	else
 		matchHudFrame.Visible = false
 	end
@@ -325,8 +414,21 @@ function UIController:ShowEndOfRoundTally(
 	matchHudFrame.Visible = false
 	tallyModal.Visible = true
 
+	local isFailed = (state.Status == "Failed")
+	if isFailed then
+		tallyHeader.Text = "🚨 MISSION FAILED — SQUAD BUSTED! 🚨"
+		tallyHeader.TextColor3 = Color3.fromRGB(255, 95, 95)
+		tallyStroke.Color = Color3.fromRGB(235, 55, 65)
+	else
+		tallyHeader.Text = "🎄 NEIGHBORHOOD ROUND COMPLETE! 🎄"
+		tallyHeader.TextColor3 = Color3.fromRGB(255, 225, 95)
+		tallyStroke.Color = Color3.fromRGB(255, 210, 75)
+	end
+
 	tallyGradeLabel.Text = string.format("FINAL GRADE: %s", reward.Grade)
-	if reward.Grade == "CHAOS" then
+	if reward.Grade == "F" then
+		tallyGradeLabel.TextColor3 = Color3.fromRGB(255, 75, 80)
+	elseif reward.Grade == "CHAOS" then
 		tallyGradeLabel.TextColor3 = Color3.fromRGB(255, 105, 65)
 	elseif reward.Grade == "S" or reward.Grade == "A" then
 		tallyGradeLabel.TextColor3 = Color3.fromRGB(95, 255, 145)
@@ -334,15 +436,22 @@ function UIController:ShowEndOfRoundTally(
 		tallyGradeLabel.TextColor3 = Color3.fromRGB(255, 225, 100)
 	end
 
+	local reasonLine = if isFailed and state.FailureReason
+		then "⚠️ Reason: " .. state.FailureReason .. "\n"
+		else ""
+
 	tallyStatsLabel.Text = string.format(
-		"Houses Cleared: %d / %d  (%s Difficulty)\n"
-			.. "Nice Deeds Honored: %d   |   Naughty Punishments Dealt: %d\n"
+		"%sHouses Cleared: %d / %d  (%s Difficulty)\n"
+			.. "Noise Strikes: %d / %d   |   Nice Honored: %d   |   Naughty Punished: %d\n"
 			.. "Chaotic / Wrong Judgments: %d   |   Total Chaos Points: %d\n"
 			.. "Order Multiplier: %.2fx   |   Chaos Multiplier: %.2fx\n"
 			.. "Time Taken: %s   |   Final Round Score: %d",
+		reasonLine,
 		state.CurrentHouse,
 		state.TotalHouses,
 		config.Difficulty,
+		state.NoiseStrikes or 0,
+		state.MaxNoiseStrikes or 3,
 		state.NiceDeedsHonored,
 		state.NaughtyPunishmentsDealt,
 		state.WrongActionsCount,
@@ -390,6 +499,34 @@ function UIController:Init()
 
 	Network.OnClientEvent("HazardAlert", function(alertText: string)
 		self:ShowToast(alertText, Color3.fromRGB(255, 110, 90))
+	end)
+
+	Network.OnClientEvent("NoiseAlert", function(payload: Types.NoiseAlertPayload)
+		if payload.StrikeTriggered then
+			if matchHudStroke then
+				matchHudStroke.Color = Color3.fromRGB(255, 45, 55)
+				task.delay(1.8, function()
+					if matchHudStroke and matchHudStroke.Parent then
+						matchHudStroke.Color = Color3.fromRGB(95, 215, 255)
+					end
+				end)
+			end
+			local strikeMsg = string.format(
+				"🚨 NOISE STRIKE %d / %d!! %s",
+				payload.NoiseStrikes,
+				payload.MaxNoiseStrikes,
+				payload.Reason
+			)
+			self:ShowToast(strikeMsg, Color3.fromRGB(255, 85, 85))
+		elseif payload.NoiseDelta >= 20 then
+			local spikeMsg = string.format(
+				"🔊 LOUD NOISE (+%d%%)! %s (Meter: %d%%)",
+				payload.NoiseDelta,
+				payload.Reason,
+				payload.NoiseLevel
+			)
+			self:ShowToast(spikeMsg, Color3.fromRGB(255, 195, 85))
+		end
 	end)
 
 	Network.OnClientEvent("NPCReaction", function(payload: Types.ReactionPayload)

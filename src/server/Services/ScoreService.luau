@@ -113,7 +113,9 @@ function ScoreService:CalculateFinalRewards(
 
 	-- Determine Grade
 	local grade: Types.Grade = "C"
-	if state.WrongActionsCount >= math.ceil(state.TotalNPCs * 0.65) and state.ChaosPoints >= 350 then
+	if state.Status == "Failed" then
+		grade = "F"
+	elseif state.WrongActionsCount >= math.ceil(state.TotalNPCs * 0.65) and state.ChaosPoints >= 350 then
 		grade = "CHAOS"
 	elseif accuracyRatio >= 0.95 and state.CurrentHouse >= state.TotalHouses then
 		grade = "S"
@@ -129,7 +131,7 @@ function ScoreService:CalculateFinalRewards(
 
 	-- Time Bonus if all houses were cleared before the clock ran out
 	local timeRemaining = math.max(0, config.TimeLimitSeconds - state.ElapsedTime)
-	local speedBonusScore = if state.CurrentHouse >= state.TotalHouses
+	local speedBonusScore = if state.Status ~= "Failed" and state.CurrentHouse >= state.TotalHouses
 		then math.floor(timeRemaining * GameConfig.Scoring.SpeedBonusPerSecondRemaining)
 		else 0
 
@@ -145,9 +147,17 @@ function ScoreService:CalculateFinalRewards(
 			* effectiveMultiplier
 	)
 
+	if state.Status == "Failed" then
+		earnedCoins = math.max(10, math.floor(earnedCoins * GameConfig.Noise.FailedRewardMultiplier))
+		earnedXP = math.max(20, math.floor(earnedXP * GameConfig.Noise.FailedRewardMultiplier))
+	else
+		earnedCoins = math.max(25, earnedCoins)
+		earnedXP = math.max(50, earnedXP)
+	end
+
 	return {
-		Coins = math.max(25, earnedCoins),
-		XP = math.max(50, earnedXP),
+		Coins = earnedCoins,
+		XP = earnedXP,
 		Grade = grade,
 		ChaosMultiplier = chaosMultiplier,
 		OrderMultiplier = orderMultiplier,

@@ -9,14 +9,17 @@
 	  and returning the party to the Main Lobby.
 ]]
 
+local Debris = game:GetService("Debris")
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
 local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuilder"))
 
 local DataService = require(script.Parent.DataService)
@@ -41,6 +44,7 @@ type ActiveMatch = {
 	Neighborhood: WorldBuilder.BuiltNeighborhood,
 	HousesById: { [string]: HouseProgress },
 	HazardThreads: { thread },
+	LastStrikeClock: number,
 }
 
 local MatchService = {}
@@ -60,14 +64,114 @@ local function teleportPlayer(player: Player, targetCFrame: CFrame)
 		if humanoid then
 			humanoid.Sit = false
 		end
+		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.CFrame = targetCFrame
+	end
+end
+
+local function emitBarkShockwave(originPos: Vector3, parent: Instance)
+	local ring = Instance.new("Part")
+	ring.Name = "DogBarkShockwave"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.25, 3, 3)
+	ring.Color = Color3.fromRGB(255, 75, 55)
+	ring.Material = Enum.Material.Neon
+	ring.Transparency = 0.25
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.CFrame = CFrame.new(originPos) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = parent
+
+	TweenService:Create(
+		ring,
+		TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.25, 18, 18), Transparency = 1 }
+	):Play()
+	Debris:AddItem(ring, 0.5)
+end
+
+local function isPositionInsideAnyHouse(match: ActiveMatch, worldPos: Vector3): boolean
+	for _, house in ipairs(match.Neighborhood.Houses) do
+		local houseModel = house.Model
+		if houseModel and houseModel.Parent then
+			local cf, size = houseModel:GetBoundingBox()
+			local localPos = cf:PointToObjectSpace(worldPos)
+			local half = size * 0.48
+			if
+				math.abs(localPos.X) <= half.X
+				and math.abs(localPos.Y) <= half.Y
+				and math.abs(localPos.Z) <= half.Z
+			then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+--[[
+	Adds noise to an active match's Noise Meter (0-100).
+	When NoiseLevel reaches 100, triggers a Noise Strike (up to 3), resets the meter,
+	and fails the match immediately on the 3rd strike.
+]]
+function MatchService:AddNoise(matchId: string, actor: Player?, noiseDelta: number, reason: string)
+	local match = activeMatches[matchId]
+	if not match or match.State.Status ~= "Active" then
+		return
+	end
+	if noiseDelta <= 0 then
+		return
+	end
+
+	local now = os.clock()
+	if (now - match.LastStrikeClock) < GameConfig.Noise.StrikeGraceSeconds then
+		return
+	end
+
+	local state = match.State
+	state.NoiseLevel = math.clamp(state.NoiseLevel + noiseDelta, 0, state.MaxNoiseLevel)
+
+	local strikeTriggered = false
+	if state.NoiseLevel >= state.MaxNoiseLevel then
+		strikeTriggered = true
+		state.NoiseStrikes += 1
+		state.NoiseLevel = 0
+		match.LastStrikeClock = now
+	end
+
+	local alertPayload: Types.NoiseAlertPayload = {
+		NoiseLevel = math.floor(state.NoiseLevel + 0.5),
+		MaxNoiseLevel = state.MaxNoiseLevel,
+		NoiseDelta = math.floor(noiseDelta + 0.5),
+		NoiseStrikes = state.NoiseStrikes,
+		MaxNoiseStrikes = state.MaxNoiseStrikes,
+		StrikeTriggered = strikeTriggered,
+		Reason = reason,
+		ActorName = if actor then actor.DisplayName else nil,
+	}
+
+	if strikeTriggered or noiseDelta >= 12 then
+		Network.FireClients("NoiseAlert", match.Players, alertPayload)
+	end
+	Network.FireClients("MatchStateUpdated", match.Players, state, match.Config)
+
+	if strikeTriggered and state.NoiseStrikes >= state.MaxNoiseStrikes then
+		state.FailureReason = string.format(
+			"Woke up the neighborhood! (%d/%d Noise Strikes — %s)",
+			state.NoiseStrikes,
+			state.MaxNoiseStrikes,
+			reason
+		)
+		self:EndMatch(matchId, "Failed")
 	end
 end
 
 --[[
 	Spawns difficulty-based neighborhood hazards:
-	- Normal & Hard: Awake Roaming Parents patrolling the street
-	- Hard: Barking Guard Dogs near front yards that alert and deduct 5s/score if touched
+	- Awake Roaming Parents (articulated 3D adults carrying a SpotLight flashlight)
+	- Barking Guard Dogs (articulated 3D quadruped rigs with doghouses, walking gait & barking alerts)
 ]]
 local function spawnDifficultyHazards(match: ActiveMatch)
 	local diffDef = GameConfig.Difficulties[match.Config.Difficulty]
@@ -75,62 +179,97 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 		return
 	end
 
-	-- 1. Roaming Awake Parents (Patrol the main street on Normal & Hard)
-	if diffDef.EnableRoamingParents then
-		for i = 1, math.min(3, math.ceil(match.Config.HouseCount / 2)) do
-			local parentRig = Instance.new("Part")
-			parentRig.Name = "RoamingParent_" .. tostring(i)
-			parentRig.Size = Vector3.new(3.2, 5.8, 2.2)
-			parentRig.Color = Color3.fromRGB(220, 90, 45)
-			parentRig.Material = Enum.Material.Neon
-			parentRig.Anchored = true
-			parentRig.CanCollide = false
+	-- 1. Roaming Awake Parents (Articulated 3D rigs patrolling the street)
+	if diffDef.EnableRoamingParents and diffDef.RoamingParentCount > 0 then
+		local parentCount = math.min(diffDef.RoamingParentCount, math.max(1, math.ceil(match.Config.HouseCount / 2)))
+		for i = 1, parentCount do
+			local startPos = match.Neighborhood.SpawnCFrame.Position + Vector3.new(-11, 0, -i * 55)
+			local endPos = match.Neighborhood.SpawnCFrame.Position + Vector3.new(11, 0, -i * 55 - 28)
+			local initialCF = CFrame.lookAt(startPos, endPos)
 
-			local startPos = match.Neighborhood.SpawnCFrame.Position + Vector3.new(-10, 0, -i * 55)
-			local endPos = match.Neighborhood.SpawnCFrame.Position + Vector3.new(10, 0, -i * 55 - 30)
-			parentRig.CFrame = CFrame.new(startPos)
-			parentRig.Parent = match.Neighborhood.Model
-
-			local bGui = Instance.new("BillboardGui")
-			bGui.Size = UDim2.fromOffset(180, 45)
-			bGui.StudsOffset = Vector3.new(0, 4.2, 0)
-			bGui.AlwaysOnTop = true
-			bGui.Parent = parentRig
-
-			local lbl = Instance.new("TextLabel")
-			lbl.Size = UDim2.fromScale(1, 1)
-			lbl.BackgroundColor3 = Color3.fromRGB(180, 30, 35)
-			lbl.TextColor3 = Color3.fromRGB(255, 240, 150)
-			lbl.Font = Enum.Font.FredokaOne
-			lbl.Text = "🔦 AWAKE PARENT (PATROLLING)"
-			lbl.TextScaled = true
-			lbl.Parent = bGui
+			local parentRig = WorldBuilder.BuildRoamingParentRig(
+				"RoamingParent_" .. tostring(i),
+				initialCF,
+				match.Neighborhood.Model
+			)
+			local parentRoot = parentRig.PrimaryPart :: BasePart
+			local leftHip = parentRoot:FindFirstChild("LeftHipWeld") :: Weld?
+			local rightHip = parentRoot:FindFirstChild("RightHipWeld") :: Weld?
+			local leftShoulder = parentRoot:FindFirstChild("LeftShoulderWeld") :: Weld?
+			local statusLabel = parentRig:FindFirstChild("StatusLabel", true) :: TextLabel?
 
 			local thread = task.spawn(function()
 				local t = i * 1.3
 				local cooldowns: { [number]: number } = {}
-				while match.State.Status == "Active" and parentRig.Parent do
-					t += 0.05
+				local alertUntil = 0
+				local prevPos = startPos
+
+				while match.State.Status == "Active" and parentRig.Parent and parentRoot.Parent do
+					t += 0.045
 					local alpha = (math.sin(t) + 1) / 2
 					local pos = startPos:Lerp(endPos, alpha)
-					parentRig.CFrame = CFrame.new(pos)
+					local moveDir = pos - prevPos
+					prevPos = pos
 
-					-- Check if any squad member gets spotted within 10 studs
+					if moveDir.Magnitude > 0.01 then
+						local lookTarget = Vector3.new(pos.X + moveDir.X, pos.Y, pos.Z + moveDir.Z)
+						parentRoot.CFrame = CFrame.lookAt(pos, lookTarget)
+					else
+						parentRoot.CFrame = CFrame.new(pos)
+					end
+
+					-- Walking limb swing
+					local stride = math.sin(t * 7) * math.rad(28)
+					if leftHip then
+						leftHip.C0 = CFrame.new(-0.52, -2.05, 0) * CFrame.Angles(stride, 0, 0)
+					end
+					if rightHip then
+						rightHip.C0 = CFrame.new(0.52, -2.05, 0) * CFrame.Angles(-stride, 0, 0)
+					end
+					if leftShoulder then
+						leftShoulder.C0 = CFrame.new(-1.5, 0.05, 0) * CFrame.Angles(-stride * 0.7, 0, 0)
+					end
+
 					local now = os.clock()
+					if statusLabel and now > alertUntil then
+						statusLabel.Text = "🔦 AWAKE PARENT (PATROLLING)"
+						statusLabel.BackgroundColor3 = Color3.fromRGB(175, 34, 42)
+					end
+
+					-- Check proximity (10.5 studs) or forward flashlight cone (16 studs)
+					local forward = parentRoot.CFrame.LookVector
 					for _, plr in ipairs(match.Players) do
 						local char = plr.Character
 						local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-						if root and (root.Position - pos).Magnitude < 10 then
-							if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4 then
-								cooldowns[plr.UserId] = now
-								match.State.Score = math.max(0, match.State.Score - 35)
-								match.State.ChaosPoints += 25
-								Network.FireClient(
-									"HazardAlert",
-									plr,
-									"🔦 Spotted by an Awake Parent! (-35 Score, +25 Chaos)"
-								)
-								Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+						if root then
+							local toPlr = root.Position - pos
+							local dist = toPlr.Magnitude
+							local inFlashlight = dist < 16 and toPlr.Unit:Dot(forward) > 0.72
+							if dist < 10.5 or inFlashlight then
+								if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4.5 then
+									cooldowns[plr.UserId] = now
+									alertUntil = now + 2.2
+									if statusLabel then
+										statusLabel.Text = "🚨 HEY! WHO'S THERE?!"
+										statusLabel.BackgroundColor3 = Color3.fromRGB(235, 30, 35)
+									end
+									match.State.Score = math.max(0, match.State.Score - 35)
+									match.State.ChaosPoints += 25
+									Network.FireClient(
+										"HazardAlert",
+										plr,
+										string.format(
+											"🔦 Spotted by an Awake Parent! (+%d Noise, -35 Score)",
+											GameConfig.Noise.ParentSpottedNoise
+										)
+									)
+									MatchService:AddNoise(
+										match.MatchId,
+										plr,
+										GameConfig.Noise.ParentSpottedNoise,
+										"🔦 Awake Parent spotted " .. plr.DisplayName
+									)
+								end
 							end
 						end
 					end
@@ -142,60 +281,190 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 		end
 	end
 
-	-- 2. Barking Guard Dogs (Front yard patrols on Hard difficulty)
-	if diffDef.EnableGuardDogs then
+	-- 2. Reworked 3D Barking Guard Dogs & Doghouses in Front Yards
+	if diffDef.EnableGuardDogs and diffDef.GuardDogHouseRatio > 0 then
+		local totalHouses = #match.Neighborhood.Houses
+		local desiredDogs = math.max(1, math.floor(totalHouses * diffDef.GuardDogHouseRatio + 0.5))
+		local detectionRadius = diffDef.GuardDogDetectionRadius
+
 		for i, house in ipairs(match.Neighborhood.Houses) do
-			if i % 2 == 0 then
-				local dogPart = Instance.new("Part")
-				dogPart.Name = "BarkingGuardDog_" .. house.HouseId
-				dogPart.Size = Vector3.new(2.6, 2.4, 4.2)
-				dogPart.Color = Color3.fromRGB(130, 80, 45)
-				dogPart.Material = Enum.Material.SmoothPlastic
-				dogPart.Anchored = true
-				dogPart.CanCollide = false
-				dogPart.CFrame = house.FrontDoorCFrame * CFrame.new(0, -1, -6)
-				dogPart.Parent = house.Model
+			-- Distribute dogs evenly across houses up to desiredDogs
+			local shouldSpawn = (i <= desiredDogs)
+			if desiredDogs < totalHouses then
+				local step = math.max(1, math.floor(totalHouses / desiredDogs))
+				shouldSpawn = ((i - 1) % step == 0) and (math.floor((i - 1) / step) < desiredDogs)
+			end
 
-				local bGui = Instance.new("BillboardGui")
-				bGui.Size = UDim2.fromOffset(170, 40)
-				bGui.StudsOffset = Vector3.new(0, 3, 0)
-				bGui.AlwaysOnTop = true
-				bGui.Parent = dogPart
+			if shouldSpawn then
+				-- Place festive 3D doghouse to the side of the front yard
+				local doghouseCF = house.FrontDoorCFrame * CFrame.new(-10.5, -2.6, -9.5) * CFrame.Angles(0, math.rad(-25), 0)
+				WorldBuilder.BuildDoghouse(doghouseCF, house.Model)
 
-				local lbl = Instance.new("TextLabel")
-				lbl.Size = UDim2.fromScale(1, 1)
-				lbl.BackgroundColor3 = Color3.fromRGB(140, 45, 20)
-				lbl.TextColor3 = Color3.fromRGB(255, 225, 130)
-				lbl.Font = Enum.Font.FredokaOne
-				lbl.Text = "🐕 BARKING GUARD DOG!"
-				lbl.TextScaled = true
-				lbl.Parent = bGui
+				-- Spawn articulated 3D Guard Dog patrolling across the front yard
+				local baseOriginCF = house.FrontDoorCFrame * CFrame.new(0, -0.85, -7.5)
+				local dogRig = WorldBuilder.BuildGuardDogRig(
+					"BarkingGuardDog_" .. house.HouseId,
+					i,
+					baseOriginCF,
+					detectionRadius,
+					house.Model
+				)
+				local dogRoot = dogRig.PrimaryPart :: BasePart
+				local head = dogRig:FindFirstChild("Head") :: BasePart?
+				local jawWeld = if head then head:FindFirstChild("JawWeld") :: Weld? else nil
+				local neckWeld = dogRoot:FindFirstChild("NeckWeld") :: Weld?
+				local tailWeld = dogRoot:FindFirstChild("TailWeld") :: Weld?
+				local flWeld = dogRoot:FindFirstChild("FrontLeftLegWeld") :: Weld?
+				local frWeld = dogRoot:FindFirstChild("FrontRightLegWeld") :: Weld?
+				local blWeld = dogRoot:FindFirstChild("BackLeftLegWeld") :: Weld?
+				local brWeld = dogRoot:FindFirstChild("BackRightLegWeld") :: Weld?
+				local detectionRing = dogRig:FindFirstChild("DetectionRing") :: BasePart?
+				local leftEye = dogRig:FindFirstChild("LeftEye") :: BasePart?
+				local rightEye = dogRig:FindFirstChild("RightEye") :: BasePart?
+				local statusLabel = dogRig:FindFirstChild("StatusLabel", true) :: TextLabel?
+				local breedName = tostring(dogRig:GetAttribute("BreedName") or "Guard")
 
-				local originCF = dogPart.CFrame
+				local leftPatrolPos = (baseOriginCF * CFrame.new(-8.5, 0, 0)).Position
+				local rightPatrolPos = (baseOriginCF * CFrame.new(8.5, 0, 0)).Position
+				local patrolSpeed = if match.Config.Difficulty == "Hard"
+					then 0.085
+					elseif match.Config.Difficulty == "Normal" then 0.065
+					else 0.048
+
 				local thread = task.spawn(function()
-					local t = i * 0.8
+					local t = i * 0.9
 					local cooldowns: { [number]: number } = {}
-					while match.State.Status == "Active" and dogPart.Parent do
-						t += 0.08
-						local offsetX = math.sin(t) * 8
-						dogPart.CFrame = originCF * CFrame.new(offsetX, 0, 0)
+					local barkUntil = 0
+					local barkTargetPos: Vector3? = nil
+					local prevPos = baseOriginCF.Position
 
+					while match.State.Status == "Active" and dogRig.Parent and dogRoot.Parent do
 						local now = os.clock()
+						local isBarking = now < barkUntil
+
+						if isBarking and barkTargetPos then
+							-- Barking alert posture: face intruder, hop & snap lower jaw!
+							local currentPos = dogRoot.Position
+							local hopY = math.abs(math.sin(now * 22)) * 0.65
+							local flatTarget = Vector3.new(barkTargetPos.X, baseOriginCF.Position.Y, barkTargetPos.Z)
+							local basePos = Vector3.new(currentPos.X, baseOriginCF.Position.Y + hopY, currentPos.Z)
+							if (flatTarget - basePos).Magnitude > 0.3 then
+								dogRoot.CFrame = CFrame.lookAt(basePos, Vector3.new(flatTarget.X, basePos.Y, flatTarget.Z))
+							end
+
+							if jawWeld then
+								local snap = (math.sin(now * 28) + 1) * 0.5
+								jawWeld.C0 = CFrame.new(0, -0.45 - snap * 0.14, -0.85)
+									* CFrame.Angles(math.rad(-28 * snap), 0, 0)
+							end
+							if neckWeld then
+								neckWeld.C0 = CFrame.new(0, 0.92, -1.75) * CFrame.Angles(math.rad(14), 0, 0)
+							end
+							if tailWeld then
+								tailWeld.C0 = CFrame.new(0, 0.55, 1.75) * CFrame.Angles(math.rad(55), 0, 0)
+							end
+							if detectionRing then
+								detectionRing.Color = Color3.fromRGB(255, 45, 45)
+								detectionRing.Transparency = 0.58
+							end
+							if leftEye and rightEye then
+								leftEye.Color = Color3.fromRGB(255, 45, 45)
+								leftEye.Material = Enum.Material.Neon
+								rightEye.Color = Color3.fromRGB(255, 45, 45)
+								rightEye.Material = Enum.Material.Neon
+							end
+						else
+							-- Smooth front-yard patrol with quadruped trotting gait
+							t += patrolSpeed
+							local alpha = (math.sin(t) + 1) / 2
+							local pos = leftPatrolPos:Lerp(rightPatrolPos, alpha)
+							local moveDir = pos - prevPos
+							prevPos = pos
+
+							if moveDir.Magnitude > 0.01 then
+								local lookPos = Vector3.new(pos.X + moveDir.X, pos.Y, pos.Z + moveDir.Z)
+								dogRoot.CFrame = CFrame.lookAt(pos, lookPos)
+							else
+								dogRoot.CFrame = CFrame.new(pos)
+							end
+
+							-- Quadruped trotting leg cycle + happy tail wag
+							local legSwing = math.sin(t * 9) * math.rad(32)
+							if flWeld then
+								flWeld.C0 = CFrame.new(-0.58, -1.05, -0.98) * CFrame.Angles(legSwing, 0, 0)
+							end
+							if brWeld then
+								brWeld.C0 = CFrame.new(0.58, -1.05, 0.98) * CFrame.Angles(legSwing, 0, 0)
+							end
+							if frWeld then
+								frWeld.C0 = CFrame.new(0.58, -1.05, -0.98) * CFrame.Angles(-legSwing, 0, 0)
+							end
+							if blWeld then
+								blWeld.C0 = CFrame.new(-0.58, -1.05, 0.98) * CFrame.Angles(-legSwing, 0, 0)
+							end
+							if jawWeld then
+								jawWeld.C0 = CFrame.new(0, -0.45, -0.85)
+							end
+							if neckWeld then
+								neckWeld.C0 = CFrame.new(0, 0.85 + math.sin(t * 9) * 0.06, -1.75)
+							end
+							if tailWeld then
+								tailWeld.C0 = CFrame.new(0, 0.45, 1.75)
+									* CFrame.Angles(math.rad(32), math.sin(t * 14) * math.rad(28), 0)
+							end
+							if detectionRing then
+								detectionRing.Color = Color3.fromRGB(255, 195, 65)
+								detectionRing.Transparency = 0.82
+							end
+							if leftEye and rightEye then
+								leftEye.Color = Color3.fromRGB(24, 24, 30)
+								leftEye.Material = Enum.Material.SmoothPlastic
+								rightEye.Color = Color3.fromRGB(24, 24, 30)
+								rightEye.Material = Enum.Material.SmoothPlastic
+							end
+							if statusLabel then
+								statusLabel.Text = "🐕 GUARD DOG (" .. breedName .. ")"
+								statusLabel.BackgroundColor3 = Color3.fromRGB(130, 52, 24)
+							end
+						end
+
+						-- Check if any squad member steps into the dog's detection radius
 						for _, plr in ipairs(match.Players) do
 							local char = plr.Character
 							local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-							if root and (root.Position - dogPart.Position).Magnitude < 8.5 then
-								if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4 then
-									cooldowns[plr.UserId] = now
-									match.State.ElapsedTime =
-										math.min(match.Config.TimeLimitSeconds, match.State.ElapsedTime + 5)
-									match.State.ChaosPoints += 30
-									Network.FireClient(
-										"HazardAlert",
-										plr,
-										"🐕 Woof! Barking Guard Dog woke the block! (-5s Time, +30 Chaos)"
-									)
-									Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+							if root then
+								local delta = root.Position - dogRoot.Position
+								local horizDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
+								if horizDist < detectionRadius and math.abs(delta.Y) < 7 then
+									if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4.0 then
+										cooldowns[plr.UserId] = now
+										barkUntil = now + 1.85
+										barkTargetPos = root.Position
+
+										if statusLabel then
+											statusLabel.Text = "🚨 WOOF! BARKING ALERT!"
+											statusLabel.BackgroundColor3 = Color3.fromRGB(220, 35, 35)
+										end
+										emitBarkShockwave(dogRoot.Position + Vector3.new(0, 0.4, 0), house.Model)
+
+										match.State.ElapsedTime =
+											math.min(match.Config.TimeLimitSeconds, match.State.ElapsedTime + 5)
+										match.State.ChaosPoints += 30
+										Network.FireClient(
+											"HazardAlert",
+											plr,
+											string.format(
+												"🐕 WOOF! Guard Dog barked! (+%d Noise, -5s Time)",
+												GameConfig.Noise.DogBarkNoise
+											)
+										)
+										MatchService:AddNoise(
+											match.MatchId,
+											plr,
+											GameConfig.Noise.DogBarkNoise,
+											"🐕 Guard Dog barked at " .. plr.DisplayName
+										)
+									end
 								end
 							end
 						end
@@ -261,6 +530,11 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		Score = 0,
 		ChaosPoints = 0,
 		ElapsedTime = 0,
+		NoiseLevel = 0,
+		MaxNoiseLevel = GameConfig.Noise.MaxNoiseLevel,
+		NoiseStrikes = 0,
+		MaxNoiseStrikes = GameConfig.Noise.MaxNoiseStrikes,
+		FailureReason = nil,
 		Status = "Active",
 	}
 
@@ -273,6 +547,7 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		Neighborhood = neighborhood,
 		HousesById = housesById,
 		HazardThreads = {},
+		LastStrikeClock = 0,
 	}
 
 	activeMatches[matchId] = activeMatch
@@ -298,7 +573,7 @@ end
 ]]
 function MatchService:OnNPCResolved(
 	matchId: string,
-	_actor: Player,
+	actor: Player,
 	npcData: Types.NPCData,
 	evaluation: Types.ActionEvaluation
 )
@@ -354,7 +629,22 @@ function MatchService:OnNPCResolved(
 	-- Win condition: all houses on the street cleared!
 	if state.CurrentHouse >= state.TotalHouses or state.ResolvedNPCs >= state.TotalNPCs then
 		self:EndMatch(matchId, "Completed")
+		return
 	end
+
+	-- Apply indoor action noise (loud gifts/punishments + extra clamor on wrong judgment)
+	local itemDef = ActionConfig.GetItem(evaluation.ActionCategory, evaluation.ItemId)
+	local actionNoise = if itemDef then itemDef.NoiseDelta else 15
+	if not evaluation.MatchedReputation then
+		actionNoise += GameConfig.Noise.WrongActionPenaltyNoise
+	end
+	local actionName = if itemDef then itemDef.DisplayName else tostring(evaluation.ItemId)
+	self:AddNoise(
+		matchId,
+		actor,
+		actionNoise,
+		string.format("🔊 %s caused clamor (%s)", actor.DisplayName, actionName)
+	)
 end
 
 --[[
@@ -415,10 +705,14 @@ function MatchService:Init()
 	NPCService:SetOnNPCResolvedCallback(function(matchId, player, npcData, evaluation)
 		self:OnNPCResolved(matchId, player, npcData, evaluation)
 	end)
+
+	HouseService:SetOnHouseNoiseCallback(function(matchId, player, noiseDelta, reason)
+		self:AddNoise(matchId, player, noiseDelta, reason)
+	end)
 end
 
 function MatchService:Start()
-	-- 1-second timer tick for all active neighborhood rounds
+	-- 1-second timer, indoor running noise, passive noise decay, and timeout tick
 	local accumulator = 0
 	RunService.Heartbeat:Connect(function(dt: number)
 		accumulator += dt
@@ -430,10 +724,67 @@ function MatchService:Start()
 		for matchId, match in pairs(activeMatches) do
 			if match.State.Status == "Active" then
 				match.State.ElapsedTime += 1
-				Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
 
-				if match.State.ElapsedTime >= match.Config.TimeLimitSeconds then
-					self:EndMatch(matchId, "Completed")
+				-- Out-of-bounds / void-fall recovery failsafe (12+ studs clear of basements at Y - 13)
+				local origin = match.Neighborhood.BaseOrigin
+				local minZ = match.Neighborhood.MinZ - 10
+				local maxZ = match.Neighborhood.MaxZ + 10
+				for _, plr in ipairs(match.Players) do
+					local char = plr.Character
+					local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if root then
+						local pos = root.Position
+						local outOfBounds = pos.Y < (origin.Y - 25)
+							or math.abs(pos.X - origin.X) > 135
+							or pos.Z < minZ
+							or pos.Z > maxZ
+						if outOfBounds then
+							teleportPlayer(plr, match.Neighborhood.SpawnCFrame)
+						end
+					end
+				end
+
+				-- Check for indoor sprinting/jumping noise vs passive quiet decay
+				local diffDef = GameConfig.Difficulties[match.Config.Difficulty] or GameConfig.Difficulties.Normal
+				local noisyRunner: Player? = nil
+				for _, plr in ipairs(match.Players) do
+					local char = plr.Character
+					local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if root then
+						local horizSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+						local isJumping = math.abs(root.AssemblyLinearVelocity.Y) > 10
+						if
+							(horizSpeed >= GameConfig.Noise.IndoorRunningSpeedThreshold or isJumping)
+							and isPositionInsideAnyHouse(match, root.Position)
+						then
+							noisyRunner = plr
+							break
+						end
+					end
+				end
+
+				if noisyRunner then
+					self:AddNoise(
+						matchId,
+						noisyRunner,
+						GameConfig.Noise.IndoorRunningNoisePerSecond,
+						"🏃 Heavy indoor footsteps by " .. noisyRunner.DisplayName
+					)
+				elseif match.State.NoiseLevel > 0 then
+					match.State.NoiseLevel = math.max(0, match.State.NoiseLevel - diffDef.NoiseDecayPerSecond)
+				end
+
+				if match.State.Status == "Active" then
+					Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+
+					if match.State.ElapsedTime >= match.Config.TimeLimitSeconds then
+						if match.State.CurrentHouse < match.State.TotalHouses then
+							match.State.FailureReason = "Time expired before all houses were cleared!"
+							self:EndMatch(matchId, "Failed")
+						else
+							self:EndMatch(matchId, "Completed")
+						end
+					end
 				end
 			end
 		end

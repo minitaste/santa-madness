@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local Types = require(script.Parent.Parent.Types)
 local HouseConfig = require(script.Parent.Parent.Config.HouseConfig)
 local HouseBuilder = require(script.Parent.HouseBuilder)
+local NeighborhoodDecorBuilder = require(script.Parent.NeighborhoodDecorBuilder)
 
 local WorldBuilder = {}
 
@@ -21,6 +22,9 @@ export type BuiltNeighborhood = {
 	Model: Model,
 	SpawnCFrame: CFrame,
 	Houses: { BuiltHouse },
+	BaseOrigin: Vector3,
+	MinZ: number,
+	MaxZ: number,
 }
 
 export type BuiltStation = {
@@ -1150,12 +1154,28 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		buildPlotYard(CFrame.lookAt(emptyOrigin, emptyLook), nil, config.HouseCount + 1, model)
 	end
 
+	-- Build perimeter containment, winter mountain/forest/aurora vista, snowfall & Christmas decor
+	NeighborhoodDecorBuilder.BuildNeighborhoodEnvironment({
+		Parent = model,
+		BaseOrigin = baseOrigin,
+		Rows = rows,
+		RowSpacing = rowSpacing,
+		SouthEdgeZ = southEdgeZ,
+		NorthEdgeZ = northEdgeZ,
+		EndcapDepth = endcapDepth,
+		HouseCount = config.HouseCount,
+		Seed = config.Seed,
+	})
+
 	model.Parent = Workspace
 
 	return {
 		Model = model,
 		SpawnCFrame = CFrame.new(baseOrigin + Vector3.new(0, 4, 22)),
 		Houses = builtHouses,
+		BaseOrigin = baseOrigin,
+		MinZ = baseOrigin.Z + northEdgeZ - endcapDepth,
+		MaxZ = baseOrigin.Z + southEdgeZ + endcapDepth,
 	}
 end
 
@@ -1307,6 +1327,601 @@ function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, p
 
 	npcModel.Parent = parent
 	return npcModel
+end
+
+local DOG_BREED_PALETTES = {
+	{
+		Name = "Shepherd",
+		Primary = Color3.fromRGB(165, 112, 62),
+		Secondary = Color3.fromRGB(58, 42, 32),
+		Belly = Color3.fromRGB(218, 178, 130),
+		Ear = Color3.fromRGB(48, 34, 26),
+	},
+	{
+		Name = "Rottweiler",
+		Primary = Color3.fromRGB(38, 36, 40),
+		Secondary = Color3.fromRGB(168, 98, 48),
+		Belly = Color3.fromRGB(152, 88, 42),
+		Ear = Color3.fromRGB(32, 30, 34),
+	},
+	{
+		Name = "Husky",
+		Primary = Color3.fromRGB(142, 154, 170),
+		Secondary = Color3.fromRGB(72, 82, 98),
+		Belly = Color3.fromRGB(238, 244, 250),
+		Ear = Color3.fromRGB(80, 90, 108),
+	},
+}
+
+--[[
+	Builds a festive snow-roofed 3D wooden doghouse with bone plaque and food bowl.
+]]
+function WorldBuilder.BuildDoghouse(doghouseCFrame: CFrame, parent: Instance): Model
+	local house = Instance.new("Model")
+	house.Name = "GuardDoghouse"
+
+	local woodColor = Color3.fromRGB(150, 72, 46)
+	local trimColor = Color3.fromRGB(235, 242, 250)
+
+	-- Floor base
+	makePart({
+		Name = "DoghouseFloor",
+		Size = Vector3.new(4.8, 0.5, 5.4),
+		CFrame = doghouseCFrame * CFrame.new(0, 0.25, 0),
+		Color = Color3.fromRGB(115, 76, 46),
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+
+	-- Left, right, back walls
+	makePart({
+		Name = "LeftWall",
+		Size = Vector3.new(0.45, 3.2, 5.0),
+		CFrame = doghouseCFrame * CFrame.new(-2.1, 2.0, 0),
+		Color = woodColor,
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+	makePart({
+		Name = "RightWall",
+		Size = Vector3.new(0.45, 3.2, 5.0),
+		CFrame = doghouseCFrame * CFrame.new(2.1, 2.0, 0),
+		Color = woodColor,
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+	makePart({
+		Name = "BackWall",
+		Size = Vector3.new(4.6, 3.2, 0.45),
+		CFrame = doghouseCFrame * CFrame.new(0, 2.0, 2.3),
+		Color = woodColor,
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+
+	-- Front doorway framing
+	makePart({
+		Name = "FrontLeftPost",
+		Size = Vector3.new(1.1, 3.2, 0.45),
+		CFrame = doghouseCFrame * CFrame.new(-1.7, 2.0, -2.3),
+		Color = woodColor,
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+	makePart({
+		Name = "FrontRightPost",
+		Size = Vector3.new(1.1, 3.2, 0.45),
+		CFrame = doghouseCFrame * CFrame.new(1.7, 2.0, -2.3),
+		Color = woodColor,
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+	makePart({
+		Name = "FrontHeader",
+		Size = Vector3.new(4.6, 0.8, 0.5),
+		CFrame = doghouseCFrame * CFrame.new(0, 3.3, -2.3),
+		Color = Color3.fromRGB(185, 42, 48),
+		Material = Enum.Material.WoodPlanks,
+		Parent = house,
+	})
+
+	-- Pitched Snow-Covered Roof panels
+	makePart({
+		Name = "LeftRoof",
+		Size = Vector3.new(3.4, 0.45, 5.8),
+		CFrame = doghouseCFrame * CFrame.new(-1.35, 4.35, 0) * CFrame.Angles(0, 0, math.rad(32)),
+		Color = trimColor,
+		Material = Enum.Material.Snow,
+		Parent = house,
+	})
+	makePart({
+		Name = "RightRoof",
+		Size = Vector3.new(3.4, 0.45, 5.8),
+		CFrame = doghouseCFrame * CFrame.new(1.35, 4.35, 0) * CFrame.Angles(0, 0, math.rad(-32)),
+		Color = trimColor,
+		Material = Enum.Material.Snow,
+		Parent = house,
+	})
+
+	-- Festive Dog Bone Plaque above the entrance
+	makePart({
+		Name = "BonePlaque",
+		Size = Vector3.new(1.6, 0.45, 0.25),
+		CFrame = doghouseCFrame * CFrame.new(0, 3.4, -2.65),
+		Color = Color3.fromRGB(248, 240, 215),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = house,
+	})
+
+	-- Red Dog Bowl out front
+	local bowl = makePart({
+		Name = "DogBowl",
+		Size = Vector3.new(0.55, 1.4, 1.4),
+		CFrame = (doghouseCFrame * CFrame.new(2.6, 0.3, -2.4)) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(205, 45, 52),
+		Material = Enum.Material.SmoothPlastic,
+		Shape = Enum.PartType.Cylinder,
+		Parent = house,
+	})
+	makePart({
+		Name = "DogKibble",
+		Size = Vector3.new(0.2, 1.05, 1.05),
+		CFrame = bowl.CFrame * CFrame.new(0.22, 0, 0),
+		Color = Color3.fromRGB(98, 62, 34),
+		Material = Enum.Material.Pebble,
+		Shape = Enum.PartType.Cylinder,
+		Parent = house,
+	})
+
+	house.Parent = parent
+	return house
+end
+
+--[[
+	Builds an articulated 3D quadruped Guard Dog rig with breed colors, collar & gold tag,
+	snapping lower jaw, floppy/pointed ears, 4 animated legs, wagging tail, ground detection ring,
+	and an overhead status BillboardGui.
+]]
+function WorldBuilder.BuildGuardDogRig(
+	dogName: string,
+	breedIndex: number,
+	spawnCFrame: CFrame,
+	detectionRadius: number,
+	parent: Instance
+): Model
+	local palette = DOG_BREED_PALETTES[((breedIndex - 1) % #DOG_BREED_PALETTES) + 1]
+
+	local dogModel = Instance.new("Model")
+	dogModel.Name = dogName
+
+	-- Primary Torso / Chest (Local -Z is forward)
+	local body = makePart({
+		Name = "HumanoidRootPart",
+		Size = Vector3.new(1.6, 1.45, 2.9),
+		CFrame = spawnCFrame,
+		Color = palette.Primary,
+		Material = Enum.Material.SmoothPlastic,
+		Anchored = true,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+
+	local backSaddle = makePart({
+		Name = "BackSaddle",
+		Size = Vector3.new(1.66, 0.65, 1.85),
+		CFrame = spawnCFrame * CFrame.new(0, 0.45, 0.1),
+		Color = palette.Secondary,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	weldParts(body, backSaddle)
+
+	local belly = makePart({
+		Name = "Underbelly",
+		Size = Vector3.new(1.35, 0.45, 2.4),
+		CFrame = spawnCFrame * CFrame.new(0, -0.58, 0.05),
+		Color = palette.Belly,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	weldParts(body, belly)
+
+	-- Festive Red Collar + Gold Bell Tag
+	local collar = makePart({
+		Name = "Collar",
+		Size = Vector3.new(1.62, 0.35, 0.42),
+		CFrame = spawnCFrame * CFrame.new(0, 0.25, -1.35),
+		Color = Color3.fromRGB(215, 38, 48),
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	weldParts(body, collar)
+
+	local collarBell = makePart({
+		Name = "CollarBell",
+		Size = Vector3.new(0.42, 0.42, 0.42),
+		CFrame = spawnCFrame * CFrame.new(0, -0.05, -1.62),
+		Color = Color3.fromRGB(255, 215, 65),
+		Material = Enum.Material.Neon,
+		Shape = Enum.PartType.Ball,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	weldParts(body, collarBell)
+
+	-- Articulated Head & Snout
+	local head = makePart({
+		Name = "Head",
+		Size = Vector3.new(1.45, 1.32, 1.38),
+		CFrame = spawnCFrame * CFrame.new(0, 0.85, -1.75),
+		Color = palette.Primary,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	makeArticulatedWeld("NeckWeld", body, head, CFrame.new(0, 0.85, -1.75))
+
+	local snout = makePart({
+		Name = "Snout",
+		Size = Vector3.new(0.86, 0.54, 0.95),
+		CFrame = head.CFrame * CFrame.new(0, -0.1, -0.95),
+		Color = palette.Belly,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	weldParts(head, snout)
+
+	local nose = makePart({
+		Name = "Nose",
+		Size = Vector3.new(0.42, 0.3, 0.26),
+		CFrame = head.CFrame * CFrame.new(0, 0.06, -1.46),
+		Color = Color3.fromRGB(22, 22, 26),
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	weldParts(head, nose)
+
+	-- Articulated Lower Jaw for barking animation
+	local lowerJaw = makePart({
+		Name = "LowerJaw",
+		Size = Vector3.new(0.76, 0.26, 0.88),
+		CFrame = head.CFrame * CFrame.new(0, -0.45, -0.85),
+		Color = palette.Belly,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	makeArticulatedWeld("JawWeld", head, lowerJaw, CFrame.new(0, -0.45, -0.85))
+
+	-- Expressive Eyes & Brows (turn glowing crimson when alerted!)
+	for _, side in ipairs({ { Name = "Left", X = -0.38 }, { Name = "Right", X = 0.38 } }) do
+		local eye = makePart({
+			Name = side.Name .. "Eye",
+			Size = Vector3.new(0.24, 0.26, 0.14),
+			CFrame = head.CFrame * CFrame.new(side.X, 0.22, -0.68),
+			Color = Color3.fromRGB(24, 24, 30),
+			Material = Enum.Material.SmoothPlastic,
+			Anchored = false,
+			CanCollide = false,
+			Parent = dogModel,
+		})
+		weldParts(head, eye)
+
+		local brow = makePart({
+			Name = side.Name .. "Brow",
+			Size = Vector3.new(0.32, 0.12, 0.16),
+			CFrame = head.CFrame * CFrame.new(side.X, 0.42, -0.68),
+			Color = palette.Secondary,
+			Anchored = false,
+			CanCollide = false,
+			Parent = dogModel,
+		})
+		weldParts(head, brow)
+
+		local ear = makePart({
+			Name = side.Name .. "Ear",
+			Size = Vector3.new(0.36, 0.72, 0.32),
+			CFrame = head.CFrame * CFrame.new(side.X * 1.65, 0.78, 0.05),
+			Color = palette.Ear,
+			Anchored = false,
+			CanCollide = false,
+			Parent = dogModel,
+		})
+		makeArticulatedWeld(
+			side.Name .. "EarWeld",
+			head,
+			ear,
+			CFrame.new(side.X * 1.65, 0.78, 0.05) * CFrame.Angles(0, 0, math.rad(side.X * -28))
+		)
+	end
+
+	-- 4 Articulated Legs with Paws
+	local legDefs = {
+		{ Name = "FrontLeftLeg", Weld = "FrontLeftLegWeld", Offset = CFrame.new(-0.58, -1.05, -0.98) },
+		{ Name = "FrontRightLeg", Weld = "FrontRightLegWeld", Offset = CFrame.new(0.58, -1.05, -0.98) },
+		{ Name = "BackLeftLeg", Weld = "BackLeftLegWeld", Offset = CFrame.new(-0.58, -1.05, 0.98) },
+		{ Name = "BackRightLeg", Weld = "BackRightLegWeld", Offset = CFrame.new(0.58, -1.05, 0.98) },
+	}
+	for _, ld in ipairs(legDefs) do
+		local leg = makePart({
+			Name = ld.Name,
+			Size = Vector3.new(0.46, 1.35, 0.48),
+			CFrame = spawnCFrame * ld.Offset,
+			Color = palette.Primary,
+			Anchored = false,
+			CanCollide = false,
+			Parent = dogModel,
+		})
+		makeArticulatedWeld(ld.Weld, body, leg, ld.Offset)
+
+		local paw = makePart({
+			Name = ld.Name .. "Paw",
+			Size = Vector3.new(0.52, 0.26, 0.66),
+			CFrame = leg.CFrame * CFrame.new(0, -0.62, -0.1),
+			Color = palette.Belly,
+			Anchored = false,
+			CanCollide = false,
+			Parent = dogModel,
+		})
+		weldParts(leg, paw)
+	end
+
+	-- Articulated Wagging Tail
+	local tail = makePart({
+		Name = "Tail",
+		Size = Vector3.new(0.32, 0.32, 1.25),
+		CFrame = spawnCFrame * CFrame.new(0, 0.45, 1.75) * CFrame.Angles(math.rad(35), 0, 0),
+		Color = palette.Secondary,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	makeArticulatedWeld("TailWeld", body, tail, CFrame.new(0, 0.45, 1.75) * CFrame.Angles(math.rad(35), 0, 0))
+
+	-- Translucent Ground Detection Ring so players can read the dog's awareness radius
+	local ringDiameter = math.max(4, detectionRadius * 2)
+	local detectionRing = makePart({
+		Name = "DetectionRing",
+		Size = Vector3.new(0.14, ringDiameter, ringDiameter),
+		CFrame = (spawnCFrame * CFrame.new(0, -1.68, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(255, 195, 65),
+		Material = Enum.Material.Neon,
+		Transparency = 0.82,
+		Shape = Enum.PartType.Cylinder,
+		Anchored = false,
+		CanCollide = false,
+		Parent = dogModel,
+	})
+	detectionRing.CanQuery = false
+	detectionRing.CanTouch = false
+	weldParts(body, detectionRing)
+
+	-- Overhead Status BillboardGui
+	local bGui = Instance.new("BillboardGui")
+	bGui.Name = "DogStatusBillboard"
+	bGui.Adornee = head
+	bGui.Size = UDim2.fromOffset(190, 42)
+	bGui.StudsOffset = Vector3.new(0, 2.4, 0)
+	bGui.MaxDistance = 55
+	bGui.AlwaysOnTop = true
+	bGui.Parent = dogModel
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "StatusLabel"
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(130, 52, 24)
+	lbl.BackgroundTransparency = 0.12
+	lbl.TextColor3 = Color3.fromRGB(255, 232, 145)
+	lbl.Font = Enum.Font.FredokaOne
+	lbl.Text = "🐕 GUARD DOG (" .. palette.Name .. ")"
+	lbl.TextScaled = true
+	lbl.Parent = bGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = lbl
+
+	dogModel.PrimaryPart = body
+	dogModel:SetAttribute("BreedName", palette.Name)
+	dogModel.Parent = parent
+	return dogModel
+end
+
+--[[
+	Builds an articulated 3D Roaming Awake Parent rig in a festive bathrobe carrying a 3D flashlight
+	with an active SpotLight cone.
+]]
+function WorldBuilder.BuildRoamingParentRig(parentName: string, spawnCFrame: CFrame, parent: Instance): Model
+	local rig = Instance.new("Model")
+	rig.Name = parentName
+
+	local skinColor = Color3.fromRGB(252, 212, 178)
+	local robeColor = Color3.fromRGB(145, 38, 52)
+	local trimColor = Color3.fromRGB(240, 244, 250)
+
+	local hrp = makePart({
+		Name = "HumanoidRootPart",
+		Size = Vector3.new(2.1, 2.2, 1.15),
+		CFrame = spawnCFrame,
+		Color = robeColor,
+		Material = Enum.Material.Fabric,
+		Anchored = true,
+		CanCollide = false,
+		Parent = rig,
+	})
+
+	local robeBelt = makePart({
+		Name = "RobeBelt",
+		Size = Vector3.new(2.18, 0.35, 1.22),
+		CFrame = spawnCFrame * CFrame.new(0, -0.5, 0),
+		Color = trimColor,
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	weldParts(hrp, robeBelt)
+
+	local head = makePart({
+		Name = "Head",
+		Size = Vector3.new(1.85, 1.85, 1.85),
+		CFrame = spawnCFrame * CFrame.new(0, 2.05, 0),
+		Color = skinColor,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	makeArticulatedWeld("NeckWeld", hrp, head, CFrame.new(0, 2.05, 0))
+
+	local nightcap = makePart({
+		Name = "Nightcap",
+		Size = Vector3.new(1.95, 0.9, 1.95),
+		CFrame = head.CFrame * CFrame.new(0, 0.95, 0.1),
+		Color = Color3.fromRGB(52, 78, 138),
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	weldParts(head, nightcap)
+
+	for _, xEye in ipairs({ -0.42, 0.42 }) do
+		local eye = makePart({
+			Name = "Eye",
+			Size = Vector3.new(0.26, 0.28, 0.12),
+			CFrame = head.CFrame * CFrame.new(xEye, 0.18, -0.92),
+			Color = Color3.fromRGB(25, 25, 32),
+			Anchored = false,
+			CanCollide = false,
+			Parent = rig,
+		})
+		weldParts(head, eye)
+	end
+
+	-- Articulated Arms (Right arm holds the Flashlight forward)
+	local leftArm = makePart({
+		Name = "LeftArm",
+		Size = Vector3.new(0.85, 1.95, 0.85),
+		CFrame = spawnCFrame * CFrame.new(-1.5, 0.05, 0),
+		Color = robeColor,
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	makeArticulatedWeld("LeftShoulderWeld", hrp, leftArm, CFrame.new(-1.5, 0.05, 0))
+
+	local rightArm = makePart({
+		Name = "RightArm",
+		Size = Vector3.new(0.85, 1.95, 0.85),
+		CFrame = spawnCFrame * CFrame.new(1.5, 0.25, -0.65) * CFrame.Angles(math.rad(75), 0, 0),
+		Color = robeColor,
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	makeArticulatedWeld(
+		"RightShoulderWeld",
+		hrp,
+		rightArm,
+		CFrame.new(1.5, 0.25, -0.65) * CFrame.Angles(math.rad(75), 0, 0)
+	)
+
+	-- 3D Flashlight attached to Right Arm
+	local flashlight = makePart({
+		Name = "FlashlightBody",
+		Size = Vector3.new(0.45, 0.45, 1.35),
+		CFrame = rightArm.CFrame * CFrame.new(0, -1.05, -0.35) * CFrame.Angles(math.rad(-75), 0, 0),
+		Color = Color3.fromRGB(45, 52, 65),
+		Material = Enum.Material.Metal,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	weldParts(rightArm, flashlight)
+
+	local lens = makePart({
+		Name = "FlashlightLens",
+		Size = Vector3.new(0.55, 0.55, 0.18),
+		CFrame = flashlight.CFrame * CFrame.new(0, 0, -0.72),
+		Color = Color3.fromRGB(255, 240, 155),
+		Material = Enum.Material.Neon,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	weldParts(flashlight, lens)
+
+	local spotLight = Instance.new("SpotLight")
+	spotLight.Name = "PatrolBeam"
+	spotLight.Color = Color3.fromRGB(255, 235, 165)
+	spotLight.Brightness = 4.5
+	spotLight.Range = 28
+	spotLight.Angle = 55
+	spotLight.Face = Enum.NormalId.Front
+	spotLight.Parent = lens
+
+	-- Articulated Legs
+	local leftLeg = makePart({
+		Name = "LeftLeg",
+		Size = Vector3.new(0.92, 1.95, 0.92),
+		CFrame = spawnCFrame * CFrame.new(-0.52, -2.05, 0),
+		Color = Color3.fromRGB(55, 68, 98),
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	makeArticulatedWeld("LeftHipWeld", hrp, leftLeg, CFrame.new(-0.52, -2.05, 0))
+
+	local rightLeg = makePart({
+		Name = "RightLeg",
+		Size = Vector3.new(0.92, 1.95, 0.92),
+		CFrame = spawnCFrame * CFrame.new(0.52, -2.05, 0),
+		Color = Color3.fromRGB(55, 68, 98),
+		Material = Enum.Material.Fabric,
+		Anchored = false,
+		CanCollide = false,
+		Parent = rig,
+	})
+	makeArticulatedWeld("RightHipWeld", hrp, rightLeg, CFrame.new(0.52, -2.05, 0))
+
+	-- Overhead Patrol Billboard
+	local bGui = Instance.new("BillboardGui")
+	bGui.Name = "ParentStatusBillboard"
+	bGui.Adornee = head
+	bGui.Size = UDim2.fromOffset(205, 44)
+	bGui.StudsOffset = Vector3.new(0, 2.7, 0)
+	bGui.MaxDistance = 65
+	bGui.AlwaysOnTop = true
+	bGui.Parent = rig
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "StatusLabel"
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(175, 34, 42)
+	lbl.BackgroundTransparency = 0.1
+	lbl.TextColor3 = Color3.fromRGB(255, 240, 155)
+	lbl.Font = Enum.Font.FredokaOne
+	lbl.Text = "🔦 AWAKE PARENT (PATROLLING)"
+	lbl.TextScaled = true
+	lbl.Parent = bGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = lbl
+
+	rig.PrimaryPart = hrp
+	rig.Parent = parent
+	return rig
 end
 
 return WorldBuilder

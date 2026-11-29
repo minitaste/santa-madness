@@ -9,7 +9,7 @@ export type ReputationType = "Good" | "Bad"
 export type Difficulty = "Easy" | "Normal" | "Hard"
 export type MatchStatus = "Waiting" | "Countdown" | "Active" | "Completed" | "Failed"
 export type ActionCategory = "Gift" | "Punishment"
-export type Grade = "S" | "A" | "B" | "C" | "D" | "CHAOS"
+export type Grade = "S" | "A" | "B" | "C" | "D" | "F" | "CHAOS"
 export type ReactionAnimationType = "Cheer" | "Cry" | "EvilLaugh" | "CartoonShock"
 export type InteractionPromptType = "PressButton" | "TapRepeatedly"
 
@@ -101,7 +101,23 @@ export type MatchState = {
 	Score: number,
 	ChaosPoints: number,
 	ElapsedTime: number,
+	NoiseLevel: number, -- 0 to 100
+	MaxNoiseLevel: number, -- 100
+	NoiseStrikes: number, -- 0 to 3
+	MaxNoiseStrikes: number, -- 3
+	FailureReason: string?,
 	Status: MatchStatus,
+}
+
+export type NoiseAlertPayload = {
+	NoiseLevel: number,
+	MaxNoiseLevel: number,
+	NoiseDelta: number,
+	NoiseStrikes: number,
+	MaxNoiseStrikes: number,
+	StrikeTriggered: boolean,
+	Reason: string,
+	ActorName: string?,
 }
 
 export type RewardResult = {
@@ -221,6 +237,10 @@ export type DifficultyDefinition = {
 	DisguiseChance: number,
 	EnableRoamingParents: boolean,
 	EnableGuardDogs: boolean,
+	NoiseDecayPerSecond: number,
+	GuardDogHouseRatio: number,
+	GuardDogDetectionRadius: number,
+	RoamingParentCount: number,
 	Description: string,
 }
 
@@ -232,6 +252,7 @@ export type ActionItemDefinition = {
 	Description: string,
 	BaseScoreBonus: number,
 	BaseChaosBonus: number,
+	NoiseDelta: number,
 	AccentColor: Color3,
 	PromptType: InteractionPromptType,
 	PromptButtonText: string,

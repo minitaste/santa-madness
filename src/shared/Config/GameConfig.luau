@@ -39,9 +39,13 @@ GameConfig.Difficulties = {
 		TimeLimitSeconds = 300,
 		RewardMultiplier = 1.0,
 		DisguiseChance = 0.0,
-		EnableRoamingParents = false,
-		EnableGuardDogs = false,
-		Description = "4 unique multi-room houses (10 NPCs, 2–3 per house), 5:00 timer, clear reputations, and sound-asleep hazards.",
+		EnableRoamingParents = true,
+		EnableGuardDogs = true,
+		NoiseDecayPerSecond = 14,
+		GuardDogHouseRatio = 0.5,
+		GuardDogDetectionRadius = 7.0,
+		RoamingParentCount = 1,
+		Description = "4 unique multi-room houses (10 NPCs), 5:00 timer, clear reputations, fast noise cooldown, drowsy guard dogs & 1 street parent.",
 	} :: Types.DifficultyDefinition,
 
 	Normal = {
@@ -52,8 +56,12 @@ GameConfig.Difficulties = {
 		RewardMultiplier = 1.35,
 		DisguiseChance = 0.2,
 		EnableRoamingParents = true,
-		EnableGuardDogs = false,
-		Description = "6 unique multi-room houses (16 NPCs, 2–3 per house), 4:30 timer, 20% disguised reputations, and awake roaming parents.",
+		EnableGuardDogs = true,
+		NoiseDecayPerSecond = 11,
+		GuardDogHouseRatio = 0.75,
+		GuardDogDetectionRadius = 8.5,
+		RoamingParentCount = 2,
+		Description = "6 unique multi-room houses (16 NPCs), 4:30 timer, 20% disguised reputations, patrolling guard dogs & 2 roaming parents.",
 	} :: Types.DifficultyDefinition,
 
 	Hard = {
@@ -65,11 +73,30 @@ GameConfig.Difficulties = {
 		DisguiseChance = 0.4,
 		EnableRoamingParents = true,
 		EnableGuardDogs = true,
-		Description = "8 unique multi-room houses (21 NPCs, 2–3 per house), 3:40 timer, 40% disguised reputations, roaming parents & barking guard dogs!",
+		NoiseDecayPerSecond = 8,
+		GuardDogHouseRatio = 1.0,
+		GuardDogDetectionRadius = 10.0,
+		RoamingParentCount = 3,
+		Description = "8 unique multi-room houses (21 NPCs), 3:40 timer, 40% disguised reputations, alert guard dogs at every house & 3 roaming parents!",
 	} :: Types.DifficultyDefinition,
 }
 
 GameConfig.DifficultyOrder = { "Easy", "Normal", "Hard" } :: { Types.Difficulty }
+
+-- Noise & 3-Strike Stealth Constraints
+GameConfig.Noise = {
+	MaxNoiseLevel = 100,
+	MaxNoiseStrikes = 3,
+	StrikeGraceSeconds = 3.0,
+	DoorToggleNoise = 8,
+	ChimneyDropNoise = 16,
+	IndoorRunningNoisePerSecond = 6,
+	IndoorRunningSpeedThreshold = 14,
+	WrongActionPenaltyNoise = 15,
+	DogBarkNoise = 55,
+	ParentSpottedNoise = 75,
+	FailedRewardMultiplier = 0.25,
+}
 
 -- Scoring & Multipliers
 GameConfig.Scoring = {

@@ -828,15 +828,24 @@ function InteractionController:BuildModalUI()
 
 	for index, giftId in ipairs(ActionConfig.GiftOrder) do
 		local def = ActionConfig.Gifts[giftId]
+		local noiseIcon = if def.NoiseDelta >= 40 then "🚨" elseif def.NoiseDelta >= 20 then "🔊" else "🔉"
 		local btn = Instance.new("TextButton")
 		btn.Size = UDim2.new(0.46, 0, 0, 54)
 		btn.Position = UDim2.fromOffset(18, 114 + (index - 1) * 60)
 		btn.BackgroundColor3 = Color3.fromRGB(32, 75, 55)
 		btn.Font = Enum.Font.GothamBold
 		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.TextSize = 14
+		btn.TextSize = 13
 		btn.TextWrapped = true
-		btn.Text = string.format("[%d] %s %s\n%s", index, def.Icon, def.DisplayName, def.Description)
+		btn.Text = string.format(
+			"[%d] %s %s  (%s +%d Noise)\n%s",
+			index,
+			def.Icon,
+			def.DisplayName,
+			noiseIcon,
+			def.NoiseDelta,
+			def.Description
+		)
 		btn.Parent = choiceModal
 		addCorner(btn, 10)
 		addStroke(btn, def.AccentColor, 1.5)
@@ -860,6 +869,7 @@ function InteractionController:BuildModalUI()
 	for index, punishId in ipairs(ActionConfig.PunishmentOrder) do
 		local def = ActionConfig.Punishments[punishId]
 		local keyNum = index + 4
+		local noiseIcon = if def.NoiseDelta >= 40 then "🚨" elseif def.NoiseDelta >= 25 then "🔊" else "🔉"
 		local btn = Instance.new("TextButton")
 		btn.Size = UDim2.new(0.46, 0, 0, 46)
 		btn.Position = UDim2.new(0.51, 0, 0, 114 + (index - 1) * 50)
@@ -868,7 +878,7 @@ function InteractionController:BuildModalUI()
 		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		btn.TextSize = 13
 		btn.TextWrapped = true
-		btn.Text = string.format("[%d] %s %s", keyNum, def.Icon, def.DisplayName)
+		btn.Text = string.format("[%d] %s %s  (%s +%d Noise)", keyNum, def.Icon, def.DisplayName, noiseIcon, def.NoiseDelta)
 		btn.Parent = choiceModal
 		addCorner(btn, 10)
 		addStroke(btn, def.AccentColor, 1.5)

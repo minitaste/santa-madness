@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local DOOR_MAX_DISTANCE = 14
 local DOOR_DEBOUNCE_SECONDS = 0.4
@@ -42,8 +43,20 @@ type MatchHouseRuntime = {
 	ChimneyCooldowns: { [number]: number },
 }
 
+export type OnHouseNoiseCallback = (
+	matchId: string,
+	player: Player,
+	noiseDelta: number,
+	reason: string
+) -> ()
+
 local HouseService = {}
 local matchRuntimes: { [string]: MatchHouseRuntime } = {}
+local onHouseNoiseCallback: OnHouseNoiseCallback? = nil
+
+function HouseService:SetOnHouseNoiseCallback(callback: OnHouseNoiseCallback)
+	onHouseNoiseCallback = callback
+end
 
 local function getPlayerCharacterParts(player: Player): (BasePart?, Humanoid?)
 	local character = player.Character
@@ -113,7 +126,7 @@ local function emitChimneyLandingBurst(landingCFrame: CFrame)
 	Debris:AddItem(effectPart, CHIMNEY_BURST_LIFETIME)
 end
 
-local function wireHouseDoor(runtime: MatchHouseRuntime, doorModel: Model)
+local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorModel: Model)
 	local promptInst = doorModel:FindFirstChild("DoorPrompt", true)
 	local panelInst = doorModel:FindFirstChild("DoorPanel", true)
 	if not promptInst or not promptInst:IsA("ProximityPrompt") then
@@ -219,11 +232,21 @@ local function wireHouseDoor(runtime: MatchHouseRuntime, doorModel: Model)
 		end)
 
 		tween:Play()
+
+		if onHouseNoiseCallback then
+			local actionVerb = if nextOpen then "creaked open a door" else "slammed a door shut"
+			onHouseNoiseCallback(
+				matchId,
+				player,
+				GameConfig.Noise.DoorToggleNoise,
+				string.format("🚪 %s %s", player.DisplayName, actionVerb)
+			)
+		end
 	end)
 	table.insert(runtime.Connections, triggeredConn)
 end
 
-local function wireChimneyDrop(runtime: MatchHouseRuntime, house: Types.BuiltHouse)
+local function wireChimneyDrop(matchId: string, runtime: MatchHouseRuntime, house: Types.BuiltHouse)
 	local chimneyEntryPart = house.ChimneyEntryPart
 	local landingCFrame = house.FireplaceLandingCFrame
 	if not chimneyEntryPart or not landingCFrame then
@@ -263,6 +286,15 @@ local function wireChimneyDrop(runtime: MatchHouseRuntime, house: Types.BuiltHou
 		hrp.AssemblyAngularVelocity = Vector3.zero
 
 		emitChimneyLandingBurst(landingCFrame)
+
+		if onHouseNoiseCallback then
+			onHouseNoiseCallback(
+				matchId,
+				player,
+				GameConfig.Noise.ChimneyDropNoise,
+				string.format("🧱 %s thudded down a chimney!", player.DisplayName)
+			)
+		end
 	end)
 	table.insert(runtime.Connections, triggeredConn)
 end
@@ -283,11 +315,11 @@ function HouseService:RegisterMatchHouses(matchId: string, houses: { Types.Built
 	for _, house in ipairs(houses) do
 		if house.DoorModels then
 			for _, doorModel in ipairs(house.DoorModels) do
-				wireHouseDoor(runtime, doorModel)
+				wireHouseDoor(matchId, runtime, doorModel)
 			end
 		end
 
-		wireChimneyDrop(runtime, house)
+		wireChimneyDrop(matchId, runtime, house)
 	end
 end
 
