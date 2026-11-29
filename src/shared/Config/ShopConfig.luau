@@ -183,6 +183,24 @@ ShopConfig.ToyOrder = {
 	"SleighBellSparkler",
 }
 
+ShopConfig.Consumables = {
+	PatrolBusPass = {
+		Id = "PatrolBusPass",
+		Category = "Consumable",
+		DisplayName = "Patrol Removal Bus Ticket",
+		Icon = "🚌",
+		Description = "Approach any Awake Parent patrol and press [E] to summon the Express Bus crew to haul them away! (1 use per ticket)",
+		PriceCandyCanes = 1,
+		RequiredLevel = 1,
+		AccentColor = Color3.fromRGB(255, 195, 55),
+		IsConsumable = true,
+	} :: Types.ShopItemDefinition,
+}
+
+ShopConfig.ConsumableOrder = {
+	"PatrolBusPass",
+}
+
 function ShopConfig.GetItem(category: Types.ShopCategory, itemId: string): Types.ShopItemDefinition?
 	if category == "Skin" then
 		return ShopConfig.Skins[itemId]
@@ -190,6 +208,8 @@ function ShopConfig.GetItem(category: Types.ShopCategory, itemId: string): Types
 		return ShopConfig.Perks[itemId]
 	elseif category == "Toy" then
 		return ShopConfig.Toys[itemId]
+	elseif category == "Consumable" then
+		return ShopConfig.Consumables[itemId]
 	end
 	return nil
 end

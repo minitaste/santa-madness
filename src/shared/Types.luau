@@ -206,6 +206,7 @@ export type PlayerProfile = {
 	EquippedPerk: string,
 	OwnedToys: { string },
 	EquippedToy: string,
+	Consumables: { [string]: number },
 	HasCompletedTutorial: boolean,
 }
 
@@ -232,7 +233,7 @@ export type TutorialStatePayload = {
 	ShowAcknowledgeButton: boolean,
 }
 
-export type ShopCategory = "Skin" | "Perk" | "Toy"
+export type ShopCategory = "Skin" | "Perk" | "Toy" | "Consumable"
 
 export type ShopItemDefinition = {
 	Id: string,
@@ -243,6 +244,7 @@ export type ShopItemDefinition = {
 	PriceCandyCanes: number,
 	RequiredLevel: number,
 	AccentColor: Color3,
+	IsConsumable: boolean?,
 	-- Skin 3D visual properties
 	TorsoColor: Color3?,
 	TrimColor: Color3?,

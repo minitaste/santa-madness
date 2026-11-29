@@ -41,8 +41,21 @@ local function createDefaultProfile(): Types.PlayerProfile
 		EquippedPerk = "",
 		OwnedToys = {},
 		EquippedToy = "",
+		Consumables = {},
 		HasCompletedTutorial = false,
 	}
+end
+
+local function reconcileConsumables(raw: any): { [string]: number }
+	local result: { [string]: number } = {}
+	if type(raw) == "table" then
+		for k, v in pairs(raw) do
+			if type(k) == "string" and type(v) == "number" and v > 0 then
+				result[k] = math.floor(v)
+			end
+		end
+	end
+	return result
 end
 
 local function reconcileProfile(raw: any): Types.PlayerProfile
@@ -72,6 +85,7 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		EquippedPerk = if type(raw.EquippedPerk) == "string" then raw.EquippedPerk else default.EquippedPerk,
 		OwnedToys = if type(raw.OwnedToys) == "table" then raw.OwnedToys else default.OwnedToys,
 		EquippedToy = if type(raw.EquippedToy) == "string" then raw.EquippedToy else default.EquippedToy,
+		Consumables = reconcileConsumables(raw.Consumables),
 		HasCompletedTutorial = hasCompletedTutorial,
 	}
 end
@@ -114,6 +128,7 @@ local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
 	player:SetAttribute("EquippedPerk", profile.EquippedPerk)
 	player:SetAttribute("EquippedToy", profile.EquippedToy)
 	player:SetAttribute("HasCompletedTutorial", profile.HasCompletedTutorial)
+	player:SetAttribute("Consumable_PatrolBusPass", profile.Consumables.PatrolBusPass or 0)
 end
 
 function DataService:LoadProfile(player: Player): Types.PlayerProfile
@@ -192,6 +207,23 @@ function DataService:SyncProfile(player: Player)
 	local profile = self:GetProfile(player)
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
+end
+
+function DataService:GetConsumableCount(player: Player, itemId: string): number
+	local profile = self:GetProfile(player)
+	return profile.Consumables[itemId] or 0
+end
+
+function DataService:ConsumeItem(player: Player, itemId: string): boolean
+	local profile = self:GetProfile(player)
+	local current = profile.Consumables[itemId] or 0
+	if current <= 0 then
+		return false
+	end
+	profile.Consumables[itemId] = current - 1
+	syncLeaderstats(player, profile)
+	Network.FireClient("ProfileUpdated", player, profile)
+	return true
 end
 
 function DataService:ApplyRoundRewards(

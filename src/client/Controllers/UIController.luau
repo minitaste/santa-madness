@@ -44,6 +44,7 @@ local noiseStrikesStroke: UIStroke
 local noiseCalloutLabel: TextLabel
 local noiseHighlightThread: thread? = nil
 local backToLobbyButton: TextButton
+local busTicketsBadge: TextLabel
 local toastLabel: TextLabel
 
 local tallyModal: Frame
@@ -326,6 +327,23 @@ function UIController:BuildUI()
 		Network.FireServer("ReturnToLobby")
 	end)
 
+	-- 2c. Patrol Removal Bus Tickets Badge (shown during active match when player owns >= 1 ticket)
+	busTicketsBadge = Instance.new("TextLabel")
+	busTicketsBadge.Name = "BusTicketsBadge"
+	busTicketsBadge.Size = UDim2.fromOffset(220, 36)
+	busTicketsBadge.AnchorPoint = Vector2.new(1, 0)
+	busTicketsBadge.Position = UDim2.new(1, -18, 0, 106)
+	busTicketsBadge.BackgroundColor3 = Color3.fromRGB(28, 38, 62)
+	busTicketsBadge.BackgroundTransparency = 0.08
+	busTicketsBadge.Font = Enum.Font.FredokaOne
+	busTicketsBadge.TextColor3 = Color3.fromRGB(255, 220, 85)
+	busTicketsBadge.TextSize = 14
+	busTicketsBadge.Text = "🚌 Bus Tickets: 0 [E on Patrol]"
+	busTicketsBadge.Visible = false
+	busTicketsBadge.Parent = screenGui
+	addCorner(busTicketsBadge, 10)
+	addStroke(busTicketsBadge, Color3.fromRGB(255, 195, 55), 2)
+
 	-- 3. Center-Top Reaction / Hazard Toast Banner
 	toastLabel = Instance.new("TextLabel")
 	toastLabel.Name = "ToastBanner"
@@ -436,6 +454,15 @@ function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
 	titleBadgeLabel.Text = string.format("🎖️ %s  |  🧥 %s%s", profile.EquippedTitle, profile.EquippedSkin, perkSuffix)
 end
 
+local function refreshBusTicketsBadge()
+	if not busTicketsBadge then
+		return
+	end
+	local count = tonumber(LocalPlayer:GetAttribute("Consumable_PatrolBusPass")) or 0
+	busTicketsBadge.Text = string.format("🚌 Bus Tickets: %d [E on Patrol]", count)
+	busTicketsBadge.Visible = (activeMatchId ~= nil) and (count > 0)
+end
+
 function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.MatchConfig)
 	if state.Status == "IntroCutscene" then
 		activeMatchId = state.MatchId
@@ -451,6 +478,7 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 		activeMatchId = state.MatchId
 		matchHudFrame.Visible = true
 		backToLobbyButton.Visible = true
+		refreshBusTicketsBadge()
 		tallyModal.Visible = false
 		pendingTally = nil
 
@@ -509,6 +537,7 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 		activeMatchId = nil
 		matchHudFrame.Visible = false
 		backToLobbyButton.Visible = false
+		refreshBusTicketsBadge()
 		self:SetNoiseHudHighlight(false)
 	end
 end
@@ -521,6 +550,7 @@ function UIController:ShowEndOfRoundTally(
 	activeMatchId = nil
 	matchHudFrame.Visible = false
 	backToLobbyButton.Visible = false
+	refreshBusTicketsBadge()
 	tallyModal.Visible = true
 
 	local isFailed = (state.Status == "Failed")
@@ -595,7 +625,10 @@ function UIController:Init()
 
 	Network.OnClientEvent("ProfileUpdated", function(profile: Types.PlayerProfile)
 		self:UpdateProfileHUD(profile)
+		refreshBusTicketsBadge()
 	end)
+
+	LocalPlayer:GetAttributeChangedSignal("Consumable_PatrolBusPass"):Connect(refreshBusTicketsBadge)
 
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState, config: Types.MatchConfig)
 		self:UpdateMatchHUD(state, config)
@@ -616,6 +649,7 @@ function UIController:Init()
 				activeMatchId = nil
 				matchHudFrame.Visible = false
 				backToLobbyButton.Visible = false
+				refreshBusTicketsBadge()
 				self:SetNoiseHudHighlight(false)
 				pendingTally = {
 					State = state,

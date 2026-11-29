@@ -41,6 +41,8 @@ local latestProfile: Types.PlayerProfile = {
 	EquippedPerk = "",
 	OwnedToys = {},
 	EquippedToy = "",
+	Consumables = {},
+	HasCompletedTutorial = false,
 }
 
 local shopGui: ScreenGui
@@ -95,6 +97,13 @@ local function getOrderedItems(category: Types.ShopCategory): { Types.ShopItemDe
 				table.insert(list, def)
 			end
 		end
+	elseif category == "Consumable" then
+		for _, id in ipairs(ShopConfig.ConsumableOrder) do
+			local def = ShopConfig.Consumables[id]
+			if def then
+				table.insert(list, def)
+			end
+		end
 	end
 	return list
 end
@@ -123,19 +132,25 @@ function ShopController:RenderShopItems()
 	end
 
 	local items = getOrderedItems(currentCategory)
+	local isConsumableTab = (currentCategory == "Consumable")
 	local ownedList: { string } = if currentCategory == "Skin"
 		then latestProfile.UnlockedSkins
 		elseif currentCategory == "Perk" then latestProfile.OwnedPerks
-		else latestProfile.OwnedToys
+		elseif currentCategory == "Toy" then latestProfile.OwnedToys
+		else {}
 
 	local equippedId: string = if currentCategory == "Skin"
 		then latestProfile.EquippedSkin
 		elseif currentCategory == "Perk" then latestProfile.EquippedPerk
-		else latestProfile.EquippedToy
+		elseif currentCategory == "Toy" then latestProfile.EquippedToy
+		else ""
 
 	for index, item in ipairs(items) do
-		local isOwned = hasEntry(ownedList, item.Id)
-		local isEquipped = (equippedId == item.Id)
+		local consumableCount = if isConsumableTab and latestProfile.Consumables
+			then (latestProfile.Consumables[item.Id] or 0)
+			else 0
+		local isOwned = if isConsumableTab then (consumableCount > 0) else hasEntry(ownedList, item.Id)
+		local isEquipped = (not isConsumableTab) and (equippedId == item.Id)
 		local meetsLevel = (latestProfile.Level >= item.RequiredLevel)
 		local canAfford = (latestProfile.CandyCanes >= item.PriceCandyCanes)
 
@@ -143,7 +158,7 @@ function ShopController:RenderShopItems()
 		card.Name = "ShopCard_" .. item.Id
 		card.Size = UDim2.new(1, -12, 0, 82)
 		card.LayoutOrder = index
-		card.BackgroundColor3 = if isEquipped
+		card.BackgroundColor3 = if isEquipped or (isConsumableTab and consumableCount > 0)
 			then Color3.fromRGB(28, 52, 48)
 			else Color3.fromRGB(26, 36, 58)
 		card.Parent = itemsScroll
@@ -168,7 +183,9 @@ function ShopController:RenderShopItems()
 		titleLabel.TextColor3 = item.AccentColor
 		titleLabel.TextSize = 18
 		titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-		titleLabel.Text = string.format("%s  (Lv. %d+)", item.DisplayName, item.RequiredLevel)
+		titleLabel.Text = if isConsumableTab
+			then string.format("%s  •  Owned: %d", item.DisplayName, consumableCount)
+			else string.format("%s  (Lv. %d+)", item.DisplayName, item.RequiredLevel)
 		titleLabel.Parent = card
 
 		local descLabel = Instance.new("TextLabel")
@@ -194,7 +211,20 @@ function ShopController:RenderShopItems()
 		actionBtn.Parent = card
 		addCorner(actionBtn, 10)
 
-		if isEquipped then
+		if isConsumableTab then
+			if not meetsLevel then
+				actionBtn.Text = string.format("🔒 LV. %d REQ", item.RequiredLevel)
+				actionBtn.BackgroundColor3 = Color3.fromRGB(85, 75, 95)
+			else
+				actionBtn.Text = string.format("🍬 BUY • %d", item.PriceCandyCanes)
+				actionBtn.BackgroundColor3 = if canAfford
+					then Color3.fromRGB(55, 185, 105)
+					else Color3.fromRGB(145, 65, 75)
+				actionBtn.Activated:Connect(function()
+					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+				end)
+			end
+		elseif isEquipped then
 			if currentCategory == "Skin" then
 				actionBtn.Text = "✅ EQUIPPED"
 				actionBtn.BackgroundColor3 = Color3.fromRGB(45, 155, 95)
@@ -317,7 +347,7 @@ function ShopController:BuildUI()
 		self:SetOpen(false)
 	end)
 
-	-- 3 Category Tabs
+	-- 4 Category Tabs
 	local tabsBar = Instance.new("Frame")
 	tabsBar.Size = UDim2.new(1, -36, 0, 40)
 	tabsBar.Position = UDim2.fromOffset(18, 76)
@@ -325,17 +355,18 @@ function ShopController:BuildUI()
 	tabsBar.Parent = shopModal
 
 	local tabConfigs: { { Category: Types.ShopCategory, Title: string } } = {
-		{ Category = "Skin", Title = "🧥 3D Skins & Outfits" },
-		{ Category = "Perk", Title = "⚡ Match Perks" },
-		{ Category = "Toy", Title = "🎉 Hub Fun Toys" },
+		{ Category = "Skin", Title = "🧥 3D Skins" },
+		{ Category = "Perk", Title = "⚡ Perks" },
+		{ Category = "Toy", Title = "🎉 Hub Toys" },
+		{ Category = "Consumable", Title = "🎟️ Match Items" },
 	}
 
 	for idx, tc in ipairs(tabConfigs) do
 		local tabBtn = Instance.new("TextButton")
-		tabBtn.Size = UDim2.new(0.32, 0, 1, 0)
-		tabBtn.Position = UDim2.new((idx - 1) * 0.34, 0, 0, 0)
+		tabBtn.Size = UDim2.new(0.24, 0, 1, 0)
+		tabBtn.Position = UDim2.new((idx - 1) * 0.253, 0, 0, 0)
 		tabBtn.Font = Enum.Font.FredokaOne
-		tabBtn.TextSize = 15
+		tabBtn.TextSize = 14
 		tabBtn.Text = tc.Title
 		tabBtn.Parent = tabsBar
 		addCorner(tabBtn, 10)

@@ -327,7 +327,7 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	if type(action) ~= "string" or type(category) ~= "string" or type(itemId) ~= "string" then
 		return
 	end
-	if category ~= "Skin" and category ~= "Perk" and category ~= "Toy" then
+	if category ~= "Skin" and category ~= "Perk" and category ~= "Toy" and category ~= "Consumable" then
 		return
 	end
 
@@ -351,6 +351,41 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 
 	local itemDef = ShopConfig.GetItem(category, itemId)
 	if not itemDef then
+		return
+	end
+
+	-- Stackable Consumable purchase flow (can be bought repeatedly)
+	if category == "Consumable" then
+		if profile.Level < itemDef.RequiredLevel then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				false,
+				string.format("Requires Squad Level %d!", itemDef.RequiredLevel)
+			)
+			return
+		end
+		if profile.CandyCanes < itemDef.PriceCandyCanes then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				false,
+				string.format("Need %d 🍬 Candy Canes!", itemDef.PriceCandyCanes)
+			)
+			return
+		end
+
+		profile.CandyCanes -= itemDef.PriceCandyCanes
+		local newCount = (profile.Consumables[itemId] or 0) + 1
+		profile.Consumables[itemId] = newCount
+		DataService:SyncProfile(player)
+
+		Network.FireClient(
+			"ShopFeedback",
+			player,
+			true,
+			string.format("Purchased %s %s! (Owned: %d)", itemDef.Icon, itemDef.DisplayName, newCount)
+		)
 		return
 	end
 

@@ -22,6 +22,7 @@ local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
 local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuilder"))
+local BusRemovalRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("BusRemovalRigBuilder"))
 
 local DataService = require(script.Parent.DataService)
 local ScoreService = require(script.Parent.ScoreService)
@@ -247,6 +248,302 @@ function MatchService:AddNoise(matchId: string, actor: Player?, noiseDelta: numb
 	end
 end
 
+local function isPlayerMemberOfMatch(match: ActiveMatch, player: Player): boolean
+	for _, member in ipairs(match.Players) do
+		if member == player then
+			return true
+		end
+	end
+	return false
+end
+
+--[[
+	Runs the 4-phase comedic 3D Bus + 3-Crew extraction animation to remove an Awake Parent patrol:
+	1. Express Bus drives down the street and brakes beside the shocked parent
+	2. Side door slides open and 3 crew members jog out to surround the parent
+	3. Crew hoists the flailing parent and carries them into the bus, then boards
+	4. Door closes and the bus accelerates away down the street before cleaning up
+]]
+local function playPatrolBusRemovalSequence(
+	match: ActiveMatch,
+	parentRig: Model,
+	parentRoot: BasePart,
+	leftHip: Weld?,
+	rightHip: Weld?,
+	leftShoulder: Weld?,
+	rightShoulder: Weld?,
+	statusLabel: TextLabel?
+)
+	local neighborhoodModel = match.Neighborhood.Model
+	if not neighborhoodModel or not neighborhoodModel.Parent or not parentRig.Parent or not parentRoot.Parent then
+		return
+	end
+
+	local baseOrigin = match.Neighborhood.BaseOrigin
+	local roadSurfaceY = baseOrigin.Y + 0.3
+	local crewY = roadSurfaceY + 3.05
+
+	local parentPos = parentRoot.Position
+	local doorSide = if parentPos.X <= baseOrigin.X then -1 else 1
+	local busX = if doorSide == -1
+		then math.clamp(parentPos.X + 9.6, baseOrigin.X - 6, baseOrigin.X + 11)
+		else math.clamp(parentPos.X - 9.6, baseOrigin.X - 11, baseOrigin.X + 6)
+
+	local bus = BusRemovalRigBuilder.BuildBusRig(neighborhoodModel, CFrame.new(busX, roadSurfaceY + 3.6, parentPos.Z + 115), doorSide)
+	local busY = roadSurfaceY + bus.RootHeightAboveRoad
+
+	-- Align the minivan's sliding side door directly opposite the patrol's Z position
+	local stopZ = parentPos.Z - bus.DoorLocalZ
+	local startZ = stopZ + 115
+	local departZ = stopZ - 135
+	bus.Root.CFrame = CFrame.new(busX, busY, startZ)
+	local wheelSpin = 0
+
+	if statusLabel and statusLabel.Parent then
+		statusLabel.Text = "😱 WAIT—WHAT IS THAT VAN?!"
+		statusLabel.BackgroundColor3 = Color3.fromRGB(235, 115, 30)
+	end
+
+	-- Turn the parent toward the bus and raise arms in surprise
+	local faceBusTarget = Vector3.new(busX, parentPos.Y, parentPos.Z)
+	if (faceBusTarget - parentPos).Magnitude > 0.1 then
+		parentRoot.CFrame = CFrame.lookAt(parentPos, faceBusTarget)
+	end
+	if leftHip then
+		leftHip.C0 = CFrame.new(-0.52, -2.05, 0)
+	end
+	if rightHip then
+		rightHip.C0 = CFrame.new(0.52, -2.05, 0)
+	end
+	if leftShoulder then
+		leftShoulder.C0 = CFrame.new(-1.5, 0.45, -0.25) * CFrame.Angles(math.rad(145), 0, math.rad(-18))
+	end
+	if rightShoulder then
+		rightShoulder.C0 = CFrame.new(1.5, 0.45, -0.25) * CFrame.Angles(math.rad(145), 0, math.rad(18))
+	end
+
+	-- PHASE 1: Bus drives in and brakes beside the patrol (1.6s)
+	local driveInDuration = 1.6
+	local elapsed = 0
+	local prevZ = startZ
+	while elapsed < driveInDuration do
+		if not bus.Root.Parent or not neighborhoodModel.Parent then
+			return
+		end
+		local dt = task.wait(0.03)
+		elapsed = math.min(driveInDuration, elapsed + dt)
+		local alpha = elapsed / driveInDuration
+		local eased = 1 - (1 - alpha) ^ 3
+		local currentZ = startZ + (stopZ - startZ) * eased
+		local deltaZ = prevZ - currentZ
+		prevZ = currentZ
+
+		-- Subtle brake nose-dip near the end of the stop
+		local brakePitch = if alpha > 0.72 then -math.sin(((alpha - 0.72) / 0.28) * math.pi) * math.rad(2.2) else 0
+		bus.Root.CFrame = CFrame.new(busX, busY, currentZ) * CFrame.Angles(brakePitch, 0, 0)
+
+		wheelSpin -= deltaZ / bus.WheelRadius
+		BusRemovalRigBuilder.SetBusWheelSpin(bus, wheelSpin)
+	end
+	bus.Root.CFrame = CFrame.new(busX, busY, stopZ)
+
+	-- PHASE 2: Sliding door opens & 3 army crew members exit and surround the patrol (1.3s)
+	local doorWorldZ = stopZ + bus.DoorLocalZ
+	local doorWorldPos = Vector3.new(busX + bus.DoorLocalX, crewY, doorWorldZ)
+	local doorStepPos = Vector3.new(busX + bus.DoorLocalX + doorSide * 1.9, crewY, doorWorldZ)
+
+	local crewTargets = {
+		Vector3.new(parentPos.X, crewY, parentPos.Z - 2.6),
+		Vector3.new(parentPos.X, crewY, parentPos.Z + 2.6),
+		Vector3.new(parentPos.X + doorSide * 2.3, crewY, parentPos.Z),
+	}
+
+	local doorOpenDuration = 0.35
+	elapsed = 0
+	while elapsed < doorOpenDuration do
+		if not bus.Root.Parent then
+			return
+		end
+		elapsed = math.min(doorOpenDuration, elapsed + task.wait(0.03))
+		BusRemovalRigBuilder.SetBusDoorOpen(bus, elapsed / doorOpenDuration)
+	end
+	BusRemovalRigBuilder.SetBusDoorOpen(bus, 1)
+
+	local crewList: { BusRemovalRigBuilder.BusCrewRig } = {}
+	for idx = 1, 3 do
+		local crew = BusRemovalRigBuilder.BuildCrewMemberRig(
+			"BusCrew_" .. tostring(idx),
+			idx,
+			CFrame.lookAt(doorWorldPos, crewTargets[idx]),
+			bus.Model
+		)
+		table.insert(crewList, crew)
+	end
+
+	local approachDuration = 1.05
+	elapsed = 0
+	while elapsed < approachDuration do
+		if not bus.Root.Parent then
+			return
+		end
+		local dt = task.wait(0.03)
+		elapsed = math.min(approachDuration, elapsed + dt)
+
+		for idx, crew in ipairs(crewList) do
+			local delayOffset = (idx - 1) * 0.14
+			local localAlpha = math.clamp((elapsed - delayOffset) / (approachDuration - 0.28), 0, 1)
+			local pos: Vector3
+			if localAlpha < 0.25 then
+				pos = doorWorldPos:Lerp(doorStepPos, localAlpha / 0.25)
+			else
+				pos = doorStepPos:Lerp(crewTargets[idx], (localAlpha - 0.25) / 0.75)
+			end
+			local lookTarget = if localAlpha < 0.92 then crewTargets[idx] else Vector3.new(parentPos.X, crewY, parentPos.Z)
+			if (lookTarget - pos).Magnitude > 0.1 then
+				crew.Root.CFrame = CFrame.lookAt(pos, Vector3.new(lookTarget.X, pos.Y, lookTarget.Z))
+			else
+				crew.Root.CFrame = CFrame.new(pos)
+			end
+			BusRemovalRigBuilder.SetCrewPose(crew, elapsed * 13 + idx, false)
+		end
+	end
+
+	-- PHASE 3: Crew lifts the flailing adult patrol and carries them into the bus (1.65s)
+	if statusLabel and statusLabel.Parent then
+		statusLabel.Text = "😵 PUT ME DOWN!!"
+		statusLabel.BackgroundColor3 = Color3.fromRGB(220, 40, 55)
+	end
+	if crewList[1] and crewList[1].StatusLabel then
+		(crewList[1].StatusLabel :: TextLabel).Text = "🚐 TARGET SECURED!"
+	end
+
+	local carryStartCenter = Vector3.new(parentPos.X, crewY, parentPos.Z)
+	local carryOffsets = {
+		Vector3.new(0, 0, -2.0),
+		Vector3.new(0, 0, 2.0),
+		Vector3.new(doorSide * 1.9, 0, 0),
+	}
+
+	local carryDuration = 1.4
+	elapsed = 0
+	while elapsed < carryDuration do
+		if not bus.Root.Parent then
+			return
+		end
+		local dt = task.wait(0.03)
+		elapsed = math.min(carryDuration, elapsed + dt)
+		local alpha = elapsed / carryDuration
+
+		local liftAlpha = math.clamp(alpha / 0.18, 0, 1)
+		local marchAlpha = math.clamp((alpha - 0.18) / 0.82, 0, 1)
+		local center = carryStartCenter:Lerp(doorWorldPos, marchAlpha)
+
+		for idx, crew in ipairs(crewList) do
+			local pos = center + carryOffsets[idx] * (1 - marchAlpha * 0.45)
+			local lookAtDoor = Vector3.new(doorWorldPos.X, pos.Y, doorWorldPos.Z)
+			if (lookAtDoor - pos).Magnitude > 0.15 then
+				crew.Root.CFrame = CFrame.lookAt(pos, lookAtDoor)
+			else
+				crew.Root.CFrame = CFrame.new(pos)
+			end
+			BusRemovalRigBuilder.SetCrewPose(crew, elapsed * 12 + idx, true)
+		end
+
+		if parentRig.Parent and parentRoot.Parent then
+			local hoistHeight = 0.95 + liftAlpha * 2.15
+			local wobble = math.sin(elapsed * 20) * math.rad(14)
+			local tilt = math.rad(80 * liftAlpha)
+			local carryCF = CFrame.new(center + Vector3.new(0, hoistHeight, 0))
+				* CFrame.Angles(tilt, 0, wobble)
+			parentRoot.CFrame = carryCF
+
+			-- Comedic flailing legs & arms while being carried
+			local flail = math.sin(elapsed * 24) * math.rad(42)
+			if leftHip then
+				leftHip.C0 = CFrame.new(-0.52, -2.05, 0) * CFrame.Angles(flail, 0, 0)
+			end
+			if rightHip then
+				rightHip.C0 = CFrame.new(0.52, -2.05, 0) * CFrame.Angles(-flail, 0, 0)
+			end
+			if leftShoulder then
+				leftShoulder.C0 = CFrame.new(-1.5, 0.35, 0) * CFrame.Angles(math.rad(135) + flail * 0.5, 0, 0)
+			end
+			if rightShoulder then
+				rightShoulder.C0 = CFrame.new(1.5, 0.35, 0) * CFrame.Angles(math.rad(135) - flail * 0.5, 0, 0)
+			end
+		end
+	end
+
+	-- Adult patrol is now loaded inside the bus!
+	if parentRig.Parent then
+		parentRig:Destroy()
+	end
+
+	-- Crew members hop inside the minivan cabin
+	local insideBusPos = Vector3.new(busX, crewY, doorWorldZ)
+	local boardDuration = 0.32
+	elapsed = 0
+	while elapsed < boardDuration do
+		if not bus.Root.Parent then
+			return
+		end
+		elapsed = math.min(boardDuration, elapsed + task.wait(0.03))
+		local alpha = elapsed / boardDuration
+		for idx, crew in ipairs(crewList) do
+			if crew.Root.Parent then
+				local pos = doorWorldPos:Lerp(insideBusPos, alpha)
+				crew.Root.CFrame = CFrame.new(pos)
+				BusRemovalRigBuilder.SetCrewPose(crew, elapsed * 14 + idx, false)
+			end
+		end
+	end
+	for _, crew in ipairs(crewList) do
+		if crew.Model.Parent then
+			crew.Model:Destroy()
+		end
+	end
+
+	-- PHASE 4: Door closes & Bus accelerates away down the street (1.9s)
+	local doorCloseDuration = 0.3
+	elapsed = 0
+	while elapsed < doorCloseDuration do
+		if not bus.Root.Parent then
+			return
+		end
+		elapsed = math.min(doorCloseDuration, elapsed + task.wait(0.03))
+		BusRemovalRigBuilder.SetBusDoorOpen(bus, 1 - (elapsed / doorCloseDuration))
+	end
+	BusRemovalRigBuilder.SetBusDoorOpen(bus, 0)
+
+	if bus.ExhaustEmitter and bus.ExhaustEmitter.Parent then
+		bus.ExhaustEmitter:Emit(22)
+	end
+
+	local driveOutDuration = 1.65
+	elapsed = 0
+	prevZ = stopZ
+	while elapsed < driveOutDuration do
+		if not bus.Root.Parent then
+			return
+		end
+		local dt = task.wait(0.03)
+		elapsed = math.min(driveOutDuration, elapsed + dt)
+		local alpha = elapsed / driveOutDuration
+		local eased = alpha ^ 2.35
+		local currentZ = stopZ + (departZ - stopZ) * eased
+		local deltaZ = prevZ - currentZ
+		prevZ = currentZ
+
+		bus.Root.CFrame = CFrame.new(busX, busY, currentZ)
+		wheelSpin -= deltaZ / bus.WheelRadius
+		BusRemovalRigBuilder.SetBusWheelSpin(bus, wheelSpin)
+	end
+
+	if bus.Model.Parent then
+		bus.Model:Destroy()
+	end
+end
+
 --[[
 	Spawns difficulty-based neighborhood hazards:
 	- Awake Roaming Parents (articulated 3D adults carrying a SpotLight flashlight)
@@ -275,7 +572,66 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 			local leftHip = parentRoot:FindFirstChild("LeftHipWeld") :: Weld?
 			local rightHip = parentRoot:FindFirstChild("RightHipWeld") :: Weld?
 			local leftShoulder = parentRoot:FindFirstChild("LeftShoulderWeld") :: Weld?
+			local rightShoulder = parentRoot:FindFirstChild("RightShoulderWeld") :: Weld?
 			local statusLabel = parentRig:FindFirstChild("StatusLabel", true) :: TextLabel?
+			local removePrompt = parentRoot:FindFirstChild("PatrolRemovePrompt") :: ProximityPrompt?
+
+			local isRemoving = false
+
+			if removePrompt then
+				removePrompt.Triggered:Connect(function(triggerPlayer: Player)
+					if isRemoving or match.State.Status ~= "Active" then
+						return
+					end
+					if not isPlayerMemberOfMatch(match, triggerPlayer) then
+						return
+					end
+					if not parentRig.Parent or not parentRoot.Parent then
+						return
+					end
+
+					-- Server-side proximity check
+					local char = triggerPlayer.Character
+					local plrRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if not plrRoot or (plrRoot.Position - parentRoot.Position).Magnitude > 24 then
+						return
+					end
+
+					-- Verify & consume 1 Patrol Removal Bus Ticket
+					if not DataService:ConsumeItem(triggerPlayer, "PatrolBusPass") then
+						Network.FireClient(
+							"HazardAlert",
+							triggerPlayer,
+							"🚌 You need a Patrol Removal Bus Ticket! Buy one in the Shop (1 🍬)."
+						)
+						return
+					end
+
+					-- Lock patrol immediately before yielding so it cannot spot players or double-trigger
+					isRemoving = true
+					removePrompt.Enabled = false
+
+					Network.FireClients(
+						"HazardAlert",
+						match.Players,
+						string.format("🚌 %s called the Express Bus on an Awake Parent!", triggerPlayer.DisplayName)
+					)
+
+					local removalThread = task.spawn(function()
+						playPatrolBusRemovalSequence(
+							match,
+							parentRig,
+							parentRoot,
+							leftHip,
+							rightHip,
+							leftShoulder,
+							rightShoulder,
+							statusLabel
+						)
+					end)
+					table.insert(match.HazardThreads, removalThread)
+				end)
+			end
 
 			local thread = task.spawn(function()
 				local t = i * 1.3
@@ -283,7 +639,7 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 				local alertUntil = 0
 				local prevPos = startPos
 
-				while match.State.Status == "Active" and parentRig.Parent and parentRoot.Parent do
+				while not isRemoving and match.State.Status == "Active" and parentRig.Parent and parentRoot.Parent do
 					t += 0.045
 					local alpha = (math.sin(t) + 1) / 2
 					local pos = startPos:Lerp(endPos, alpha)

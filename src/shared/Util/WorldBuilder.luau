@@ -593,7 +593,7 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	local signBoard = makePart({
 		Name = "WelcomeSign",
 		Size = Vector3.new(54, 11, 2),
-		CFrame = CFrame.new(wsCenter + Vector3.new(0, 31, 8)),
+		CFrame = CFrame.new(wsCenter + Vector3.new(0, 32.5, 8)),
 		Color = Color3.fromRGB(25, 38, 62),
 		Material = Enum.Material.WoodPlanks,
 		Parent = workshopModel,
@@ -669,19 +669,19 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 		})
 		pad:SetAttribute("StationId", info.Id)
 
-		-- Portal Pillars & Canopy Roof
+		-- Portal Pillars (from PartyPad top Y = 1.2 to Y = 13.0) & Header Board flush on top
 		makePart({
 			Name = "LeftPillar",
-			Size = Vector3.new(2.5, 16, 2.5),
-			CFrame = CFrame.new(center + Vector3.new(-10.5, 8, -10.5)),
+			Size = Vector3.new(2.5, 11.8, 2.5),
+			CFrame = CFrame.new(center + Vector3.new(-10.5, 7.1, -10.5)),
 			Color = Color3.fromRGB(200, 40, 50),
 			Material = Enum.Material.SmoothPlastic,
 			Parent = stationModel,
 		})
 		makePart({
 			Name = "RightPillar",
-			Size = Vector3.new(2.5, 16, 2.5),
-			CFrame = CFrame.new(center + Vector3.new(10.5, 8, -10.5)),
+			Size = Vector3.new(2.5, 11.8, 2.5),
+			CFrame = CFrame.new(center + Vector3.new(10.5, 7.1, -10.5)),
 			Color = Color3.fromRGB(200, 40, 50),
 			Material = Enum.Material.SmoothPlastic,
 			Parent = stationModel,
@@ -690,7 +690,7 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 		local headerPart = makePart({
 			Name = "StationBoard",
 			Size = Vector3.new(25, 7.5, 1.6),
-			CFrame = CFrame.new(center + Vector3.new(0, 14.5, -10.5)),
+			CFrame = CFrame.new(center + Vector3.new(0, 16.75, -10.5)),
 			Color = Color3.fromRGB(25, 35, 55),
 			Parent = stationModel,
 		})
@@ -761,8 +761,8 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	})
 	makePart({
 		Name = "ShopBackWall",
-		Size = Vector3.new(34, 15, 2),
-		CFrame = shopCF * CFrame.new(0, 8.5, 11),
+		Size = Vector3.new(34, 14.2, 2),
+		CFrame = shopCF * CFrame.new(0, 8.3, 11),
 		Color = Color3.fromRGB(175, 52, 55),
 		Material = Enum.Material.WoodPlanks,
 		Parent = shopModel,
@@ -770,7 +770,7 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	makePart({
 		Name = "ShopCounter",
 		Size = Vector3.new(26, 4.2, 3.5),
-		CFrame = shopCF * CFrame.new(0, 3.2, -3.5),
+		CFrame = shopCF * CFrame.new(0, 3.3, -3.5),
 		Color = Color3.fromRGB(120, 75, 45),
 		Material = Enum.Material.Wood,
 		Parent = shopModel,
@@ -787,7 +787,7 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	local shopSign = makePart({
 		Name = "ShopSignBoard",
 		Size = Vector3.new(30, 5.5, 1.4),
-		CFrame = shopCF * CFrame.new(0, 14.5, -12.5),
+		CFrame = shopCF * CFrame.new(0, 20.35, -12.5),
 		Color = Color3.fromRGB(28, 38, 64),
 		Parent = shopModel,
 	})
@@ -890,36 +890,48 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 		Parent = practiceModel,
 	})
 
-	-- Split-Rail Timber Corral Fences around the Practice Yard
+	-- Split-Rail Timber Corral Fences around the Practice Yard (flush on PracticeFloor top Y = 0.6)
 	makePart({
 		Name = "BackFence",
 		Size = Vector3.new(38, 3.5, 1.2),
-		CFrame = yardCF * CFrame.new(0, 2, 14.4),
+		CFrame = yardCF * CFrame.new(0, 2.35, 14.4),
 		Color = Color3.fromRGB(130, 85, 50),
 		Material = Enum.Material.WoodPlanks,
 		Parent = practiceModel,
 	})
 	makePart({
 		Name = "LeftFence",
-		Size = Vector3.new(1.2, 3.5, 30),
-		CFrame = yardCF * CFrame.new(-18.4, 2, 0),
+		Size = Vector3.new(1.2, 3.5, 28.8),
+		CFrame = yardCF * CFrame.new(-18.4, 2.35, -0.6),
 		Color = Color3.fromRGB(130, 85, 50),
 		Material = Enum.Material.WoodPlanks,
 		Parent = practiceModel,
 	})
 	makePart({
 		Name = "RightFence",
-		Size = Vector3.new(1.2, 3.5, 30),
-		CFrame = yardCF * CFrame.new(18.4, 2, 0),
+		Size = Vector3.new(1.2, 3.5, 28.8),
+		CFrame = yardCF * CFrame.new(18.4, 2.35, -0.6),
 		Color = Color3.fromRGB(130, 85, 50),
 		Material = Enum.Material.WoodPlanks,
 		Parent = practiceModel,
 	})
 
+	-- Signposts supporting PracticeYardSign cleanly above BackFence
+	for _, postX in ipairs({ -12, 12 }) do
+		makePart({
+			Name = "PracticeSignPost",
+			Size = Vector3.new(1.1, 5.9, 1.1),
+			CFrame = yardCF * CFrame.new(postX, 7.05, 14.4),
+			Color = Color3.fromRGB(115, 74, 44),
+			Material = Enum.Material.Wood,
+			Parent = practiceModel,
+		})
+	end
+
 	local yardSign = makePart({
 		Name = "PracticeYardSign",
 		Size = Vector3.new(32, 6, 1.4),
-		CFrame = yardCF * CFrame.new(0, 13, 14),
+		CFrame = yardCF * CFrame.new(0, 13.0, 14.4),
 		Color = Color3.fromRGB(25, 38, 60),
 		Parent = practiceModel,
 	})
@@ -1935,6 +1947,17 @@ function WorldBuilder.BuildRoamingParentRig(parentName: string, spawnCFrame: CFr
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = lbl
+
+	-- ProximityPrompt for summoning the Patrol Removal Express Bus ([E])
+	local removePrompt = Instance.new("ProximityPrompt")
+	removePrompt.Name = "PatrolRemovePrompt"
+	removePrompt.ObjectText = "Awake Parent Patrol"
+	removePrompt.ActionText = "Call Removal Bus [🚌]"
+	removePrompt.KeyboardKeyCode = Enum.KeyCode.E
+	removePrompt.HoldDuration = 0
+	removePrompt.MaxActivationDistance = 18
+	removePrompt.RequiresLineOfSight = false
+	removePrompt.Parent = hrp
 
 	rig.PrimaryPart = hrp
 	rig.Parent = parent
