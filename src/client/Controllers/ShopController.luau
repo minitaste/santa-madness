@@ -1,14 +1,10 @@
 --!strict
 --[[
 	ShopController.luau
-	Client controller for the North Pole Outfitter, Candy Cane Shop & Robux Store:
+	Festive Roblox Tile-Grid Shop for the North Pole Outfitter & Robux Store:
 	- Opens via Quartermaster Barnaby's ProximityPrompt ("ShopOpenPrompt"), Top-Left "🛒 SHOP [B]", or KeyCode.B
-	- Features 5 Category Tabs:
-	  1. 🧥 Skins (Candy Skins + Robux-Exclusive Aura Skins)
-	  2. ⚡ Perks (5 Candy Perks + 3 Robux-Only Perks + 2nd Perk Slot Banner)
-	  3. 🎉 Hub Toys
-	  4. 🎟️ Match Items (Candy Sleepy Dog Biscuits + Robux-Only Patrol Bus Tickets)
-	  5. 💎 Robux Store (VIP Pass, Dual Perk Harness, Robux Perks, Candy Packs & 5-Packs)
+	- 5 Chunky Category Tabs: Skins, Perks, Toys, Items, Robux
+	- 3-Column Item Tiles with hover Info Strip (2-Column Featured Cards for Robux Store)
 ]]
 
 local Players = game:GetService("Players")
@@ -24,6 +20,10 @@ local Network = require(Shared:WaitForChild("Network"))
 local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 
+local ClientFolder = script.Parent.Parent
+local UIFolder = ClientFolder:WaitForChild("UI")
+local UITheme = require(UIFolder:WaitForChild("UITheme"))
+local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
 local UIController = require(script.Parent.UIController)
 
 local ShopController = {}
@@ -51,24 +51,16 @@ local latestProfile: Types.PlayerProfile = {
 }
 
 local shopGui: ScreenGui
-local openShopTopButton: TextButton
-local shopModal: Frame
-local balanceLabel: TextLabel
-local tabButtons: { [Types.ShopCategory]: TextButton } = {}
+local openShopTopBtn: UIComponents.TactileButton
+local shopModal: UIComponents.ModalHandle
+local balancePillLabel: TextLabel
+local tabButtons: { [Types.ShopCategory]: UIComponents.TactileButton } = {}
+local perkSlotBar: Frame
+local perkSlotText: TextLabel
+local perkUnlockBtn: UIComponents.TactileButton
+local perkDualBadge: TextLabel
 local itemsScroll: ScrollingFrame
-
-local function addCorner(parent: GuiObject, radius: number)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = parent
-end
-
-local function addStroke(parent: GuiObject, color: Color3, thickness: number)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.Parent = parent
-end
+local infoStripLabel: TextLabel
 
 local function hasEntry(list: { string }, value: string): boolean
 	for _, item in ipairs(list) do
@@ -113,28 +105,30 @@ local function getOrderedItems(category: Types.ShopCategory): { Types.ShopItemDe
 	return list
 end
 
-local function renderRobuxStoreCards(): number
-	local layoutOrder = 0
-	local totalHeight = 0
-
-	local function addSectionHeader(text: string)
-		layoutOrder += 1
-		local header = Instance.new("TextLabel")
-		header.Name = "SectionHeader_" .. tostring(layoutOrder)
-		header.Size = UDim2.new(1, -12, 0, 26)
-		header.LayoutOrder = layoutOrder
-		header.BackgroundTransparency = 1
-		header.Font = Enum.Font.FredokaOne
-		header.TextColor3 = Color3.fromRGB(255, 225, 105)
-		header.TextSize = 16
-		header.TextXAlignment = Enum.TextXAlignment.Left
-		header.Text = text
-		header.Parent = itemsScroll
-		totalHeight += 36
+local function setInfoText(text: string)
+	if infoStripLabel then
+		infoStripLabel.Text = text
 	end
+end
+
+local function clearScrollItems()
+	for _, child in ipairs(itemsScroll:GetChildren()) do
+		if child:IsA("GuiObject") or child:IsA("UILayout") then
+			child:Destroy()
+		end
+	end
+end
+
+local function renderRobuxStoreGrid()
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.new(0.5, -8, 0, 126)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = itemsScroll
+
+	local layoutOrder = 0
 
 	-- 1. Permanent GamePasses
-	addSectionHeader("👑 PERMANENT GAMEPASSES & ROBUX-EXCLUSIVE PERKS")
 	for _, passKey in ipairs(MonetizationConfig.GamePassOrder) do
 		local passDef = MonetizationConfig.GamePasses[passKey]
 		if passDef then
@@ -142,146 +136,156 @@ local function renderRobuxStoreCards(): number
 			local isOwned = latestProfile.OwnedGamePasses[passKey] == true
 
 			local card = Instance.new("Frame")
-			card.Name = "PassCard_" .. passKey
-			card.Size = UDim2.new(1, -12, 0, 84)
+			card.Name = "PassTile_" .. passKey
 			card.LayoutOrder = layoutOrder
-			card.BackgroundColor3 = if isOwned then Color3.fromRGB(28, 52, 48) else Color3.fromRGB(30, 32, 62)
+			card.BackgroundColor3 = if isOwned then Color3.fromRGB(224, 248, 232) else UITheme.Colors.CardCream
 			card.Parent = itemsScroll
-			addCorner(card, 12)
-			addStroke(card, passDef.AccentColor, if isOwned then 2.5 else 1.8)
+			UIComponents.ApplyCorner(card, 14)
+			UIComponents.ApplyStroke(card, if isOwned then UITheme.Colors.HeaderGreen else UITheme.Colors.Outline, 2.5)
 
-			local iconLabel = Instance.new("TextLabel")
-			iconLabel.Size = UDim2.fromOffset(58, 58)
-			iconLabel.Position = UDim2.fromOffset(12, 13)
-			iconLabel.BackgroundColor3 = Color3.fromRGB(18, 22, 44)
-			iconLabel.Font = Enum.Font.FredokaOne
-			iconLabel.TextSize = 30
-			iconLabel.Text = passDef.Icon
-			iconLabel.Parent = card
-			addCorner(iconLabel, 10)
+			-- Icon Stage
+			local iconBg = Instance.new("Frame")
+			iconBg.Size = UDim2.fromOffset(58, 58)
+			iconBg.Position = UDim2.fromOffset(10, 10)
+			iconBg.BackgroundColor3 = UITheme.Colors.PanelBg
+			iconBg.Parent = card
+			UIComponents.ApplyCorner(iconBg, 12)
+			UIComponents.ApplyStroke(iconBg, passDef.AccentColor, 2.5)
 
-			local badgeSuffix = if passDef.BadgeText then "  [" .. passDef.BadgeText .. "]" else ""
-			local titleLabel = Instance.new("TextLabel")
-			titleLabel.Size = UDim2.new(1, -245, 0, 26)
-			titleLabel.Position = UDim2.fromOffset(82, 10)
-			titleLabel.BackgroundTransparency = 1
-			titleLabel.Font = Enum.Font.FredokaOne
-			titleLabel.TextColor3 = passDef.AccentColor
-			titleLabel.TextSize = 17
-			titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-			titleLabel.Text = passDef.DisplayName .. badgeSuffix
-			titleLabel.Parent = card
+			local iconLbl = Instance.new("TextLabel")
+			iconLbl.Size = UDim2.fromScale(1, 1)
+			iconLbl.BackgroundTransparency = 1
+			iconLbl.Font = UITheme.Fonts.Display
+			iconLbl.TextSize = 30
+			iconLbl.Text = passDef.Icon
+			iconLbl.Parent = iconBg
 
-			local descLabel = Instance.new("TextLabel")
-			descLabel.Size = UDim2.new(1, -245, 0, 42)
-			descLabel.Position = UDim2.fromOffset(82, 34)
-			descLabel.BackgroundTransparency = 1
-			descLabel.Font = Enum.Font.GothamMedium
-			descLabel.TextColor3 = Color3.fromRGB(220, 232, 255)
-			descLabel.TextSize = 12
-			descLabel.TextWrapped = true
-			descLabel.TextXAlignment = Enum.TextXAlignment.Left
-			descLabel.TextYAlignment = Enum.TextYAlignment.Top
-			descLabel.Text = passDef.Description
-			descLabel.Parent = card
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(1, -82, 0, 24)
+			nameLbl.Position = UDim2.fromOffset(76, 10)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Font = UITheme.Fonts.Display
+			nameLbl.TextColor3 = UITheme.Colors.TextDark
+			nameLbl.TextSize = 16
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.Text = passDef.DisplayName
+			nameLbl.Parent = card
 
-			local buyBtn = Instance.new("TextButton")
-			buyBtn.Size = UDim2.fromOffset(142, 44)
-			buyBtn.AnchorPoint = Vector2.new(1, 0.5)
-			buyBtn.Position = UDim2.new(1, -14, 0.5, 0)
-			buyBtn.Font = Enum.Font.FredokaOne
-			buyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			buyBtn.TextSize = 15
-			buyBtn.Parent = card
-			addCorner(buyBtn, 10)
+			local badgeLbl = Instance.new("TextLabel")
+			badgeLbl.Size = UDim2.new(1, -82, 0, 32)
+			badgeLbl.Position = UDim2.fromOffset(76, 34)
+			badgeLbl.BackgroundTransparency = 1
+			badgeLbl.Font = UITheme.Fonts.Body
+			badgeLbl.TextColor3 = UITheme.Colors.TextMutedDark
+			badgeLbl.TextSize = 11
+			badgeLbl.TextWrapped = true
+			badgeLbl.TextXAlignment = Enum.TextXAlignment.Left
+			badgeLbl.TextYAlignment = Enum.TextYAlignment.Top
+			badgeLbl.Text = passDef.BadgeText or "Permanent Pass"
+			badgeLbl.Parent = card
 
-			if isOwned then
-				buyBtn.Text = "✅ OWNED"
-				buyBtn.BackgroundColor3 = Color3.fromRGB(45, 155, 95)
-			else
-				buyBtn.Text = string.format("💎 %d R$", passDef.PriceRobux)
-				buyBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 95)
-				addStroke(buyBtn, Color3.fromRGB(160, 255, 195), 1.5)
-				buyBtn.Activated:Connect(function()
+			local buyBtn = UIComponents.CreateButton({
+				Name = "BuyPassBtn",
+				Text = if isOwned then "✅ OWNED" else string.format("💎 %d R$", passDef.PriceRobux),
+				Size = UDim2.new(1, -20, 0, 38),
+				AnchorPoint = Vector2.new(0.5, 1),
+				Position = UDim2.new(0.5, 0, 1, -8),
+				Style = if isOwned then "Slate" else "Green",
+				TextSize = 15,
+				LipHeight = 4,
+				Parent = card,
+			})
+			if not isOwned then
+				buyBtn.Button.Activated:Connect(function()
 					Network.FireServer("MonetizationAction", "GamePass", passKey)
 				end)
 			end
-			totalHeight += 94
+
+			card.MouseEnter:Connect(function()
+				setInfoText(string.format("%s %s — %s", passDef.Icon, passDef.DisplayName, passDef.Description))
+			end)
 		end
 	end
 
-	-- 2. Consumable Bundles & Candy Cane Packs
-	addSectionHeader("🍬 CANDY CANE PACKS & ROBUX CONSUMABLE BUNDLES")
+	-- 2. DevProducts (Candy Packs & Bundles)
 	for _, prodKey in ipairs(MonetizationConfig.DevProductOrder) do
 		local prodDef = MonetizationConfig.DevProducts[prodKey]
 		if prodDef then
 			layoutOrder += 1
 
 			local card = Instance.new("Frame")
-			card.Name = "ProdCard_" .. prodKey
-			card.Size = UDim2.new(1, -12, 0, 80)
+			card.Name = "ProdTile_" .. prodKey
 			card.LayoutOrder = layoutOrder
-			card.BackgroundColor3 = Color3.fromRGB(26, 36, 58)
+			card.BackgroundColor3 = UITheme.Colors.CardCream
 			card.Parent = itemsScroll
-			addCorner(card, 12)
-			addStroke(card, prodDef.AccentColor, 1.6)
+			UIComponents.ApplyCorner(card, 14)
+			UIComponents.ApplyStroke(card, UITheme.Colors.Outline, 2.5)
 
-			local iconLabel = Instance.new("TextLabel")
-			iconLabel.Size = UDim2.fromOffset(56, 56)
-			iconLabel.Position = UDim2.fromOffset(12, 12)
-			iconLabel.BackgroundColor3 = Color3.fromRGB(18, 25, 42)
-			iconLabel.Font = Enum.Font.FredokaOne
-			iconLabel.TextSize = 28
-			iconLabel.Text = prodDef.Icon
-			iconLabel.Parent = card
-			addCorner(iconLabel, 10)
+			local iconBg = Instance.new("Frame")
+			iconBg.Size = UDim2.fromOffset(58, 58)
+			iconBg.Position = UDim2.fromOffset(10, 10)
+			iconBg.BackgroundColor3 = UITheme.Colors.PanelBg
+			iconBg.Parent = card
+			UIComponents.ApplyCorner(iconBg, 12)
+			UIComponents.ApplyStroke(iconBg, prodDef.AccentColor, 2.5)
 
-			local badgeSuffix = if prodDef.BadgeText then "  •  " .. prodDef.BadgeText else ""
-			local titleLabel = Instance.new("TextLabel")
-			titleLabel.Size = UDim2.new(1, -245, 0, 26)
-			titleLabel.Position = UDim2.fromOffset(80, 10)
-			titleLabel.BackgroundTransparency = 1
-			titleLabel.Font = Enum.Font.FredokaOne
-			titleLabel.TextColor3 = prodDef.AccentColor
-			titleLabel.TextSize = 17
-			titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-			titleLabel.Text = prodDef.DisplayName .. badgeSuffix
-			titleLabel.Parent = card
+			local iconLbl = Instance.new("TextLabel")
+			iconLbl.Size = UDim2.fromScale(1, 1)
+			iconLbl.BackgroundTransparency = 1
+			iconLbl.Font = UITheme.Fonts.Display
+			iconLbl.TextSize = 28
+			iconLbl.Text = prodDef.Icon
+			iconLbl.Parent = iconBg
 
-			local descLabel = Instance.new("TextLabel")
-			descLabel.Size = UDim2.new(1, -245, 0, 38)
-			descLabel.Position = UDim2.fromOffset(80, 34)
-			descLabel.BackgroundTransparency = 1
-			descLabel.Font = Enum.Font.GothamMedium
-			descLabel.TextColor3 = Color3.fromRGB(215, 232, 250)
-			descLabel.TextSize = 12
-			descLabel.TextWrapped = true
-			descLabel.TextXAlignment = Enum.TextXAlignment.Left
-			descLabel.TextYAlignment = Enum.TextYAlignment.Top
-			descLabel.Text = prodDef.Description
-			descLabel.Parent = card
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(1, -82, 0, 24)
+			nameLbl.Position = UDim2.fromOffset(76, 10)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Font = UITheme.Fonts.Display
+			nameLbl.TextColor3 = UITheme.Colors.TextDark
+			nameLbl.TextSize = 16
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.Text = prodDef.DisplayName
+			nameLbl.Parent = card
 
-			local buyBtn = Instance.new("TextButton")
-			buyBtn.Size = UDim2.fromOffset(142, 44)
-			buyBtn.AnchorPoint = Vector2.new(1, 0.5)
-			buyBtn.Position = UDim2.new(1, -14, 0.5, 0)
-			buyBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 95)
-			buyBtn.Font = Enum.Font.FredokaOne
-			buyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			buyBtn.TextSize = 15
-			buyBtn.Text = string.format("💎 BUY • %d R$", prodDef.PriceRobux)
-			buyBtn.Parent = card
-			addCorner(buyBtn, 10)
-			addStroke(buyBtn, Color3.fromRGB(160, 255, 195), 1.5)
+			local badgeLbl = Instance.new("TextLabel")
+			badgeLbl.Size = UDim2.new(1, -82, 0, 32)
+			badgeLbl.Position = UDim2.fromOffset(76, 34)
+			badgeLbl.BackgroundTransparency = 1
+			badgeLbl.Font = UITheme.Fonts.Body
+			badgeLbl.TextColor3 = UITheme.Colors.TextMutedDark
+			badgeLbl.TextSize = 11
+			badgeLbl.TextWrapped = true
+			badgeLbl.TextXAlignment = Enum.TextXAlignment.Left
+			badgeLbl.TextYAlignment = Enum.TextYAlignment.Top
+			badgeLbl.Text = prodDef.BadgeText or "Consumable Pack"
+			badgeLbl.Parent = card
 
-			buyBtn.Activated:Connect(function()
+			local buyBtn = UIComponents.CreateButton({
+				Name = "BuyProdBtn",
+				Text = string.format("💎 %d R$", prodDef.PriceRobux),
+				Size = UDim2.new(1, -20, 0, 38),
+				AnchorPoint = Vector2.new(0.5, 1),
+				Position = UDim2.new(0.5, 0, 1, -8),
+				Style = "Gold",
+				TextSize = 15,
+				LipHeight = 4,
+				Parent = card,
+			})
+			buyBtn.Button.Activated:Connect(function()
 				Network.FireServer("MonetizationAction", "DevProduct", prodKey)
 			end)
-			totalHeight += 90
+
+			card.MouseEnter:Connect(function()
+				setInfoText(string.format("%s %s — %s", prodDef.Icon, prodDef.DisplayName, prodDef.Description))
+			end)
 		end
 	end
 
-	return totalHeight + 16
+	local rows = math.ceil(layoutOrder / 2)
+	itemsScroll.CanvasSize = UDim2.fromOffset(0, rows * 136 + 12)
 end
 
 function ShopController:RenderShopItems()
@@ -289,105 +293,48 @@ function ShopController:RenderShopItems()
 		return
 	end
 
-	local vipTag = if latestProfile.OwnedGamePasses.VIPNorthPolePass then "   •   👑 VIP (2x 🍬)" else ""
-	balanceLabel.Text = string.format(
-		"🍬 %d Candy Canes   •   ⭐ Squad Lv. %d%s",
-		latestProfile.CandyCanes,
-		latestProfile.Level,
-		vipTag
-	)
+	local vipTag = if latestProfile.OwnedGamePasses.VIPNorthPolePass then " 👑" else ""
+	balancePillLabel.Text = string.format("🍬 %d%s", latestProfile.CandyCanes, vipTag)
 
-	for cat, btn in pairs(tabButtons) do
+	for cat, tBtn in pairs(tabButtons) do
 		local isSelected = (cat == currentCategory)
 		if cat == "RobuxStore" then
-			btn.BackgroundColor3 = if isSelected
-				then Color3.fromRGB(45, 185, 110)
-				else Color3.fromRGB(28, 62, 52)
-			btn.TextColor3 = if isSelected
-				then Color3.fromRGB(255, 255, 255)
-				else Color3.fromRGB(160, 255, 200)
+			tBtn:SetStyle(if isSelected then "Green" else "Pine")
 		else
-			btn.BackgroundColor3 = if isSelected
-				then Color3.fromRGB(220, 155, 45)
-				else Color3.fromRGB(32, 46, 72)
-			btn.TextColor3 = if isSelected
-				then Color3.fromRGB(255, 255, 255)
-				else Color3.fromRGB(190, 215, 245)
+			tBtn:SetStyle(if isSelected then "Gold" else "Pine")
 		end
 	end
 
-	for _, child in ipairs(itemsScroll:GetChildren()) do
-		if child:IsA("GuiObject") then
-			child:Destroy()
-		end
+	-- Perk Slot Header Strip (only visible on Perk tab)
+	local showPerkBar = (currentCategory == "Perk")
+	perkSlotBar.Visible = showPerkBar
+	if showPerkBar then
+		local maxSlots = if latestProfile.OwnedGamePasses.DualPerkHarness then 2 else 1
+		local equippedCount = #latestProfile.EquippedPerks
+		perkSlotText.Text = string.format("⚡ Perk Slots: %d / %d", equippedCount, maxSlots)
+		perkUnlockBtn.Container.Visible = (maxSlots < 2)
+		perkDualBadge.Visible = (maxSlots >= 2)
+		itemsScroll.Position = UDim2.fromOffset(4, 96)
+		itemsScroll.Size = UDim2.new(1, -8, 1, -138)
+	else
+		itemsScroll.Position = UDim2.fromOffset(4, 52)
+		itemsScroll.Size = UDim2.new(1, -8, 1, -94)
 	end
+
+	clearScrollItems()
+	setInfoText("Hover an item to inspect its effect!")
 
 	if currentCategory == "RobuxStore" then
-		local canvasH = renderRobuxStoreCards()
-		itemsScroll.CanvasSize = UDim2.fromOffset(0, canvasH)
+		renderRobuxStoreGrid()
 		return
 	end
 
-	local totalCanvasHeight = 12
-	local layoutOffset = 0
-
-	-- Perk Loadout Banner showing 1/1 or X/2 Perk Slots + quick 2nd Slot unlock
-	if currentCategory == "Perk" then
-		local maxSlots = if latestProfile.OwnedGamePasses.DualPerkHarness then 2 else 1
-		local equippedCount = #latestProfile.EquippedPerks
-
-		local slotBanner = Instance.new("Frame")
-		slotBanner.Name = "PerkSlotBanner"
-		slotBanner.Size = UDim2.new(1, -12, 0, 48)
-		slotBanner.LayoutOrder = 0
-		slotBanner.BackgroundColor3 = Color3.fromRGB(24, 38, 66)
-		slotBanner.Parent = itemsScroll
-		addCorner(slotBanner, 10)
-		addStroke(slotBanner, Color3.fromRGB(115, 215, 255), 1.5)
-
-		local slotText = Instance.new("TextLabel")
-		slotText.Size = UDim2.new(1, -210, 1, 0)
-		slotText.Position = UDim2.fromOffset(14, 0)
-		slotText.BackgroundTransparency = 1
-		slotText.Font = Enum.Font.FredokaOne
-		slotText.TextColor3 = Color3.fromRGB(185, 235, 255)
-		slotText.TextSize = 15
-		slotText.TextXAlignment = Enum.TextXAlignment.Left
-		slotText.Text = string.format("⚡ Active Perk Slots: %d / %d", equippedCount, maxSlots)
-		slotText.Parent = slotBanner
-
-		if maxSlots < 2 then
-			local unlockSlotBtn = Instance.new("TextButton")
-			unlockSlotBtn.Size = UDim2.fromOffset(190, 34)
-			unlockSlotBtn.AnchorPoint = Vector2.new(1, 0.5)
-			unlockSlotBtn.Position = UDim2.new(1, -10, 0.5, 0)
-			unlockSlotBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 95)
-			unlockSlotBtn.Font = Enum.Font.FredokaOne
-			unlockSlotBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			unlockSlotBtn.TextSize = 13
-			unlockSlotBtn.Text = "🎒 +2nd Slot • 149 R$"
-			unlockSlotBtn.Parent = slotBanner
-			addCorner(unlockSlotBtn, 8)
-			unlockSlotBtn.Activated:Connect(function()
-				Network.FireServer("MonetizationAction", "GamePass", "DualPerkHarness")
-			end)
-		else
-			local dualBadge = Instance.new("TextLabel")
-			dualBadge.Size = UDim2.fromOffset(190, 34)
-			dualBadge.AnchorPoint = Vector2.new(1, 0.5)
-			dualBadge.Position = UDim2.new(1, -10, 0.5, 0)
-			dualBadge.BackgroundTransparency = 1
-			dualBadge.Font = Enum.Font.FredokaOne
-			dualBadge.TextColor3 = Color3.fromRGB(120, 255, 165)
-			dualBadge.TextSize = 14
-			dualBadge.TextXAlignment = Enum.TextXAlignment.Right
-			dualBadge.Text = "✅ Dual Harness Active"
-			dualBadge.Parent = slotBanner
-		end
-
-		layoutOffset = 1
-		totalCanvasHeight += 58
-	end
+	-- 3-Column Festive Tile Grid
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.new(0.333, -8, 0, 152)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = itemsScroll
 
 	local items = getOrderedItems(currentCategory)
 	local isConsumableTab = (currentCategory == "Consumable")
@@ -415,138 +362,165 @@ function ShopController:RenderShopItems()
 		local meetsLevel = (latestProfile.Level >= item.RequiredLevel)
 		local canAfford = (latestProfile.CandyCanes >= item.PriceCandyCanes)
 
-		local card = Instance.new("Frame")
-		card.Name = "ShopCard_" .. item.Id
-		card.Size = UDim2.new(1, -12, 0, 84)
-		card.LayoutOrder = index + layoutOffset
-		card.BackgroundColor3 = if isEquipped or (isConsumableTab and consumableCount > 0)
-			then Color3.fromRGB(28, 52, 48)
-			elseif isRobuxOnly then Color3.fromRGB(32, 30, 60)
-			else Color3.fromRGB(26, 36, 58)
-		card.Parent = itemsScroll
-		addCorner(card, 12)
-		addStroke(card, item.AccentColor, if isEquipped then 2.5 else 1.5)
+		local tile = Instance.new("Frame")
+		tile.Name = "ShopTile_" .. item.Id
+		tile.LayoutOrder = index
+		tile.BackgroundColor3 = if isEquipped then Color3.fromRGB(224, 248, 232) else UITheme.Colors.CardCream
+		tile.Parent = itemsScroll
+		UIComponents.ApplyCorner(tile, 14)
+		UIComponents.ApplyStroke(
+			tile,
+			if isEquipped then UITheme.Colors.HeaderGreen else UITheme.Colors.Outline,
+			if isEquipped then 3 else 2.5
+		)
 
-		local iconLabel = Instance.new("TextLabel")
-		iconLabel.Size = UDim2.fromOffset(58, 58)
-		iconLabel.Position = UDim2.fromOffset(12, 13)
-		iconLabel.BackgroundColor3 = Color3.fromRGB(18, 25, 42)
-		iconLabel.Font = Enum.Font.FredokaOne
-		iconLabel.TextSize = 30
-		iconLabel.Text = item.Icon
-		iconLabel.Parent = card
-		addCorner(iconLabel, 10)
+		-- Top Icon Stage
+		local iconStage = Instance.new("Frame")
+		iconStage.Size = UDim2.new(1, -16, 0, 58)
+		iconStage.Position = UDim2.fromOffset(8, 8)
+		iconStage.BackgroundColor3 = UITheme.Colors.PanelBg
+		iconStage.Parent = tile
+		UIComponents.ApplyCorner(iconStage, 10)
+		UIComponents.ApplyStroke(iconStage, item.AccentColor, 2)
 
-		local titleSuffix = if isConsumableTab
-			then string.format("  •  Owned: %d", consumableCount)
-			elseif isRobuxOnly then "  •  💎 ROBUX ONLY"
-			else string.format("  (Lv. %d+)", item.RequiredLevel)
+		local iconLbl = Instance.new("TextLabel")
+		iconLbl.Size = UDim2.fromScale(1, 1)
+		iconLbl.BackgroundTransparency = 1
+		iconLbl.Font = UITheme.Fonts.Display
+		iconLbl.TextSize = 34
+		iconLbl.Text = item.Icon
+		iconLbl.Parent = iconStage
 
-		local titleLabel = Instance.new("TextLabel")
-		titleLabel.Size = UDim2.new(1, -245, 0, 26)
-		titleLabel.Position = UDim2.fromOffset(82, 10)
-		titleLabel.BackgroundTransparency = 1
-		titleLabel.Font = Enum.Font.FredokaOne
-		titleLabel.TextColor3 = item.AccentColor
-		titleLabel.TextSize = 17
-		titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-		titleLabel.Text = item.DisplayName .. titleSuffix
-		titleLabel.Parent = card
+		-- Small Corner Tag (Owned count / Level / Robux)
+		local tagText = if isConsumableTab
+			then string.format("x%d", consumableCount)
+			elseif isRobuxOnly then "💎"
+			elseif item.RequiredLevel > 1 then string.format("Lv.%d", item.RequiredLevel)
+			else ""
 
-		local descLabel = Instance.new("TextLabel")
-		descLabel.Size = UDim2.new(1, -245, 0, 42)
-		descLabel.Position = UDim2.fromOffset(82, 34)
-		descLabel.BackgroundTransparency = 1
-		descLabel.Font = Enum.Font.GothamMedium
-		descLabel.TextColor3 = Color3.fromRGB(215, 232, 250)
-		descLabel.TextSize = 12
-		descLabel.TextWrapped = true
-		descLabel.TextXAlignment = Enum.TextXAlignment.Left
-		descLabel.TextYAlignment = Enum.TextYAlignment.Top
-		descLabel.Text = item.Description
-		descLabel.Parent = card
+		if tagText ~= "" then
+			local tag = Instance.new("TextLabel")
+			tag.AutomaticSize = Enum.AutomaticSize.X
+			tag.Size = UDim2.fromOffset(26, 20)
+			tag.AnchorPoint = Vector2.new(1, 0)
+			tag.Position = UDim2.new(1, -4, 0, 4)
+			tag.BackgroundColor3 = if isRobuxOnly then UITheme.Colors.RobuxGreen else UITheme.Colors.Gold
+			tag.Font = UITheme.Fonts.Display
+			tag.TextColor3 = if isRobuxOnly then UITheme.Colors.TextLight else UITheme.Colors.TextDark
+			tag.TextSize = 11
+			tag.Text = tagText
+			tag.ZIndex = 3
+			tag.Parent = iconStage
+			UIComponents.ApplyCorner(tag, 6)
+			UIComponents.ApplyStroke(tag, UITheme.Colors.Outline, 1.5)
+			local tPad = Instance.new("UIPadding")
+			tPad.PaddingLeft = UDim.new(0, 5)
+			tPad.PaddingRight = UDim.new(0, 5)
+			tPad.Parent = tag
+		end
 
-		local actionBtn = Instance.new("TextButton")
-		actionBtn.Size = UDim2.fromOffset(146, 44)
-		actionBtn.AnchorPoint = Vector2.new(1, 0.5)
-		actionBtn.Position = UDim2.new(1, -14, 0.5, 0)
-		actionBtn.Font = Enum.Font.FredokaOne
-		actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		actionBtn.TextSize = 14
-		actionBtn.Parent = card
-		addCorner(actionBtn, 10)
+		-- Item Name
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Size = UDim2.new(1, -12, 0, 32)
+		nameLbl.Position = UDim2.fromOffset(6, 70)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = UITheme.Fonts.Display
+		nameLbl.TextColor3 = UITheme.Colors.TextDark
+		nameLbl.TextSize = 14
+		nameLbl.TextWrapped = true
+		nameLbl.Text = item.DisplayName
+		nameLbl.Parent = tile
+
+		-- Bottom Chunky Action Button
+		local btnText = ""
+		local btnStyle: UITheme.ButtonStyleName = "Green"
+		local onActivate: (() -> ())? = nil
 
 		if isConsumableTab then
 			if isRobuxOnly and item.DevProductKey then
-				actionBtn.Text = string.format("💎 BUY • %d R$", item.PriceRobux or 39)
-				actionBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 95)
-				addStroke(actionBtn, Color3.fromRGB(160, 255, 195), 1.5)
-				actionBtn.Activated:Connect(function()
+				btnText = string.format("💎 %d R$", item.PriceRobux or 39)
+				btnStyle = "Green"
+				onActivate = function()
 					Network.FireServer("MonetizationAction", "DevProduct", item.DevProductKey)
-				end)
+				end
 			elseif not meetsLevel then
-				actionBtn.Text = string.format("🔒 LV. %d REQ", item.RequiredLevel)
-				actionBtn.BackgroundColor3 = Color3.fromRGB(85, 75, 95)
+				btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
+				btnStyle = "Slate"
 			else
-				actionBtn.Text = string.format("🍬 BUY • %d", item.PriceCandyCanes)
-				actionBtn.BackgroundColor3 = if canAfford
-					then Color3.fromRGB(55, 185, 105)
-					else Color3.fromRGB(145, 65, 75)
-				actionBtn.Activated:Connect(function()
+				btnText = string.format("🍬 %d", item.PriceCandyCanes)
+				btnStyle = if canAfford then "Green" else "Red"
+				onActivate = function()
 					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
-				end)
+				end
 			end
 		elseif isEquipped then
 			if currentCategory == "Skin" then
-				actionBtn.Text = "✅ EQUIPPED"
-				actionBtn.BackgroundColor3 = Color3.fromRGB(45, 155, 95)
+				btnText = "✅ ON"
+				btnStyle = "Slate"
 			else
-				actionBtn.Text = "✅ UNEQUIP"
-				actionBtn.BackgroundColor3 = Color3.fromRGB(65, 130, 105)
-				actionBtn.Activated:Connect(function()
+				btnText = "✅ UNEQUIP"
+				btnStyle = "Slate"
+				onActivate = function()
 					Network.FireServer("ShopAction", "Unequip", currentCategory, item.Id)
-				end)
+				end
 			end
 		elseif isOwned then
-			actionBtn.Text = "EQUIP"
-			actionBtn.BackgroundColor3 = Color3.fromRGB(55, 145, 225)
-			actionBtn.Activated:Connect(function()
+			btnText = "EQUIP"
+			btnStyle = "Blue"
+			onActivate = function()
 				Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
-			end)
+			end
 		elseif isRobuxOnly and item.GamePassKey then
-			actionBtn.Text = string.format("💎 %d R$", item.PriceRobux or 199)
-			actionBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 95)
-			addStroke(actionBtn, Color3.fromRGB(160, 255, 195), 1.5)
-			actionBtn.Activated:Connect(function()
+			btnText = string.format("💎 %d R$", item.PriceRobux or 199)
+			btnStyle = "Green"
+			onActivate = function()
 				Network.FireServer("MonetizationAction", "GamePass", item.GamePassKey)
-			end)
+			end
 		elseif not meetsLevel then
-			actionBtn.Text = string.format("🔒 LV. %d REQ", item.RequiredLevel)
-			actionBtn.BackgroundColor3 = Color3.fromRGB(85, 75, 95)
+			btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
+			btnStyle = "Slate"
 		else
-			actionBtn.Text = string.format("🍬 BUY • %d", item.PriceCandyCanes)
-			actionBtn.BackgroundColor3 = if canAfford
-				then Color3.fromRGB(55, 185, 105)
-				else Color3.fromRGB(145, 65, 75)
-			actionBtn.Activated:Connect(function()
+			btnText = string.format("🍬 %d", item.PriceCandyCanes)
+			btnStyle = if canAfford then "Green" else "Red"
+			onActivate = function()
 				Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
-			end)
+			end
 		end
 
-		totalCanvasHeight += 94
+		local actionBtn = UIComponents.CreateButton({
+			Name = "ActionBtn",
+			Text = btnText,
+			Size = UDim2.new(1, -16, 0, 36),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -8),
+			Style = btnStyle,
+			TextSize = 14,
+			LipHeight = 4,
+			Parent = tile,
+		})
+		if onActivate then
+			actionBtn.Button.Activated:Connect(onActivate)
+		end
+
+		tile.MouseEnter:Connect(function()
+			setInfoText(string.format("%s %s — %s", item.Icon, item.DisplayName, item.Description))
+		end)
 	end
 
-	itemsScroll.CanvasSize = UDim2.fromOffset(0, totalCanvasHeight)
+	local rows = math.ceil(#items / 3)
+	itemsScroll.CanvasSize = UDim2.fromOffset(0, rows * 162 + 12)
 end
 
 function ShopController:SetOpen(isOpen: boolean)
 	if UIController:IsPlayerInActiveMatch() then
-		shopModal.Visible = false
+		shopModal:Close()
 		return
 	end
-	shopModal.Visible = isOpen
 	if isOpen then
 		self:RenderShopItems()
+		shopModal:Open()
+	else
+		shopModal:Close()
 	end
 end
 
@@ -559,81 +533,70 @@ function ShopController:BuildUI()
 	shopGui.IgnoreGuiInset = true
 	shopGui.Parent = playerGui
 
-	-- Quick-Open Shop Button right beside the Top-Left Profile Bar
-	openShopTopButton = Instance.new("TextButton")
-	openShopTopButton.Name = "OpenShopTopButton"
-	openShopTopButton.Size = UDim2.fromOffset(138, 52)
-	openShopTopButton.Position = UDim2.fromOffset(398, 52)
-	openShopTopButton.BackgroundColor3 = Color3.fromRGB(205, 50, 65)
-	openShopTopButton.Font = Enum.Font.FredokaOne
-	openShopTopButton.TextColor3 = Color3.fromRGB(255, 245, 190)
-	openShopTopButton.TextSize = 17
-	openShopTopButton.Text = "🛒 SHOP [B]"
-	openShopTopButton.Parent = shopGui
-	addCorner(openShopTopButton, 12)
-	addStroke(openShopTopButton, Color3.fromRGB(255, 215, 85), 2)
+	-- Compact Top-Left Shop Button aligned beside Profile Pills
+	openShopTopBtn = UIComponents.CreateButton({
+		Name = "OpenShopTopButton",
+		Text = "🛒 SHOP",
+		Size = UDim2.fromOffset(124, 46),
+		Position = UDim2.fromOffset(284, 51),
+		Style = "Red",
+		TextSize = 16,
+		KeyHint = "B",
+		LipHeight = 4,
+		Parent = shopGui,
+	})
+	openShopTopBtn.Button.TextXAlignment = Enum.TextXAlignment.Right
+	local shopBtnPad = Instance.new("UIPadding")
+	shopBtnPad.PaddingRight = UDim.new(0, 12)
+	shopBtnPad.Parent = openShopTopBtn.Button
 
-	openShopTopButton.Activated:Connect(function()
-		self:SetOpen(not shopModal.Visible)
+	openShopTopBtn.Button.Activated:Connect(function()
+		self:SetOpen(not shopModal:IsOpen())
 	end)
 
-	-- Center Outfitter & Robux Shop Modal
-	shopModal = Instance.new("Frame")
-	shopModal.Name = "CandyCaneShopModal"
-	shopModal.Size = UDim2.fromOffset(690, 480)
-	shopModal.AnchorPoint = Vector2.new(0.5, 0.5)
-	shopModal.Position = UDim2.fromScale(0.5, 0.5)
-	shopModal.BackgroundColor3 = Color3.fromRGB(18, 25, 42)
-	shopModal.BackgroundTransparency = 0.04
-	shopModal.Visible = false
-	shopModal.Parent = shopGui
-	addCorner(shopModal, 18)
-	addStroke(shopModal, Color3.fromRGB(255, 215, 80), 3)
+	-- Center Festive Shop Modal
+	shopModal = UIComponents.CreateModal({
+		Name = "CandyCaneShopModal",
+		Title = "🎁 NORTH POLE SHOP",
+		Size = UDim2.fromOffset(670, 478),
+		HeaderStyle = "Red",
+		ShowBackdrop = true,
+		ShowCloseButton = true,
+		CloseOnBackdropClick = true,
+		Parent = shopGui,
+	})
 
-	local headerTitle = Instance.new("TextLabel")
-	headerTitle.Size = UDim2.new(1, -180, 0, 38)
-	headerTitle.Position = UDim2.fromOffset(18, 12)
-	headerTitle.BackgroundTransparency = 1
-	headerTitle.Font = Enum.Font.FredokaOne
-	headerTitle.TextColor3 = Color3.fromRGB(255, 225, 95)
-	headerTitle.TextSize = 23
-	headerTitle.TextXAlignment = Enum.TextXAlignment.Left
-	headerTitle.Text = "🍬 NORTH POLE OUTFITTER & ROBUX SHOP"
-	headerTitle.Parent = shopModal
+	if shopModal.CloseButton then
+		shopModal.CloseButton.Activated:Connect(function()
+			self:SetOpen(false)
+		end)
+	end
 
-	balanceLabel = Instance.new("TextLabel")
-	balanceLabel.Size = UDim2.new(1, -40, 0, 22)
-	balanceLabel.Position = UDim2.fromOffset(20, 48)
-	balanceLabel.BackgroundTransparency = 1
-	balanceLabel.Font = Enum.Font.GothamBold
-	balanceLabel.TextColor3 = Color3.fromRGB(255, 130, 150)
-	balanceLabel.TextSize = 15
-	balanceLabel.TextXAlignment = Enum.TextXAlignment.Left
-	balanceLabel.Text = "🍬 250 Candy Canes   •   ⭐ Squad Lv. 1"
-	balanceLabel.Parent = shopModal
+	-- Candy Cane Balance Pill tucked inside the header ribbon (right side)
+	local balPill = UIComponents.CreatePill({
+		Name = "ShopBalancePill",
+		Text = "🍬 250",
+		Size = UDim2.fromOffset(120, 32),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -44, 0.5, 0),
+		BgColor = UITheme.Colors.PanelDark,
+		StrokeColor = UITheme.Colors.Gold,
+		TextColor = UITheme.Colors.GoldLight,
+		TextSize = 15,
+		CornerRadius = 10,
+		Parent = shopModal.HeaderBanner,
+	})
+	balPill.Frame.ZIndex = 6
+	balPill.Label.ZIndex = 7
+	balancePillLabel = balPill.Label
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.fromOffset(105, 36)
-	closeBtn.AnchorPoint = Vector2.new(1, 0)
-	closeBtn.Position = UDim2.new(1, -16, 0, 14)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(185, 55, 65)
-	closeBtn.Font = Enum.Font.FredokaOne
-	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	closeBtn.TextSize = 15
-	closeBtn.Text = "✖ Close [B]"
-	closeBtn.Parent = shopModal
-	addCorner(closeBtn, 10)
-
-	closeBtn.Activated:Connect(function()
-		self:SetOpen(false)
-	end)
-
-	-- 5 Category Tabs
+	-- 5 Chunky Category Tabs
 	local tabsBar = Instance.new("Frame")
-	tabsBar.Size = UDim2.new(1, -36, 0, 40)
-	tabsBar.Position = UDim2.fromOffset(18, 76)
+	tabsBar.Name = "TabsBar"
+	tabsBar.Size = UDim2.new(1, -8, 0, 42)
+	tabsBar.Position = UDim2.fromOffset(4, 4)
 	tabsBar.BackgroundTransparency = 1
-	tabsBar.Parent = shopModal
+	tabsBar.Parent = shopModal.Content
 
 	local tabConfigs: { { Category: Types.ShopCategory, Title: string } } = {
 		{ Category = "Skin", Title = "🧥 Skins" },
@@ -644,36 +607,106 @@ function ShopController:BuildUI()
 	}
 
 	for idx, tc in ipairs(tabConfigs) do
-		local tabBtn = Instance.new("TextButton")
-		tabBtn.Size = UDim2.new(0.19, 0, 1, 0)
-		tabBtn.Position = UDim2.new((idx - 1) * 0.2025, 0, 0, 0)
-		tabBtn.Font = Enum.Font.FredokaOne
-		tabBtn.TextSize = 14
-		tabBtn.Text = tc.Title
-		tabBtn.Parent = tabsBar
-		addCorner(tabBtn, 10)
-
-		tabButtons[tc.Category] = tabBtn
-		tabBtn.Activated:Connect(function()
+		local tBtn = UIComponents.CreateButton({
+			Name = "Tab_" .. tc.Category,
+			Text = tc.Title,
+			Size = UDim2.new(0.19, 0, 1, 0),
+			Position = UDim2.new((idx - 1) * 0.2025, 0, 0, 0),
+			Style = "Pine",
+			TextSize = 14,
+			LipHeight = 3,
+			Parent = tabsBar,
+		})
+		tabButtons[tc.Category] = tBtn
+		tBtn.Button.Activated:Connect(function()
 			currentCategory = tc.Category
 			self:RenderShopItems()
 		end)
 	end
 
-	-- Scrollable Items List
+	-- Perk Slot Bar (only shown on Perks tab)
+	perkSlotBar = Instance.new("Frame")
+	perkSlotBar.Name = "PerkSlotBar"
+	perkSlotBar.Size = UDim2.new(1, -8, 0, 38)
+	perkSlotBar.Position = UDim2.fromOffset(4, 52)
+	perkSlotBar.BackgroundColor3 = UITheme.Colors.PanelDark
+	perkSlotBar.Visible = false
+	perkSlotBar.Parent = shopModal.Content
+	UIComponents.ApplyCorner(perkSlotBar, 10)
+	UIComponents.ApplyStroke(perkSlotBar, UITheme.Colors.Outline, 2)
+
+	perkSlotText = Instance.new("TextLabel")
+	perkSlotText.Size = UDim2.new(1, -180, 1, 0)
+	perkSlotText.Position = UDim2.fromOffset(12, 0)
+	perkSlotText.BackgroundTransparency = 1
+	perkSlotText.Font = UITheme.Fonts.Display
+	perkSlotText.TextColor3 = UITheme.Colors.GoldLight
+	perkSlotText.TextSize = 15
+	perkSlotText.TextXAlignment = Enum.TextXAlignment.Left
+	perkSlotText.Text = "⚡ Perk Slots: 0 / 1"
+	perkSlotText.Parent = perkSlotBar
+
+	perkUnlockBtn = UIComponents.CreateButton({
+		Name = "Unlock2ndSlotBtn",
+		Text = "🎒 +2nd Slot • 149 R$",
+		Size = UDim2.fromOffset(168, 30),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		Style = "Green",
+		TextSize = 13,
+		LipHeight = 3,
+		Parent = perkSlotBar,
+	})
+	perkUnlockBtn.Button.Activated:Connect(function()
+		Network.FireServer("MonetizationAction", "GamePass", "DualPerkHarness")
+	end)
+
+	perkDualBadge = Instance.new("TextLabel")
+	perkDualBadge.Size = UDim2.fromOffset(160, 28)
+	perkDualBadge.AnchorPoint = Vector2.new(1, 0.5)
+	perkDualBadge.Position = UDim2.new(1, -10, 0.5, 0)
+	perkDualBadge.BackgroundTransparency = 1
+	perkDualBadge.Font = UITheme.Fonts.Display
+	perkDualBadge.TextColor3 = UITheme.Colors.NiceGreen
+	perkDualBadge.TextSize = 14
+	perkDualBadge.TextXAlignment = Enum.TextXAlignment.Right
+	perkDualBadge.Text = "✅ Dual Active"
+	perkDualBadge.Visible = false
+	perkDualBadge.Parent = perkSlotBar
+
+	-- Scrollable Tile Grid
 	itemsScroll = Instance.new("ScrollingFrame")
-	itemsScroll.Size = UDim2.new(1, -36, 1, -138)
-	itemsScroll.Position = UDim2.fromOffset(18, 124)
+	itemsScroll.Name = "ItemsGridScroll"
+	itemsScroll.Size = UDim2.new(1, -8, 1, -94)
+	itemsScroll.Position = UDim2.fromOffset(4, 52)
 	itemsScroll.BackgroundTransparency = 1
 	itemsScroll.BorderSizePixel = 0
 	itemsScroll.ScrollBarThickness = 6
-	itemsScroll.ScrollBarImageColor3 = Color3.fromRGB(255, 215, 85)
-	itemsScroll.Parent = shopModal
+	itemsScroll.ScrollBarImageColor3 = UITheme.Colors.Gold
+	itemsScroll.Parent = shopModal.Content
 
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.Padding = UDim.new(0, 10)
-	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	listLayout.Parent = itemsScroll
+	-- Slim Bottom Hover Info Strip
+	local infoStrip = Instance.new("Frame")
+	infoStrip.Name = "InfoStrip"
+	infoStrip.Size = UDim2.new(1, -8, 0, 34)
+	infoStrip.AnchorPoint = Vector2.new(0, 1)
+	infoStrip.Position = UDim2.new(0, 4, 1, -2)
+	infoStrip.BackgroundColor3 = UITheme.Colors.PanelDark
+	infoStrip.Parent = shopModal.Content
+	UIComponents.ApplyCorner(infoStrip, 10)
+	UIComponents.ApplyStroke(infoStrip, UITheme.Colors.Outline, 2)
+
+	infoStripLabel = Instance.new("TextLabel")
+	infoStripLabel.Size = UDim2.new(1, -18, 1, 0)
+	infoStripLabel.Position = UDim2.fromOffset(9, 0)
+	infoStripLabel.BackgroundTransparency = 1
+	infoStripLabel.Font = UITheme.Fonts.Body
+	infoStripLabel.TextColor3 = UITheme.Colors.TextCream
+	infoStripLabel.TextSize = 12
+	infoStripLabel.TextXAlignment = Enum.TextXAlignment.Left
+	infoStripLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	infoStripLabel.Text = "Hover an item to inspect its effect!"
+	infoStripLabel.Parent = infoStrip
 end
 
 local function setShopSignVisible(visible: boolean)
@@ -688,35 +721,35 @@ function ShopController:Init()
 
 	Network.OnClientEvent("ProfileUpdated", function(profile: Types.PlayerProfile)
 		latestProfile = profile
-		if shopModal.Visible then
+		if shopModal:IsOpen() then
 			self:RenderShopItems()
 		end
 	end)
 
 	Network.OnClientEvent("ShopFeedback", function(success: boolean, message: string)
-		local color = if success then Color3.fromRGB(120, 255, 165) else Color3.fromRGB(255, 115, 115)
+		local color = if success then UITheme.Colors.NiceGreen else UITheme.Colors.NaughtyRed
 		UIController:ShowToast("🛒 " .. message, color)
 	end)
 
 	Network.OnClientEvent("MonetizationFeedback", function(success: boolean, message: string)
-		local color = if success then Color3.fromRGB(130, 255, 185) else Color3.fromRGB(255, 125, 115)
+		local color = if success then UITheme.Colors.NiceGreen else UITheme.Colors.NaughtyRed
 		UIController:ShowToast(message, color)
-		if shopModal.Visible then
+		if shopModal:IsOpen() then
 			self:RenderShopItems()
 		end
 	end)
 
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState)
 		local inMatch = (state.Status == "Active")
-		openShopTopButton.Visible = not inMatch
+		openShopTopBtn.Container.Visible = not inMatch
 		setShopSignVisible(not inMatch)
 		if inMatch then
-			shopModal.Visible = false
+			shopModal:Close()
 		end
 	end)
 
 	Network.OnClientEvent("MatchEnded", function()
-		openShopTopButton.Visible = true
+		openShopTopBtn.Container.Visible = true
 		setShopSignVisible(true)
 	end)
 
@@ -731,7 +764,7 @@ function ShopController:Init()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.B then
-			self:SetOpen(not shopModal.Visible)
+			self:SetOpen(not shopModal:IsOpen())
 		end
 	end)
 end

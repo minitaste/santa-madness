@@ -1,11 +1,10 @@
 --!strict
 --[[
 	LobbyController.luau
-	Manages the Client-side Party Matchmaking UI when a player steps onto a Sleigh Portal
-	in the Main Lobby (or clicks Quick-Join Squad):
-	- Displays 1-4 Party Members & Ready checkmarks
-	- Allows Party Leader to select Level ("Suburban Snowdrift") & Difficulty (Easy / Normal / Hard)
-	- Ready / Unready toggle, Leader Force-Launch button, and Leave Party button
+	Festive Roblox Lobby & Squad Matchmaking UI:
+	- Compact Bottom Quick-Join Dock (Portal Alpha, Portal Bravo, Tutorial)
+	- Visual 2x2 Squad Slot Chips with Ready pills
+	- Compact Segmented Leader Difficulty Pills + Chunky Ready / Launch / Leave controls
 ]]
 
 local Players = game:GetService("Players")
@@ -17,7 +16,17 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
+local ClientFolder = script.Parent.Parent
+local UIFolder = ClientFolder:WaitForChild("UI")
+local UITheme = require(UIFolder:WaitForChild("UITheme"))
+local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
 local UIController = require(script.Parent.UIController)
+
+type SlotChip = {
+	Frame: Frame,
+	NameLabel: TextLabel,
+	StatusPill: TextLabel,
+}
 
 local LobbyController = {}
 local partiesByStation: { [string]: Types.PartyState } = {}
@@ -26,26 +35,13 @@ local lobbyGui: ScreenGui
 local quickJoinBar: Frame
 local partyPanel: Frame
 local stationHeaderLabel: TextLabel
-local levelDetailLabel: TextLabel
-local difficultyDetailLabel: TextLabel
-local membersListLabel: TextLabel
+local levelTagLabel: TextLabel
+local slotChips: { SlotChip } = {}
 local countdownBannerLabel: TextLabel
 local diffButtonsFrame: Frame
-local readyButton: TextButton
-local launchNowButton: TextButton
-
-local function addCorner(parent: GuiObject, radius: number)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = parent
-end
-
-local function addStroke(parent: GuiObject, color: Color3, thickness: number)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.Parent = parent
-end
+local diffButtons: { [Types.Difficulty]: UIComponents.TactileButton } = {}
+local readyTactile: UIComponents.TactileButton
+local launchTactile: UIComponents.TactileButton
 
 local function getLocalParty(): Types.PartyState?
 	local myId = LocalPlayer.UserId
@@ -84,49 +80,61 @@ function LobbyController:RefreshUI()
 	local isLeader = (myParty.LeaderUserId == LocalPlayer.UserId)
 	local isReady = (myParty.ReadyMembers[LocalPlayer.UserId] == true)
 	local levelDef = GameConfig.Levels[myParty.LevelId] or GameConfig.Levels.SuburbanSnowdrift
-	local diffDef = GameConfig.Difficulties[myParty.Difficulty] or GameConfig.Difficulties.Normal
 
-	stationHeaderLabel.Text = string.format(
-		"🛷 %s  (%d / %d SQUAD)",
-		string.upper(myParty.StationId),
-		#myParty.Members,
-		GameConfig.MaxPartySize
-	)
-	levelDetailLabel.Text = string.format("🗺️ %s", levelDef.DisplayName)
-	difficultyDetailLabel.Text = string.format("⚙️ %s — %s", diffDef.DisplayName, diffDef.Description)
+	local stationDisplay = if myParty.StationId == "Station_1"
+		then "PORTAL ALPHA"
+		elseif myParty.StationId == "Station_2" then "PORTAL BRAVO"
+		else string.upper(myParty.StationId)
 
-	-- Render Member Slots
-	local lines: { string } = {}
+	stationHeaderLabel.Text = string.format("🛷 %s  (%d/%d)", stationDisplay, #myParty.Members, GameConfig.MaxPartySize)
+	levelTagLabel.Text = string.format("🗺️ %s • %s", levelDef.DisplayName, myParty.Difficulty)
+
+	-- Update 2x2 Visual Squad Slot Chips
 	for i = 1, GameConfig.MaxPartySize do
-		local uid = myParty.Members[i]
-		if uid then
-			local leaderCrown = if uid == myParty.LeaderUserId then "👑 " else "🧝 "
-			local readyStatus = if myParty.ReadyMembers[uid] then "✅ READY" else "⏳ NOT READY"
-			table.insert(lines, string.format("%d. %s%s   —   %s", i, leaderCrown, getPlayerDisplayName(uid), readyStatus))
-		else
-			table.insert(lines, string.format("%d. [ Open Squad Slot — Step on Portal Pad ]", i))
+		local chip = slotChips[i]
+		if chip then
+			local uid = myParty.Members[i]
+			if uid then
+				local icon = if uid == myParty.LeaderUserId then "👑 " else "🧝 "
+				local ready = (myParty.ReadyMembers[uid] == true)
+				chip.Frame.BackgroundColor3 = UITheme.Colors.CardCream
+				chip.NameLabel.Text = icon .. getPlayerDisplayName(uid)
+				chip.NameLabel.TextColor3 = UITheme.Colors.TextDark
+				chip.StatusPill.Visible = true
+				chip.StatusPill.Text = if ready then "READY" else "WAIT"
+				chip.StatusPill.BackgroundColor3 = if ready then UITheme.Colors.HeaderGreen else UITheme.Colors.GoldDark
+			else
+				chip.Frame.BackgroundColor3 = UITheme.Colors.PanelDark
+				chip.NameLabel.Text = "Open Slot"
+				chip.NameLabel.TextColor3 = UITheme.Colors.TextMuted
+				chip.StatusPill.Visible = false
+			end
 		end
 	end
-	membersListLabel.Text = table.concat(lines, "\n")
 
-	-- Countdown Banner
+	-- Highlight active difficulty pill
+	for diffId, dBtn in pairs(diffButtons) do
+		local isSelected = (diffId == myParty.Difficulty)
+		dBtn.Stroke.Color = if isSelected then UITheme.Colors.Gold else UITheme.Colors.Outline
+		dBtn.Stroke.Thickness = if isSelected then 3 else 2
+	end
+
+	-- Countdown / Status Strip
 	if myParty.CountdownRemaining then
-		countdownBannerLabel.Text = string.format("🚀 SLEIGH LAUNCHING IN %d SECONDS!", myParty.CountdownRemaining)
-		countdownBannerLabel.TextColor3 = Color3.fromRGB(255, 225, 80)
+		countdownBannerLabel.Text = string.format("🚀 LAUNCHING IN %d...", myParty.CountdownRemaining)
+		countdownBannerLabel.TextColor3 = UITheme.Colors.GoldLight
 	else
 		countdownBannerLabel.Text = if isLeader
-			then "👑 You are Party Leader! Choose Difficulty & Ready Up!"
-			else "Waiting for squad members to Ready Up..."
-		countdownBannerLabel.TextColor3 = Color3.fromRGB(175, 225, 255)
+			then "👑 Pick Difficulty & Ready Up!"
+			else "Waiting for squad to Ready Up..."
+		countdownBannerLabel.TextColor3 = UITheme.Colors.TextCream
 	end
 
 	diffButtonsFrame.Visible = isLeader
-	launchNowButton.Visible = isLeader
+	launchTactile.Container.Visible = isLeader
 
-	readyButton.Text = if isReady then "✅ READY! (Click to Unready)" else "🎄 READY UP!"
-	readyButton.BackgroundColor3 = if isReady
-		then Color3.fromRGB(55, 175, 105)
-		else Color3.fromRGB(220, 145, 40)
+	readyTactile:SetText(if isReady then "✅ READY!" else "🎄 READY UP")
+	readyTactile:SetStyle(if isReady then "Green" else "Gold")
 end
 
 function LobbyController:BuildUI()
@@ -135,212 +143,252 @@ function LobbyController:BuildUI()
 	lobbyGui = Instance.new("ScreenGui")
 	lobbyGui.Name = "SantaSquadLobbyUI"
 	lobbyGui.ResetOnSpawn = false
+	lobbyGui.IgnoreGuiInset = true
 	lobbyGui.Parent = playerGui
 
-	-- Quick-Join Squad Bar at bottom when roaming the Lobby
+	-- 1. Compact Festive Quick-Join Bottom Dock
 	quickJoinBar = Instance.new("Frame")
 	quickJoinBar.Name = "QuickJoinBar"
-	quickJoinBar.Size = UDim2.fromOffset(596, 54)
+	quickJoinBar.Size = UDim2.fromOffset(472, 58)
 	quickJoinBar.AnchorPoint = Vector2.new(0.5, 1)
-	quickJoinBar.Position = UDim2.new(0.5, 0, 1, -22)
-	quickJoinBar.BackgroundColor3 = Color3.fromRGB(22, 32, 52)
-	quickJoinBar.BackgroundTransparency = 0.08
+	quickJoinBar.Position = UDim2.new(0.5, 0, 1, -20)
+	quickJoinBar.BackgroundColor3 = UITheme.Colors.PanelBg
 	quickJoinBar.Parent = lobbyGui
-	addCorner(quickJoinBar, 12)
-	addStroke(quickJoinBar, Color3.fromRGB(95, 210, 255), 2)
+	UIComponents.ApplyCorner(quickJoinBar, 16)
+	UIComponents.ApplyStroke(quickJoinBar, UITheme.Colors.Gold, 3)
 
-	local joinAlphaBtn = Instance.new("TextButton")
-	joinAlphaBtn.Size = UDim2.new(0.34, -8, 0, 38)
-	joinAlphaBtn.Position = UDim2.fromOffset(10, 8)
-	joinAlphaBtn.BackgroundColor3 = Color3.fromRGB(45, 165, 105)
-	joinAlphaBtn.Font = Enum.Font.FredokaOne
-	joinAlphaBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	joinAlphaBtn.TextSize = 15
-	joinAlphaBtn.Text = "🛷 Portal Alpha"
-	joinAlphaBtn.Parent = quickJoinBar
-	addCorner(joinAlphaBtn, 8)
-
-	joinAlphaBtn.Activated:Connect(function()
+	local alphaBtn = UIComponents.CreateButton({
+		Name = "JoinAlphaBtn",
+		Text = "🛷 Portal Alpha",
+		Size = UDim2.new(0.33, -6, 0, 42),
+		Position = UDim2.fromOffset(8, 8),
+		Style = "Green",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = quickJoinBar,
+	})
+	alphaBtn.Button.Activated:Connect(function()
 		Network.FireServer("PartyAction", "Join", "Station_1")
 	end)
 
-	local joinBravoBtn = Instance.new("TextButton")
-	joinBravoBtn.Size = UDim2.new(0.34, -8, 0, 38)
-	joinBravoBtn.Position = UDim2.new(0.34, 6, 0, 8)
-	joinBravoBtn.BackgroundColor3 = Color3.fromRGB(55, 135, 205)
-	joinBravoBtn.Font = Enum.Font.FredokaOne
-	joinBravoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	joinBravoBtn.TextSize = 15
-	joinBravoBtn.Text = "🛷 Portal Bravo"
-	joinBravoBtn.Parent = quickJoinBar
-	addCorner(joinBravoBtn, 8)
-
-	joinBravoBtn.Activated:Connect(function()
+	local bravoBtn = UIComponents.CreateButton({
+		Name = "JoinBravoBtn",
+		Text = "🛷 Portal Bravo",
+		Size = UDim2.new(0.33, -6, 0, 42),
+		Position = UDim2.new(0.33, 6, 0, 8),
+		Style = "Blue",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = quickJoinBar,
+	})
+	bravoBtn.Button.Activated:Connect(function()
 		Network.FireServer("PartyAction", "Join", "Station_2")
 	end)
 
-	local replayTutorialBtn = Instance.new("TextButton")
-	replayTutorialBtn.Size = UDim2.new(0.32, -14, 0, 38)
-	replayTutorialBtn.Position = UDim2.new(0.68, 4, 0, 8)
-	replayTutorialBtn.BackgroundColor3 = Color3.fromRGB(215, 145, 40)
-	replayTutorialBtn.Font = Enum.Font.FredokaOne
-	replayTutorialBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	replayTutorialBtn.TextSize = 15
-	replayTutorialBtn.Text = "🎓 Replay Tutorial"
-	replayTutorialBtn.Parent = quickJoinBar
-	addCorner(replayTutorialBtn, 8)
-
-	replayTutorialBtn.Activated:Connect(function()
+	local tutorialBtn = UIComponents.CreateButton({
+		Name = "ReplayTutorialBtn",
+		Text = "🎓 Tutorial",
+		Size = UDim2.new(0.32, -8, 0, 42),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 8),
+		Style = "Gold",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = quickJoinBar,
+	})
+	tutorialBtn.Button.Activated:Connect(function()
 		Network.FireServer("TutorialAction", "Replay")
 	end)
 
-	-- Active Party Matchmaking Control Panel
+	-- 2. Compact Festive Squad Matchmaking Panel
 	partyPanel = Instance.new("Frame")
 	partyPanel.Name = "PartyMatchmakingPanel"
-	partyPanel.Size = UDim2.fromOffset(500, 338)
+	partyPanel.Size = UDim2.fromOffset(476, 294)
 	partyPanel.AnchorPoint = Vector2.new(0.5, 1)
 	partyPanel.Position = UDim2.new(0.5, 0, 1, -18)
-	partyPanel.BackgroundColor3 = Color3.fromRGB(18, 26, 44)
-	partyPanel.BackgroundTransparency = 0.06
+	partyPanel.BackgroundColor3 = UITheme.Colors.PanelBg
 	partyPanel.Visible = false
 	partyPanel.Parent = lobbyGui
-	addCorner(partyPanel, 16)
-	addStroke(partyPanel, Color3.fromRGB(255, 210, 85), 2.5)
+	UIComponents.ApplyCorner(partyPanel, 18)
+	UIComponents.ApplyStroke(partyPanel, UITheme.Colors.Gold, 3.5)
+
+	-- Raised Crimson Header Ribbon
+	local headerRibbon = Instance.new("Frame")
+	headerRibbon.Size = UDim2.new(1, -28, 0, 42)
+	headerRibbon.AnchorPoint = Vector2.new(0.5, 0)
+	headerRibbon.Position = UDim2.new(0.5, 0, 0, -14)
+	headerRibbon.BackgroundColor3 = UITheme.Colors.HeaderRed
+	headerRibbon.ZIndex = 3
+	headerRibbon.Parent = partyPanel
+	UIComponents.ApplyCorner(headerRibbon, 12)
+	UIComponents.ApplyStroke(headerRibbon, UITheme.Colors.Outline, 3)
+	UIComponents.ApplyGloss(headerRibbon, Color3.fromRGB(255, 255, 255))
 
 	stationHeaderLabel = Instance.new("TextLabel")
-	stationHeaderLabel.Size = UDim2.new(1, -24, 0, 32)
-	stationHeaderLabel.Position = UDim2.fromOffset(12, 10)
+	stationHeaderLabel.Size = UDim2.fromScale(1, 1)
 	stationHeaderLabel.BackgroundTransparency = 1
-	stationHeaderLabel.Font = Enum.Font.FredokaOne
-	stationHeaderLabel.TextColor3 = Color3.fromRGB(255, 225, 90)
-	stationHeaderLabel.TextSize = 22
-	stationHeaderLabel.Text = "🛷 SLEIGH PORTAL ALPHA (1/4 SQUAD)"
-	stationHeaderLabel.Parent = partyPanel
+	stationHeaderLabel.Font = UITheme.Fonts.Display
+	stationHeaderLabel.TextColor3 = UITheme.Colors.TextLight
+	stationHeaderLabel.TextSize = 20
+	stationHeaderLabel.Text = "🛷 PORTAL ALPHA (1/4)"
+	stationHeaderLabel.ZIndex = 4
+	stationHeaderLabel.Parent = headerRibbon
+	UIComponents.ApplyTextStroke(stationHeaderLabel, 2, UITheme.Colors.Outline)
 
-	levelDetailLabel = Instance.new("TextLabel")
-	levelDetailLabel.Size = UDim2.new(1, -24, 0, 22)
-	levelDetailLabel.Position = UDim2.fromOffset(12, 42)
-	levelDetailLabel.BackgroundTransparency = 1
-	levelDetailLabel.Font = Enum.Font.GothamBold
-	levelDetailLabel.TextColor3 = Color3.fromRGB(135, 225, 255)
-	levelDetailLabel.TextSize = 15
-	levelDetailLabel.Text = "🗺️ Level 1: Suburban Snowdrift"
-	levelDetailLabel.Parent = partyPanel
+	levelTagLabel = Instance.new("TextLabel")
+	levelTagLabel.Size = UDim2.new(1, -24, 0, 22)
+	levelTagLabel.Position = UDim2.fromOffset(12, 32)
+	levelTagLabel.BackgroundTransparency = 1
+	levelTagLabel.Font = UITheme.Fonts.Display
+	levelTagLabel.TextColor3 = UITheme.Colors.GoldLight
+	levelTagLabel.TextSize = 14
+	levelTagLabel.Text = "🗺️ Suburban Snowdrift • Normal"
+	levelTagLabel.Parent = partyPanel
+	UIComponents.ApplyTextStroke(levelTagLabel, 1.4, UITheme.Colors.Outline)
 
-	difficultyDetailLabel = Instance.new("TextLabel")
-	difficultyDetailLabel.Size = UDim2.new(1, -24, 0, 42)
-	difficultyDetailLabel.Position = UDim2.fromOffset(12, 64)
-	difficultyDetailLabel.BackgroundTransparency = 1
-	difficultyDetailLabel.Font = Enum.Font.Gotham
-	difficultyDetailLabel.TextColor3 = Color3.fromRGB(215, 230, 250)
-	difficultyDetailLabel.TextSize = 12
-	difficultyDetailLabel.TextWrapped = true
-	difficultyDetailLabel.Text = ""
-	difficultyDetailLabel.Parent = partyPanel
-
-	-- Leader Difficulty Selector Buttons
+	-- Leader Difficulty Pills
 	diffButtonsFrame = Instance.new("Frame")
-	diffButtonsFrame.Size = UDim2.new(1, -28, 0, 34)
-	diffButtonsFrame.Position = UDim2.fromOffset(14, 110)
+	diffButtonsFrame.Size = UDim2.new(1, -28, 0, 36)
+	diffButtonsFrame.Position = UDim2.fromOffset(14, 58)
 	diffButtonsFrame.BackgroundTransparency = 1
 	diffButtonsFrame.Parent = partyPanel
 
-	local difficultyColors: { [Types.Difficulty]: Color3 } = {
-		Easy = Color3.fromRGB(55, 175, 100),
-		Normal = Color3.fromRGB(65, 145, 220),
-		Hard = Color3.fromRGB(215, 70, 75),
+	local diffStyles: { [Types.Difficulty]: UITheme.ButtonStyleName } = {
+		Easy = "Green",
+		Normal = "Blue",
+		Hard = "Red",
 	}
 
 	local baseHouseCount = GameConfig.Levels.SuburbanSnowdrift.BaseHouseCount
+	table.clear(diffButtons)
 	for idx, diffId in ipairs(GameConfig.DifficultyOrder) do
 		local diffDef = GameConfig.Difficulties[diffId]
 		local houseCount = baseHouseCount + diffDef.HouseCountBonus
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(0.32, 0, 1, 0)
-		btn.Position = UDim2.new((idx - 1) * 0.34, 0, 0, 0)
-		btn.BackgroundColor3 = difficultyColors[diffId] or Color3.fromRGB(65, 145, 220)
-		btn.Font = Enum.Font.FredokaOne
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.TextSize = 14
-		btn.Text = string.format("%s (%d Houses)", diffId, houseCount)
-		btn.Parent = diffButtonsFrame
-		addCorner(btn, 8)
-
-		btn.Activated:Connect(function()
+		local dBtn = UIComponents.CreateButton({
+			Name = "Diff_" .. diffId,
+			Text = string.format("%s • %d🏠", diffId, houseCount),
+			Size = UDim2.new(0.32, 0, 1, 0),
+			Position = UDim2.new((idx - 1) * 0.34, 0, 0, 0),
+			Style = diffStyles[diffId] or "Blue",
+			TextSize = 14,
+			LipHeight = 3,
+			Parent = diffButtonsFrame,
+		})
+		diffButtons[diffId] = dBtn
+		dBtn.Button.Activated:Connect(function()
 			Network.FireServer("PartyAction", "SetConfig", "SuburbanSnowdrift", diffId)
 		end)
 	end
 
-	-- Squad Roster Box
-	membersListLabel = Instance.new("TextLabel")
-	membersListLabel.Size = UDim2.new(1, -28, 0, 96)
-	membersListLabel.Position = UDim2.fromOffset(14, 152)
-	membersListLabel.BackgroundColor3 = Color3.fromRGB(26, 38, 62)
-	membersListLabel.Font = Enum.Font.GothamBold
-	membersListLabel.TextColor3 = Color3.fromRGB(240, 248, 255)
-	membersListLabel.TextSize = 14
-	membersListLabel.TextXAlignment = Enum.TextXAlignment.Left
-	membersListLabel.Text = ""
-	membersListLabel.Parent = partyPanel
-	addCorner(membersListLabel, 10)
+	-- 2x2 Visual Squad Slot Chips
+	local slotsGrid = Instance.new("Frame")
+	slotsGrid.Name = "SquadSlotsGrid"
+	slotsGrid.Size = UDim2.new(1, -28, 0, 96)
+	slotsGrid.Position = UDim2.fromOffset(14, 102)
+	slotsGrid.BackgroundTransparency = 1
+	slotsGrid.Parent = partyPanel
 
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 12)
-	pad.Parent = membersListLabel
+	local gridLayout = Instance.new("UIGridLayout")
+	gridLayout.CellSize = UDim2.new(0.5, -5, 0, 44)
+	gridLayout.CellPadding = UDim2.fromOffset(10, 8)
+	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gridLayout.Parent = slotsGrid
+
+	table.clear(slotChips)
+	for i = 1, GameConfig.MaxPartySize do
+		local chipFrame = Instance.new("Frame")
+		chipFrame.Name = "Slot_" .. tostring(i)
+		chipFrame.LayoutOrder = i
+		chipFrame.BackgroundColor3 = UITheme.Colors.PanelDark
+		chipFrame.Parent = slotsGrid
+		UIComponents.ApplyCorner(chipFrame, 10)
+		UIComponents.ApplyStroke(chipFrame, UITheme.Colors.Outline, 2)
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Size = UDim2.new(1, -68, 1, 0)
+		nameLbl.Position = UDim2.fromOffset(10, 0)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = UITheme.Fonts.Display
+		nameLbl.TextColor3 = UITheme.Colors.TextMuted
+		nameLbl.TextSize = 14
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		nameLbl.Text = "Open Slot"
+		nameLbl.Parent = chipFrame
+
+		local statusPill = Instance.new("TextLabel")
+		statusPill.Size = UDim2.fromOffset(52, 22)
+		statusPill.AnchorPoint = Vector2.new(1, 0.5)
+		statusPill.Position = UDim2.new(1, -8, 0.5, 0)
+		statusPill.BackgroundColor3 = UITheme.Colors.HeaderGreen
+		statusPill.Font = UITheme.Fonts.Display
+		statusPill.TextColor3 = UITheme.Colors.TextLight
+		statusPill.TextSize = 11
+		statusPill.Text = "READY"
+		statusPill.Visible = false
+		statusPill.Parent = chipFrame
+		UIComponents.ApplyCorner(statusPill, 7)
+		UIComponents.ApplyStroke(statusPill, UITheme.Colors.Outline, 1.5)
+
+		table.insert(slotChips, {
+			Frame = chipFrame,
+			NameLabel = nameLbl,
+			StatusPill = statusPill,
+		})
+	end
 
 	countdownBannerLabel = Instance.new("TextLabel")
 	countdownBannerLabel.Size = UDim2.new(1, -24, 0, 24)
-	countdownBannerLabel.Position = UDim2.fromOffset(12, 254)
+	countdownBannerLabel.Position = UDim2.fromOffset(12, 206)
 	countdownBannerLabel.BackgroundTransparency = 1
-	countdownBannerLabel.Font = Enum.Font.FredokaOne
-	countdownBannerLabel.TextColor3 = Color3.fromRGB(255, 225, 85)
+	countdownBannerLabel.Font = UITheme.Fonts.Display
+	countdownBannerLabel.TextColor3 = UITheme.Colors.GoldLight
 	countdownBannerLabel.TextSize = 16
 	countdownBannerLabel.Text = ""
 	countdownBannerLabel.Parent = partyPanel
+	UIComponents.ApplyTextStroke(countdownBannerLabel, 1.5, UITheme.Colors.Outline)
 
-	-- Bottom Action Buttons: Ready, Instant Launch (Leader), Leave
-	readyButton = Instance.new("TextButton")
-	readyButton.Size = UDim2.new(0.44, 0, 0, 40)
-	readyButton.Position = UDim2.fromOffset(14, 284)
-	readyButton.BackgroundColor3 = Color3.fromRGB(55, 185, 110)
-	readyButton.Font = Enum.Font.FredokaOne
-	readyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	readyButton.TextSize = 16
-	readyButton.Text = "🎄 READY UP!"
-	readyButton.Parent = partyPanel
-	addCorner(readyButton, 10)
-
-	readyButton.Activated:Connect(function()
+	-- Bottom Chunky Action Buttons
+	readyTactile = UIComponents.CreateButton({
+		Name = "ReadyButton",
+		Text = "🎄 READY UP",
+		Size = UDim2.new(0.42, 0, 0, 46),
+		Position = UDim2.new(0, 14, 1, -56),
+		Style = "Gold",
+		TextSize = 16,
+		LipHeight = 4,
+		Parent = partyPanel,
+	})
+	readyTactile.Button.Activated:Connect(function()
 		Network.FireServer("PartyAction", "ToggleReady")
 	end)
 
-	launchNowButton = Instance.new("TextButton")
-	launchNowButton.Size = UDim2.new(0.28, 0, 0, 40)
-	launchNowButton.Position = UDim2.new(0.46, 8, 0, 284)
-	launchNowButton.BackgroundColor3 = Color3.fromRGB(235, 145, 35)
-	launchNowButton.Font = Enum.Font.FredokaOne
-	launchNowButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	launchNowButton.TextSize = 15
-	launchNowButton.Text = "🚀 Launch Now"
-	launchNowButton.Parent = partyPanel
-	addCorner(launchNowButton, 10)
-
-	launchNowButton.Activated:Connect(function()
+	launchTactile = UIComponents.CreateButton({
+		Name = "LaunchNowButton",
+		Text = "🚀 LAUNCH",
+		Size = UDim2.new(0.30, 0, 0, 46),
+		Position = UDim2.new(0.44, 6, 1, -56),
+		Style = "Green",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = partyPanel,
+	})
+	launchTactile.Button.Activated:Connect(function()
 		Network.FireServer("PartyAction", "ForceStart")
 	end)
 
-	local leaveButton = Instance.new("TextButton")
-	leaveButton.Size = UDim2.new(0.22, -14, 0, 40)
-	leaveButton.Position = UDim2.new(0.78, 0, 0, 284)
-	leaveButton.BackgroundColor3 = Color3.fromRGB(185, 55, 65)
-	leaveButton.Font = Enum.Font.FredokaOne
-	leaveButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	leaveButton.TextSize = 15
-	leaveButton.Text = "Leave"
-	leaveButton.Parent = partyPanel
-	addCorner(leaveButton, 10)
-
-	leaveButton.Activated:Connect(function()
+	local leaveTactile = UIComponents.CreateButton({
+		Name = "LeavePartyButton",
+		Text = "Leave",
+		Size = UDim2.new(0.22, -14, 0, 46),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -14, 1, -56),
+		Style = "Red",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = partyPanel,
+	})
+	leaveTactile.Button.Activated:Connect(function()
 		Network.FireServer("PartyAction", "Leave")
 	end)
 end

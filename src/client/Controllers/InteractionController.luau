@@ -26,6 +26,11 @@ local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
+local UIController = require(script.Parent:WaitForChild("UIController"))
+
+local UIFolder = script.Parent.Parent:WaitForChild("UI")
+local UITheme = require(UIFolder:WaitForChild("UITheme"))
+local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
 
 type TrackedNPC = {
 	Model: Model,
@@ -82,8 +87,7 @@ lineOfSightParams.RespectCanCollide = true
 lineOfSightParams.IgnoreWater = true
 
 local modalGui: ScreenGui
-local choiceModal: Frame
-local targetTitleLabel: TextLabel
+local choiceModal: UIComponents.ModalHandle
 local targetBioLabel: TextLabel
 
 -- Interactive Action Stage Overlay UI
@@ -91,7 +95,9 @@ local interactiveFrame: Frame
 local interactiveHeaderLabel: TextLabel
 local interactiveSubLabel: TextLabel
 local interactiveProgressLabel: TextLabel
+local interactiveActionTactile: UIComponents.TactileButton
 local interactiveActionBtn: TextButton
+local interactiveCancelTactile: UIComponents.TactileButton
 local interactiveCancelBtn: TextButton
 
 -- Minigame Overlay Widgets
@@ -102,20 +108,6 @@ local minigameFillBar: Frame
 local minigameNeedle: Frame
 local rhythmContainer: Frame
 local rhythmPads: { TextButton } = {}
-
-local function addCorner(parent: GuiObject, radius: number)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = parent
-end
-
-local function addStroke(parent: GuiObject, color: Color3, thickness: number): UIStroke
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.Parent = parent
-	return stroke
-end
 
 local function hasClearLineOfSight(character: Model, playerRoot: BasePart, npcModel: Model, npcRoot: BasePart): boolean
 	local playerHeadInst = character:FindFirstChild("Head")
@@ -286,44 +278,41 @@ local function refreshNPCBillboard(record: TrackedNPC)
 	end
 
 	local now = os.clock()
-	local spottedPrefix = if now < record.SpottedFlashUntil then "❗ SPOTTED! • " else ""
+	local spottedPrefix = if now < record.SpottedFlashUntil then "❗ " else ""
 
 	if isResolved then
 		local reaction = tostring(model:GetAttribute("ReactionDialogue") or "Resolved!")
 		local itemUsed = tostring(model:GetAttribute("ResolvedItemId") or "")
 		local category = tostring(model:GetAttribute("ResolvedActionCategory") or "Gift")
 		local itemDef = ActionConfig.GetItem(category :: Types.ActionCategory, itemUsed :: Types.ActionItemId)
-		local displayItem = if itemDef then (itemDef.Icon .. " " .. itemDef.DisplayName) else itemUsed
+		local displayItem = if itemDef then itemDef.Icon else "✅"
 
-		record.HeaderLabel.Text = string.format("✅ %s (%s) • %s", npcName, npcType, displayItem)
+		record.HeaderLabel.Text = string.format("%s %s", displayItem, npcName)
 		record.HeaderLabel.BackgroundColor3 = if category == "Gift"
-			then Color3.fromRGB(35, 145, 85)
-			else Color3.fromRGB(165, 55, 65)
-		record.BioLabel.Text = string.format('💬 "%s"', reaction)
-		record.BioLabel.TextColor3 = Color3.fromRGB(255, 240, 150)
+			then UITheme.Colors.HeaderGreen
+			else UITheme.Colors.HeaderRed
+		record.BioLabel.Text = string.format('"%s"', reaction)
+		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	elseif inActionBy ~= nil then
-		record.HeaderLabel.Text = string.format("🎬 %s (%s) • ACTION IN PROGRESS!", npcName, npcType)
-		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(215, 130, 35)
-		record.BioLabel.Text = string.format("Preparing %s...", tostring(stagedItemId or "Action"))
-		record.BioLabel.TextColor3 = Color3.fromRGB(255, 235, 175)
+		record.HeaderLabel.Text = string.format("🎬 %s", npcName)
+		record.HeaderLabel.BackgroundColor3 = UITheme.Colors.GoldDark
+		record.BioLabel.Text = "Action in progress..."
+		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	elseif not revealDisguise then
-		record.HeaderLabel.Text = string.format("%s🎭 %s (%s) • [??? DISGUISED]", spottedPrefix, npcName, npcType)
-		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(115, 60, 175)
-		record.BioLabel.Text = string.format(
-			"🔍 Move closer (within %d studs) to inspect their Naughty/Nice file!",
-			GameConfig.DisguiseRevealDistanceStuds
-		)
-		record.BioLabel.TextColor3 = Color3.fromRGB(225, 195, 255)
+		record.HeaderLabel.Text = string.format("%s🎭 %s • ???", spottedPrefix, npcName)
+		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(132, 74, 198)
+		record.BioLabel.Text = "🔍 Move closer to inspect"
+		record.BioLabel.TextColor3 = Color3.fromRGB(92, 48, 142)
 	elseif reputation == "Good" then
-		record.HeaderLabel.Text = string.format("%s😇 NICE [%+d] • %s (%s)", spottedPrefix, repScore, npcName, npcType)
-		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(35, 155, 80)
-		record.BioLabel.Text = string.format("Trait: %s\nGood Deed: %s", personality, crimeOrDeed)
-		record.BioLabel.TextColor3 = Color3.fromRGB(215, 255, 225)
+		record.HeaderLabel.Text = string.format("%s😇 NICE • %s", spottedPrefix, npcName)
+		record.HeaderLabel.BackgroundColor3 = UITheme.Colors.HeaderGreen
+		record.BioLabel.Text = crimeOrDeed
+		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	else
-		record.HeaderLabel.Text = string.format("%s😈 NAUGHTY [%d] • %s (%s)", spottedPrefix, repScore, npcName, npcType)
-		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(185, 40, 50)
-		record.BioLabel.Text = string.format("Trait: %s\nCrime: %s", personality, crimeOrDeed)
-		record.BioLabel.TextColor3 = Color3.fromRGB(255, 215, 215)
+		record.HeaderLabel.Text = string.format("%s😈 NAUGHTY • %s", spottedPrefix, npcName)
+		record.HeaderLabel.BackgroundColor3 = UITheme.Colors.HeaderRed
+		record.BioLabel.Text = crimeOrDeed
+		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	end
 end
 
@@ -344,8 +333,8 @@ local function attachNPCBillboard(npcModel: Model)
 	local bGui = Instance.new("BillboardGui")
 	bGui.Name = "ReputationBillboard"
 	bGui.Adornee = head
-	bGui.Size = UDim2.fromOffset(300, 102)
-	bGui.StudsOffset = Vector3.new(0, 3.6, 0)
+	bGui.Size = UDim2.fromOffset(250, 72)
+	bGui.StudsOffset = Vector3.new(0, 3.4, 0)
 	bGui.MaxDistance = 42
 	bGui.AlwaysOnTop = false
 	bGui.Enabled = false
@@ -353,35 +342,36 @@ local function attachNPCBillboard(npcModel: Model)
 
 	local container = Instance.new("Frame")
 	container.Size = UDim2.fromScale(1, 1)
-	container.BackgroundColor3 = Color3.fromRGB(18, 24, 38)
-	container.BackgroundTransparency = 0.08
+	container.BackgroundColor3 = UITheme.Colors.CardCream
 	container.Parent = bGui
-	addCorner(container, 10)
-	addStroke(container, Color3.fromRGB(240, 215, 110), 1.5)
+	UIComponents.ApplyCorner(container, 12)
+	UIComponents.ApplyStroke(container, UITheme.Colors.Outline, 2.5)
 
 	local header = Instance.new("TextLabel")
 	header.Name = "Header"
 	header.Size = UDim2.new(1, -8, 0, 28)
 	header.Position = UDim2.fromOffset(4, 4)
-	header.BackgroundColor3 = Color3.fromRGB(35, 155, 80)
-	header.Font = Enum.Font.FredokaOne
-	header.TextColor3 = Color3.fromRGB(255, 255, 255)
-	header.TextSize = 14
+	header.BackgroundColor3 = UITheme.Colors.HeaderGreen
+	header.Font = UITheme.Fonts.Display
+	header.TextColor3 = UITheme.Colors.TextLight
+	header.TextSize = 15
 	header.TextScaled = true
 	header.Parent = container
-	addCorner(header, 7)
+	UIComponents.ApplyCorner(header, 8)
+	UIComponents.ApplyStroke(header, UITheme.Colors.Outline, 1.8)
+	UIComponents.ApplyTextStroke(header, 1.4, UITheme.Colors.Outline)
 
 	local bio = Instance.new("TextLabel")
 	bio.Name = "Bio"
-	bio.Size = UDim2.new(1, -14, 1, -38)
+	bio.Size = UDim2.new(1, -14, 1, -36)
 	bio.Position = UDim2.fromOffset(7, 34)
 	bio.BackgroundTransparency = 1
-	bio.Font = Enum.Font.GothamMedium
-	bio.TextColor3 = Color3.fromRGB(235, 245, 255)
+	bio.Font = UITheme.Fonts.Body
+	bio.TextColor3 = UITheme.Colors.TextDark
 	bio.TextSize = 12
 	bio.TextWrapped = true
 	bio.TextScaled = true
-	bio.TextYAlignment = Enum.TextYAlignment.Top
+	bio.TextYAlignment = Enum.TextYAlignment.Center
 	bio.Parent = container
 
 	local record: TrackedNPC = {
@@ -789,8 +779,8 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 		session.MinigameConn = nil
 	end
 
-	interactiveActionBtn.Visible = false
-	interactiveCancelBtn.Visible = false
+	interactiveActionTactile.Container.Visible = false
+	interactiveCancelTactile.Container.Visible = false
 	minigameTrack.Visible = false
 	rhythmContainer.Visible = false
 
@@ -895,11 +885,11 @@ function InteractionController:OnInteractivePromptActivated()
 	end
 
 	-- Pulse button animation on press
-	interactiveActionBtn.Size = UDim2.fromOffset(390, 56)
+	interactiveActionTactile.Container.Size = UDim2.fromOffset(374, 54)
 	TweenService:Create(
-		interactiveActionBtn,
+		interactiveActionTactile.Container,
 		TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-		{ Size = UDim2.fromOffset(370, 52) }
+		{ Size = UDim2.fromOffset(360, 50) }
 	):Play()
 
 	if session.PromptType == "PressButton" then
@@ -1077,7 +1067,7 @@ function InteractionController:BeginInteractiveAction(
 	end
 
 	selectedNPCModel = nil
-	choiceModal.Visible = false
+	choiceModal:Close()
 
 	-- Save movement settings and lock player character in place facing the NPC
 	local savedWalkSpeed = if humanoid.WalkSpeed > 0 then humanoid.WalkSpeed else 16
@@ -1150,34 +1140,33 @@ function InteractionController:BeginInteractiveAction(
 
 	minigameTrack.Visible = false
 	rhythmContainer.Visible = false
-	interactiveActionBtn.Visible = true
-	interactiveCancelBtn.Visible = true
+	interactiveActionTactile.Container.Visible = true
+	interactiveCancelTactile.Container.Visible = true
 
 	if promptType == "PressButton" then
-		-- Untouched layout for ExplosiveFruitcake
-		interactiveFrame.Size = UDim2.fromOffset(540, 195)
-		interactiveActionBtn.Position = UDim2.new(0.42, 0, 0, 112)
-		interactiveActionBtn.Size = UDim2.fromOffset(370, 62)
-		interactiveCancelBtn.Position = UDim2.new(0.88, 0, 0, 112)
-		interactiveCancelBtn.Size = UDim2.fromOffset(88, 62)
-		interactiveProgressLabel.Text = "⚡ Press [SPACE / E] or Click the button below to execute!"
-		interactiveActionBtn.Text = string.format("%s  [SPACE]", itemDef.PromptButtonText)
+		interactiveFrame.Size = UDim2.fromOffset(500, 166)
+		interactiveActionTactile.Container.Position = UDim2.new(0, 16, 1, -64)
+		interactiveActionTactile.Container.Size = UDim2.fromOffset(374, 52)
+		interactiveCancelTactile.Container.Position = UDim2.new(1, -16, 1, -64)
+		interactiveCancelTactile.Container.Size = UDim2.fromOffset(82, 52)
+		interactiveProgressLabel.Text = "Press [SPACE] or Click!"
+		interactiveActionTactile:SetText(string.format("%s  [SPACE]", itemDef.PromptButtonText))
 	elseif promptType == "RhythmSequence" then
-		interactiveFrame.Size = UDim2.fromOffset(560, 232)
-		interactiveActionBtn.Visible = false
+		interactiveFrame.Size = UDim2.fromOffset(536, 196)
+		interactiveActionTactile.Container.Visible = false
 		rhythmContainer.Visible = true
-		interactiveCancelBtn.Position = UDim2.new(0.89, 0, 0, 150)
-		interactiveCancelBtn.Size = UDim2.fromOffset(84, 58)
-		interactiveProgressLabel.Text = "🎷 Hit the glowing note pad! Use [A] [S] [D] or Click!"
+		interactiveCancelTactile.Container.Position = UDim2.new(1, -16, 1, -68)
+		interactiveCancelTactile.Container.Size = UDim2.fromOffset(78, 56)
+		interactiveProgressLabel.Text = "Hit glowing note: [A] [S] [D]!"
 		updateRhythmPadVisuals(session)
 	else
 		-- TimingBar / HoldCharge / MashFill layout with live minigame track
-		interactiveFrame.Size = UDim2.fromOffset(560, 238)
+		interactiveFrame.Size = UDim2.fromOffset(520, 206)
 		minigameTrack.Visible = true
-		interactiveActionBtn.Position = UDim2.new(0.41, 0, 0, 162)
-		interactiveActionBtn.Size = UDim2.fromOffset(370, 52)
-		interactiveCancelBtn.Position = UDim2.new(0.88, 0, 0, 162)
-		interactiveCancelBtn.Size = UDim2.fromOffset(88, 52)
+		interactiveActionTactile.Container.Position = UDim2.new(0, 16, 1, -62)
+		interactiveActionTactile.Container.Size = UDim2.fromOffset(394, 50)
+		interactiveCancelTactile.Container.Position = UDim2.new(1, -16, 1, -62)
+		interactiveCancelTactile.Container.Size = UDim2.fromOffset(82, 50)
 
 		local hasXRayBonus = string.find(tostring(LocalPlayer:GetAttribute("EquippedPerks") or ""), "SantaXRaySpecs", 1, true) ~= nil
 		if promptType == "TimingBar" then
@@ -1293,7 +1282,12 @@ function InteractionController:BeginInteractiveAction(
 		end)
 	end
 
-	interactiveActionBtn.BackgroundColor3 = itemDef.AccentColor
+	local darkerAccent = Color3.new(
+		itemDef.AccentColor.R * 0.65,
+		itemDef.AccentColor.G * 0.65,
+		itemDef.AccentColor.B * 0.65
+	)
+	interactiveActionTactile:SetCustomColors(itemDef.AccentColor, darkerAccent, UITheme.Colors.TextLight)
 	interactiveFrame.Visible = true
 
 	-- Notify server to reserve NPC and spawn 3D staged prop (e.g., armed ticking fruitcake)
@@ -1318,18 +1312,17 @@ function InteractionController:OpenChoiceModal(npcModel: Model)
 
 	selectedNPCModel = npcModel
 	local npcName = tostring(npcModel:GetAttribute("NPCName") or npcModel.Name)
-	local npcType = tostring(npcModel:GetAttribute("NPCType") or "Kid")
 	local reputation = tostring(npcModel:GetAttribute("Reputation") or "Good")
 	local crimeOrDeed = tostring(npcModel:GetAttribute("CrimeOrDeed") or "")
 
-	local repBadge = if reputation == "Good" then "😇 NICE CITIZEN" else "😈 NAUGHTY TROUBLEMAKER"
-	targetTitleLabel.Text = string.format("%s — %s (%s)", repBadge, npcName, npcType)
-	targetTitleLabel.TextColor3 = if reputation == "Good"
-		then Color3.fromRGB(110, 255, 155)
-		else Color3.fromRGB(255, 110, 120)
+	local isGood = (reputation == "Good")
+	choiceModal:SetHeaderStyle(if isGood then "Green" else "Red")
+	choiceModal.HeaderTitle.Text = if isGood
+		then string.format("😇 NICE • %s", npcName)
+		else string.format("😈 NAUGHTY • %s", npcName)
 
-	targetBioLabel.Text = string.format('📋 Record: "%s"  (Select an interactive Gift or Punishment below!)', crimeOrDeed)
-	choiceModal.Visible = true
+	targetBioLabel.Text = string.format('📋 "%s"', crimeOrDeed)
+	choiceModal:Open()
 end
 
 function InteractionController:BuildModalUI()
@@ -1338,199 +1331,227 @@ function InteractionController:BuildModalUI()
 	modalGui = Instance.new("ScreenGui")
 	modalGui.Name = "SantaSquadInteractionModal"
 	modalGui.ResetOnSpawn = false
+	modalGui.IgnoreGuiInset = true
 	modalGui.Parent = playerGui
 
-	choiceModal = Instance.new("Frame")
-	choiceModal.Name = "JudgmentModal"
-	choiceModal.Size = UDim2.fromOffset(660, 410)
-	choiceModal.AnchorPoint = Vector2.new(0.5, 0.5)
-	choiceModal.Position = UDim2.fromScale(0.5, 0.52)
-	choiceModal.BackgroundColor3 = Color3.fromRGB(18, 25, 42)
-	choiceModal.BackgroundTransparency = 0.04
-	choiceModal.Visible = false
-	choiceModal.Parent = modalGui
-	addCorner(choiceModal, 16)
-	addStroke(choiceModal, Color3.fromRGB(255, 215, 85), 2.5)
+	choiceModal = UIComponents.CreateModal({
+		Name = "JudgmentModal",
+		Title = "JUDGE CITIZEN",
+		Size = UDim2.fromOffset(600, 396),
+		Position = UDim2.fromScale(0.5, 0.52),
+		HeaderStyle = "Green",
+		ShowBackdrop = true,
+		ShowCloseButton = true,
+		CloseOnBackdropClick = true,
+		Parent = modalGui,
+	})
 
-	targetTitleLabel = Instance.new("TextLabel")
-	targetTitleLabel.Size = UDim2.new(1, -24, 0, 32)
-	targetTitleLabel.Position = UDim2.fromOffset(12, 10)
-	targetTitleLabel.BackgroundTransparency = 1
-	targetTitleLabel.Font = Enum.Font.FredokaOne
-	targetTitleLabel.TextColor3 = Color3.fromRGB(255, 235, 110)
-	targetTitleLabel.TextSize = 22
-	targetTitleLabel.Text = "JUDGE CITIZEN"
-	targetTitleLabel.Parent = choiceModal
+	if choiceModal.CloseButton then
+		choiceModal.CloseButton.Activated:Connect(function()
+			selectedNPCModel = nil
+			choiceModal:Close()
+		end)
+	end
+
+	-- Concise 1-line deed/crime strip on warm cream card
+	local recordStrip = Instance.new("Frame")
+	recordStrip.Name = "RecordStrip"
+	recordStrip.Size = UDim2.new(1, -8, 0, 36)
+	recordStrip.Position = UDim2.fromOffset(4, 2)
+	recordStrip.BackgroundColor3 = UITheme.Colors.CardCream
+	recordStrip.Parent = choiceModal.Content
+	UIComponents.ApplyCorner(recordStrip, 10)
+	UIComponents.ApplyStroke(recordStrip, UITheme.Colors.Outline, 2)
 
 	targetBioLabel = Instance.new("TextLabel")
-	targetBioLabel.Size = UDim2.new(1, -32, 0, 36)
-	targetBioLabel.Position = UDim2.fromOffset(16, 42)
+	targetBioLabel.Size = UDim2.new(1, -20, 1, 0)
+	targetBioLabel.Position = UDim2.fromOffset(10, 0)
 	targetBioLabel.BackgroundTransparency = 1
-	targetBioLabel.Font = Enum.Font.GothamMedium
-	targetBioLabel.TextColor3 = Color3.fromRGB(220, 235, 255)
+	targetBioLabel.Font = UITheme.Fonts.Body
+	targetBioLabel.TextColor3 = UITheme.Colors.TextDark
 	targetBioLabel.TextSize = 14
-	targetBioLabel.TextWrapped = true
+	targetBioLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	targetBioLabel.Text = ""
-	targetBioLabel.Parent = choiceModal
+	targetBioLabel.Parent = recordStrip
 
 	-- Left Column: DELIVER GIFT (Keys 1-4)
 	local giftHeader = Instance.new("TextLabel")
-	giftHeader.Size = UDim2.new(0.46, 0, 0, 26)
-	giftHeader.Position = UDim2.fromOffset(18, 82)
+	giftHeader.Size = UDim2.new(0.48, 0, 0, 26)
+	giftHeader.Position = UDim2.fromOffset(6, 46)
 	giftHeader.BackgroundTransparency = 1
-	giftHeader.Font = Enum.Font.FredokaOne
-	giftHeader.TextColor3 = Color3.fromRGB(95, 245, 145)
+	giftHeader.Font = UITheme.Fonts.Display
+	giftHeader.TextColor3 = UITheme.Colors.NiceGreen
 	giftHeader.TextSize = 18
-	giftHeader.Text = "🎁 DELIVER A GIFT (Keys 1 - 4)"
-	giftHeader.Parent = choiceModal
+	giftHeader.TextXAlignment = Enum.TextXAlignment.Left
+	giftHeader.Text = "🎁 GIFTS"
+	giftHeader.Parent = choiceModal.Content
+	UIComponents.ApplyTextStroke(giftHeader, 1.6, UITheme.Colors.Outline)
 
 	for index, giftId in ipairs(ActionConfig.GiftOrder) do
 		local def = ActionConfig.Gifts[giftId]
-		local noiseIcon = if def.NoiseDelta >= 40 then "🚨" elseif def.NoiseDelta >= 20 then "🔊" else "🔉"
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(0.46, 0, 0, 54)
-		btn.Position = UDim2.fromOffset(18, 114 + (index - 1) * 60)
-		btn.BackgroundColor3 = Color3.fromRGB(32, 75, 55)
-		btn.Font = Enum.Font.GothamBold
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.TextSize = 13
-		btn.TextWrapped = true
-		btn.Text = string.format(
-			"[%d] %s %s  (%s +%d Noise)\n%s",
-			index,
-			def.Icon,
-			def.DisplayName,
-			noiseIcon,
-			def.NoiseDelta,
-			def.Description
-		)
-		btn.Parent = choiceModal
-		addCorner(btn, 10)
-		addStroke(btn, def.AccentColor, 1.5)
+		local btn = UIComponents.CreateButton({
+			Name = "Gift_" .. giftId,
+			Text = string.format("%s %s", def.Icon, def.DisplayName),
+			Size = UDim2.new(0.48, 0, 0, 48),
+			Position = UDim2.fromOffset(4, 76 + (index - 1) * 54),
+			Style = "Green",
+			TextSize = 15,
+			KeyHint = tostring(index),
+			LipHeight = 4,
+			Parent = choiceModal.Content,
+		})
+		btn.Button.TextXAlignment = Enum.TextXAlignment.Left
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 36)
+		pad.PaddingRight = UDim.new(0, 62)
+		pad.Parent = btn.Button
 
-		btn.Activated:Connect(function()
+		local noiseTag = Instance.new("TextLabel")
+		noiseTag.Size = UDim2.fromOffset(54, 22)
+		noiseTag.AnchorPoint = Vector2.new(1, 0.5)
+		noiseTag.Position = UDim2.new(1, 56, 0.5, 0)
+		noiseTag.BackgroundColor3 = if def.NoiseDelta >= 35
+			then UITheme.Colors.HeaderRed
+			elseif def.NoiseDelta >= 20 then UITheme.Colors.GoldDark
+			else UITheme.Colors.PanelDark
+		noiseTag.Font = UITheme.Fonts.Display
+		noiseTag.TextColor3 = UITheme.Colors.TextLight
+		noiseTag.TextSize = 11
+		noiseTag.Text = string.format("🔊+%d", def.NoiseDelta)
+		noiseTag.ZIndex = btn.Button.ZIndex + 2
+		noiseTag.Parent = btn.Button
+		UIComponents.ApplyCorner(noiseTag, 7)
+		UIComponents.ApplyStroke(noiseTag, UITheme.Colors.Outline, 1.5)
+
+		btn.Button.Activated:Connect(function()
 			self:SubmitAction("Gift", giftId)
 		end)
 	end
 
-	-- Right Column: UNLEASH PUNISHMENT (Keys 5-9)
+	-- Right Column: PUNISHMENTS (Keys 5-9)
 	local punishHeader = Instance.new("TextLabel")
-	punishHeader.Size = UDim2.new(0.46, 0, 0, 26)
-	punishHeader.Position = UDim2.new(0.51, 0, 0, 82)
+	punishHeader.Size = UDim2.new(0.48, 0, 0, 26)
+	punishHeader.Position = UDim2.new(0.51, 2, 0, 46)
 	punishHeader.BackgroundTransparency = 1
-	punishHeader.Font = Enum.Font.FredokaOne
-	punishHeader.TextColor3 = Color3.fromRGB(255, 105, 110)
+	punishHeader.Font = UITheme.Fonts.Display
+	punishHeader.TextColor3 = UITheme.Colors.NaughtyRed
 	punishHeader.TextSize = 18
-	punishHeader.Text = "☄️ FUNNY PUNISHMENTS (Keys 5 - 9)"
-	punishHeader.Parent = choiceModal
+	punishHeader.TextXAlignment = Enum.TextXAlignment.Left
+	punishHeader.Text = "☄️ PUNISH"
+	punishHeader.Parent = choiceModal.Content
+	UIComponents.ApplyTextStroke(punishHeader, 1.6, UITheme.Colors.Outline)
 
 	for index, punishId in ipairs(ActionConfig.PunishmentOrder) do
 		local def = ActionConfig.Punishments[punishId]
 		local keyNum = index + 4
-		local noiseIcon = if def.NoiseDelta >= 40 then "🚨" elseif def.NoiseDelta >= 25 then "🔊" else "🔉"
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(0.46, 0, 0, 46)
-		btn.Position = UDim2.new(0.51, 0, 0, 114 + (index - 1) * 50)
-		btn.BackgroundColor3 = Color3.fromRGB(80, 32, 42)
-		btn.Font = Enum.Font.GothamBold
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.TextSize = 13
-		btn.TextWrapped = true
-		btn.Text = string.format("[%d] %s %s  (%s +%d Noise)", keyNum, def.Icon, def.DisplayName, noiseIcon, def.NoiseDelta)
-		btn.Parent = choiceModal
-		addCorner(btn, 10)
-		addStroke(btn, def.AccentColor, 1.5)
+		local btn = UIComponents.CreateButton({
+			Name = "Punish_" .. punishId,
+			Text = string.format("%s %s", def.Icon, def.DisplayName),
+			Size = UDim2.new(0.48, 0, 0, 44),
+			Position = UDim2.new(0.51, 0, 0, 76 + (index - 1) * 50),
+			Style = "Red",
+			TextSize = 15,
+			KeyHint = tostring(keyNum),
+			LipHeight = 4,
+			Parent = choiceModal.Content,
+		})
+		btn.Button.TextXAlignment = Enum.TextXAlignment.Left
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 36)
+		pad.PaddingRight = UDim.new(0, 62)
+		pad.Parent = btn.Button
 
-		btn.Activated:Connect(function()
+		local noiseTag = Instance.new("TextLabel")
+		noiseTag.Size = UDim2.fromOffset(54, 22)
+		noiseTag.AnchorPoint = Vector2.new(1, 0.5)
+		noiseTag.Position = UDim2.new(1, 56, 0.5, 0)
+		noiseTag.BackgroundColor3 = if def.NoiseDelta >= 40
+			then UITheme.Colors.Outline
+			elseif def.NoiseDelta >= 25 then UITheme.Colors.GoldDark
+			else UITheme.Colors.PanelDark
+		noiseTag.Font = UITheme.Fonts.Display
+		noiseTag.TextColor3 = UITheme.Colors.GoldLight
+		noiseTag.TextSize = 11
+		noiseTag.Text = string.format("🔊+%d", def.NoiseDelta)
+		noiseTag.ZIndex = btn.Button.ZIndex + 2
+		noiseTag.Parent = btn.Button
+		UIComponents.ApplyCorner(noiseTag, 7)
+		UIComponents.ApplyStroke(noiseTag, UITheme.Colors.Outline, 1.5)
+
+		btn.Button.Activated:Connect(function()
 			self:SubmitAction("Punishment", punishId)
 		end)
 	end
 
-	local cancelBtn = Instance.new("TextButton")
-	cancelBtn.Size = UDim2.fromOffset(160, 34)
-	cancelBtn.AnchorPoint = Vector2.new(0.5, 1)
-	cancelBtn.Position = UDim2.new(0.5, 0, 1, -10)
-	cancelBtn.BackgroundColor3 = Color3.fromRGB(65, 75, 95)
-	cancelBtn.Font = Enum.Font.FredokaOne
-	cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	cancelBtn.TextSize = 15
-	cancelBtn.Text = "Close [Tab / Esc]"
-	cancelBtn.Parent = choiceModal
-	addCorner(cancelBtn, 8)
-
-	cancelBtn.Activated:Connect(function()
-		selectedNPCModel = nil
-		choiceModal.Visible = false
-	end)
-
-	-- Build Interactive Locked-Action Prompt Overlay (Bottom-Center)
+	-- Build Interactive Locked-Action Arcade Overlay (Bottom-Center)
 	interactiveFrame = Instance.new("Frame")
 	interactiveFrame.Name = "InteractiveActionPromptFrame"
-	interactiveFrame.Size = UDim2.fromOffset(540, 195)
+	interactiveFrame.Size = UDim2.fromOffset(500, 166)
 	interactiveFrame.AnchorPoint = Vector2.new(0.5, 1)
-	interactiveFrame.Position = UDim2.new(0.5, 0, 1, -32)
-	interactiveFrame.BackgroundColor3 = Color3.fromRGB(16, 22, 36)
-	interactiveFrame.BackgroundTransparency = 0.05
+	interactiveFrame.Position = UDim2.new(0.5, 0, 1, -24)
+	interactiveFrame.BackgroundColor3 = UITheme.Colors.PanelBg
 	interactiveFrame.Visible = false
 	interactiveFrame.Parent = modalGui
-	addCorner(interactiveFrame, 16)
-	addStroke(interactiveFrame, Color3.fromRGB(255, 215, 85), 3)
+	UIComponents.ApplyCorner(interactiveFrame, 16)
+	UIComponents.ApplyStroke(interactiveFrame, UITheme.Colors.Gold, 3)
 
 	interactiveHeaderLabel = Instance.new("TextLabel")
-	interactiveHeaderLabel.Size = UDim2.new(1, -24, 0, 32)
-	interactiveHeaderLabel.Position = UDim2.fromOffset(12, 10)
+	interactiveHeaderLabel.Size = UDim2.new(1, -28, 0, 28)
+	interactiveHeaderLabel.Position = UDim2.fromOffset(14, 10)
 	interactiveHeaderLabel.BackgroundTransparency = 1
-	interactiveHeaderLabel.Font = Enum.Font.FredokaOne
-	interactiveHeaderLabel.TextColor3 = Color3.fromRGB(255, 225, 95)
-	interactiveHeaderLabel.TextSize = 22
+	interactiveHeaderLabel.Font = UITheme.Fonts.Display
+	interactiveHeaderLabel.TextColor3 = UITheme.Colors.GoldLight
+	interactiveHeaderLabel.TextSize = 21
 	interactiveHeaderLabel.Text = "INTERACTIVE ACTION"
 	interactiveHeaderLabel.Parent = interactiveFrame
+	UIComponents.ApplyTextStroke(interactiveHeaderLabel, 1.8, UITheme.Colors.Outline)
 
 	interactiveSubLabel = Instance.new("TextLabel")
-	interactiveSubLabel.Size = UDim2.new(1, -28, 0, 36)
-	interactiveSubLabel.Position = UDim2.fromOffset(14, 42)
+	interactiveSubLabel.Size = UDim2.new(1, -28, 0, 24)
+	interactiveSubLabel.Position = UDim2.fromOffset(14, 38)
 	interactiveSubLabel.BackgroundTransparency = 1
-	interactiveSubLabel.Font = Enum.Font.GothamBold
-	interactiveSubLabel.TextColor3 = Color3.fromRGB(230, 240, 255)
-	interactiveSubLabel.TextSize = 15
-	interactiveSubLabel.TextWrapped = true
+	interactiveSubLabel.Font = UITheme.Fonts.Body
+	interactiveSubLabel.TextColor3 = UITheme.Colors.TextCream
+	interactiveSubLabel.TextSize = 13
+	interactiveSubLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	interactiveSubLabel.Text = ""
 	interactiveSubLabel.Parent = interactiveFrame
 
 	interactiveProgressLabel = Instance.new("TextLabel")
-	interactiveProgressLabel.Size = UDim2.new(1, -24, 0, 22)
-	interactiveProgressLabel.Position = UDim2.fromOffset(12, 80)
+	interactiveProgressLabel.Size = UDim2.new(1, -28, 0, 20)
+	interactiveProgressLabel.Position = UDim2.fromOffset(14, 64)
 	interactiveProgressLabel.BackgroundTransparency = 1
-	interactiveProgressLabel.Font = Enum.Font.GothamMedium
-	interactiveProgressLabel.TextColor3 = Color3.fromRGB(255, 215, 110)
-	interactiveProgressLabel.TextSize = 13
+	interactiveProgressLabel.Font = UITheme.Fonts.Display
+	interactiveProgressLabel.TextColor3 = UITheme.Colors.Gold
+	interactiveProgressLabel.TextSize = 14
 	interactiveProgressLabel.Text = ""
 	interactiveProgressLabel.Parent = interactiveFrame
+	UIComponents.ApplyTextStroke(interactiveProgressLabel, 1.4, UITheme.Colors.Outline)
 
 	-- Minigame Track (TimingBar / HoldCharge / MashFill)
 	minigameTrack = Instance.new("Frame")
 	minigameTrack.Name = "MinigameTrack"
-	minigameTrack.Size = UDim2.new(1, -44, 0, 34)
-	minigameTrack.Position = UDim2.fromOffset(22, 110)
-	minigameTrack.BackgroundColor3 = Color3.fromRGB(32, 40, 62)
+	minigameTrack.Size = UDim2.new(1, -32, 0, 32)
+	minigameTrack.Position = UDim2.fromOffset(16, 94)
+	minigameTrack.BackgroundColor3 = UITheme.Colors.PanelDark
 	minigameTrack.ClipsDescendants = true
 	minigameTrack.Visible = false
 	minigameTrack.Parent = interactiveFrame
-	addCorner(minigameTrack, 10)
-	addStroke(minigameTrack, Color3.fromRGB(165, 185, 225), 2)
+	UIComponents.ApplyCorner(minigameTrack, 10)
+	UIComponents.ApplyStroke(minigameTrack, UITheme.Colors.Outline, 2.5)
 
 	minigameGreatZone = Instance.new("Frame")
 	minigameGreatZone.Name = "GreatZone"
-	minigameGreatZone.BackgroundColor3 = Color3.fromRGB(55, 195, 105)
-	minigameGreatZone.BackgroundTransparency = 0.25
+	minigameGreatZone.BackgroundColor3 = UITheme.Colors.NiceGreen
+	minigameGreatZone.BackgroundTransparency = 0.2
 	minigameGreatZone.BorderSizePixel = 0
 	minigameGreatZone.ZIndex = 2
 	minigameGreatZone.Parent = minigameTrack
 
 	minigamePerfectZone = Instance.new("Frame")
 	minigamePerfectZone.Name = "PerfectZone"
-	minigamePerfectZone.BackgroundColor3 = Color3.fromRGB(255, 220, 65)
-	minigamePerfectZone.BackgroundTransparency = 0.1
+	minigamePerfectZone.BackgroundColor3 = UITheme.Colors.Gold
+	minigamePerfectZone.BackgroundTransparency = 0.05
 	minigamePerfectZone.BorderSizePixel = 0
 	minigamePerfectZone.ZIndex = 3
 	minigamePerfectZone.Parent = minigameTrack
@@ -1538,32 +1559,32 @@ function InteractionController:BuildModalUI()
 	minigameFillBar = Instance.new("Frame")
 	minigameFillBar.Name = "FillBar"
 	minigameFillBar.Size = UDim2.fromScale(0, 1)
-	minigameFillBar.BackgroundColor3 = Color3.fromRGB(245, 75, 105)
-	minigameFillBar.BackgroundTransparency = 0.22
+	minigameFillBar.BackgroundColor3 = UITheme.Colors.HeaderRed
+	minigameFillBar.BackgroundTransparency = 0.18
 	minigameFillBar.BorderSizePixel = 0
 	minigameFillBar.ZIndex = 4
 	minigameFillBar.Visible = false
 	minigameFillBar.Parent = minigameTrack
-	addCorner(minigameFillBar, 8)
+	UIComponents.ApplyCorner(minigameFillBar, 8)
 
 	minigameNeedle = Instance.new("Frame")
 	minigameNeedle.Name = "TimingNeedle"
 	minigameNeedle.Size = UDim2.new(0, 10, 1, 4)
 	minigameNeedle.AnchorPoint = Vector2.new(0.5, 0.5)
 	minigameNeedle.Position = UDim2.fromScale(0.5, 0.5)
-	minigameNeedle.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	minigameNeedle.BackgroundColor3 = UITheme.Colors.TextLight
 	minigameNeedle.BorderSizePixel = 0
 	minigameNeedle.ZIndex = 5
 	minigameNeedle.Visible = false
 	minigameNeedle.Parent = minigameTrack
-	addCorner(minigameNeedle, 4)
-	addStroke(minigameNeedle, Color3.fromRGB(20, 25, 40), 2)
+	UIComponents.ApplyCorner(minigameNeedle, 4)
+	UIComponents.ApplyStroke(minigameNeedle, UITheme.Colors.Outline, 2)
 
 	-- Rhythm Sequence Note Pads (NoisySaxophone)
 	rhythmContainer = Instance.new("Frame")
 	rhythmContainer.Name = "RhythmNoteContainer"
-	rhythmContainer.Size = UDim2.fromOffset(420, 74)
-	rhythmContainer.Position = UDim2.fromOffset(22, 138)
+	rhythmContainer.Size = UDim2.fromOffset(412, 62)
+	rhythmContainer.Position = UDim2.new(0, 16, 1, -72)
 	rhythmContainer.BackgroundTransparency = 1
 	rhythmContainer.Visible = false
 	rhythmContainer.Parent = interactiveFrame
@@ -1572,16 +1593,17 @@ function InteractionController:BuildModalUI()
 	for i = 1, 3 do
 		local pad = Instance.new("TextButton")
 		pad.Name = "RhythmPad_" .. tostring(i)
-		pad.Size = UDim2.fromOffset(130, 64)
-		pad.Position = UDim2.fromOffset((i - 1) * 142, 4)
-		pad.BackgroundColor3 = Color3.fromRGB(40, 48, 68)
-		pad.Font = Enum.Font.FredokaOne
-		pad.TextColor3 = Color3.fromRGB(255, 255, 255)
-		pad.TextSize = 20
+		pad.Size = UDim2.fromOffset(128, 56)
+		pad.Position = UDim2.fromOffset((i - 1) * 140, 2)
+		pad.BackgroundColor3 = UITheme.Colors.PanelDark
+		pad.Font = UITheme.Fonts.Display
+		pad.TextColor3 = UITheme.Colors.TextLight
+		pad.TextSize = 19
 		pad.Text = RHYTHM_PAD_LABELS[i]
 		pad.Parent = rhythmContainer
-		addCorner(pad, 12)
-		addStroke(pad, Color3.fromRGB(95, 105, 130), 2)
+		UIComponents.ApplyCorner(pad, 12)
+		UIComponents.ApplyStroke(pad, UITheme.Colors.Outline, 2.5)
+		UIComponents.ApplyTextStroke(pad, 1.5, UITheme.Colors.Outline)
 
 		pad.Activated:Connect(function()
 			self:OnRhythmPadHit(i)
@@ -1589,19 +1611,17 @@ function InteractionController:BuildModalUI()
 		table.insert(rhythmPads, pad)
 	end
 
-	interactiveActionBtn = Instance.new("TextButton")
-	interactiveActionBtn.Name = "InteractiveTriggerButton"
-	interactiveActionBtn.Size = UDim2.fromOffset(370, 62)
-	interactiveActionBtn.AnchorPoint = Vector2.new(0.5, 0)
-	interactiveActionBtn.Position = UDim2.new(0.42, 0, 0, 112)
-	interactiveActionBtn.BackgroundColor3 = Color3.fromRGB(235, 55, 55)
-	interactiveActionBtn.Font = Enum.Font.FredokaOne
-	interactiveActionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	interactiveActionBtn.TextSize = 24
-	interactiveActionBtn.Text = "💥 BOOM! [SPACE]"
-	interactiveActionBtn.Parent = interactiveFrame
-	addCorner(interactiveActionBtn, 12)
-	addStroke(interactiveActionBtn, Color3.fromRGB(255, 255, 255), 2.5)
+	interactiveActionTactile = UIComponents.CreateButton({
+		Name = "InteractiveTriggerButton",
+		Text = "💥 BOOM! [SPACE]",
+		Size = UDim2.fromOffset(374, 52),
+		Position = UDim2.new(0, 16, 1, -64),
+		Style = "Red",
+		TextSize = 21,
+		LipHeight = 5,
+		Parent = interactiveFrame,
+	})
+	interactiveActionBtn = interactiveActionTactile.Button
 
 	interactiveActionBtn.MouseButton1Down:Connect(function()
 		if activeSession and activeSession.PromptType == "HoldCharge" then
@@ -1621,18 +1641,18 @@ function InteractionController:BuildModalUI()
 		end
 	end)
 
-	interactiveCancelBtn = Instance.new("TextButton")
-	interactiveCancelBtn.Name = "InteractiveCancelButton"
-	interactiveCancelBtn.Size = UDim2.fromOffset(88, 62)
-	interactiveCancelBtn.AnchorPoint = Vector2.new(0.5, 0)
-	interactiveCancelBtn.Position = UDim2.new(0.88, 0, 0, 112)
-	interactiveCancelBtn.BackgroundColor3 = Color3.fromRGB(60, 70, 90)
-	interactiveCancelBtn.Font = Enum.Font.GothamBold
-	interactiveCancelBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
-	interactiveCancelBtn.TextSize = 14
-	interactiveCancelBtn.Text = "Cancel\n[Tab]"
-	interactiveCancelBtn.Parent = interactiveFrame
-	addCorner(interactiveCancelBtn, 10)
+	interactiveCancelTactile = UIComponents.CreateButton({
+		Name = "InteractiveCancelButton",
+		Text = "✕ Tab",
+		Size = UDim2.fromOffset(82, 52),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 1, -64),
+		Style = "Slate",
+		TextSize = 15,
+		LipHeight = 5,
+		Parent = interactiveFrame,
+	})
+	interactiveCancelBtn = interactiveCancelTactile.Button
 
 	interactiveCancelBtn.Activated:Connect(function()
 		endInteractiveSession(true)
@@ -1676,7 +1696,7 @@ function InteractionController:Init()
 	local lastHyperDashClock = 0
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		-- 0. Active [Q] Hyper Sleigh Dash (Robux-Exclusive Perk)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.Q and activeSession == nil and not choiceModal.Visible then
+		if not gameProcessed and input.KeyCode == Enum.KeyCode.Q and activeSession == nil and not choiceModal:IsOpen() then
 			local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
 			if string.find(equippedCsv, "HyperSleighDash", 1, true) then
 				local now = os.clock()
@@ -1720,12 +1740,12 @@ function InteractionController:Init()
 		end
 
 		-- 2. Handle choice modal hotkeys (1-9)
-		if not choiceModal.Visible then
+		if not choiceModal:IsOpen() then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Backspace then
 			selectedNPCModel = nil
-			choiceModal.Visible = false
+			choiceModal:Close()
 			return
 		end
 		if gameProcessed then
@@ -1766,7 +1786,7 @@ function InteractionController:Init()
 	-- Yield camera & close modals immediately whenever a cutscene begins
 	CutsceneController:SetOnCutsceneStartCallback(function(_cutsceneType: Types.CutsceneType)
 		selectedNPCModel = nil
-		choiceModal.Visible = false
+		choiceModal:Close()
 		if activeSession then
 			endInteractiveSession(false)
 		end
@@ -1775,7 +1795,7 @@ function InteractionController:Init()
 	-- Clean up any open modal or locked camera/movement session when a match ends or player returns to lobby
 	Network.OnClientEvent("MatchEnded", function()
 		selectedNPCModel = nil
-		choiceModal.Visible = false
+		choiceModal:Close()
 		if activeSession then
 			endInteractiveSession(false)
 		end
@@ -1784,7 +1804,7 @@ function InteractionController:Init()
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState)
 		if state.Status ~= "Active" then
 			selectedNPCModel = nil
-			choiceModal.Visible = false
+			choiceModal:Close()
 			if activeSession then
 				endInteractiveSession(false)
 			end
@@ -1875,7 +1895,7 @@ function InteractionController:Start()
 		end
 
 		-- Auto-close choice modal if player walks too far away, changes floors, or loses sight of the selected NPC
-		if choiceModal.Visible and selectedNPCModel then
+		if choiceModal:IsOpen() and selectedNPCModel then
 			local char = LocalPlayer.Character
 			local myRootInst = if char then char:FindFirstChild("HumanoidRootPart") else nil
 			local myRoot = if myRootInst and myRootInst:IsA("BasePart") then myRootInst else nil
@@ -1889,7 +1909,7 @@ function InteractionController:Start()
 				or (tracked and not tracked.IsCurrentlyVisible)
 			then
 				selectedNPCModel = nil
-				choiceModal.Visible = false
+				choiceModal:Close()
 			end
 		end
 	end)

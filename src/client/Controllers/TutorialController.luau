@@ -19,6 +19,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 
+local UIFolder = script.Parent.Parent:WaitForChild("UI")
+local UITheme = require(UIFolder:WaitForChild("UITheme"))
+local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
 local UIController = require(script.Parent.UIController)
 
 local TutorialController = {}
@@ -29,8 +32,8 @@ local stepBadgeLabel: TextLabel
 local titleLabel: TextLabel
 local descLabel: TextLabel
 local hintLabel: TextLabel
-local ackButton: TextButton
-local skipButton: TextButton
+local ackTactile: UIComponents.TactileButton
+local skipTactile: UIComponents.TactileButton
 
 local currentState: Types.TutorialStatePayload? = nil
 local visualsFolder: Folder? = nil
@@ -42,20 +45,6 @@ local playerAttachment: Attachment? = nil
 local guideBeam: Beam? = nil
 local activeHighlight: Highlight? = nil
 local renderConn: RBXScriptConnection? = nil
-
-local function addCorner(parent: GuiObject, radius: number)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = parent
-end
-
-local function addStroke(parent: GuiObject, color: Color3, thickness: number): UIStroke
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.Parent = parent
-	return stroke
-end
 
 local function clearVisuals()
 	if renderConn then
@@ -159,15 +148,15 @@ local function create3DArrowModel(parent: Instance): (Model, TextLabel)
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundColor3 = Color3.fromRGB(22, 30, 48)
-	label.BackgroundTransparency = 0.12
-	label.Font = Enum.Font.FredokaOne
-	label.TextColor3 = Color3.fromRGB(255, 230, 90)
+	label.BackgroundColor3 = UITheme.Colors.PanelBg
+	label.Font = UITheme.Fonts.Display
+	label.TextColor3 = UITheme.Colors.GoldLight
 	label.TextSize = 14
 	label.Text = "▼ OBJECTIVE"
 	label.Parent = billboard
-	addCorner(label, 8)
-	addStroke(label, Color3.fromRGB(255, 210, 65), 2)
+	UIComponents.ApplyCorner(label, 10)
+	UIComponents.ApplyStroke(label, UITheme.Colors.Gold, 2.5)
+	UIComponents.ApplyTextStroke(label, 1.5, UITheme.Colors.Outline)
 
 	model.Parent = parent
 	return model, label
@@ -313,45 +302,48 @@ function TutorialController:BuildUI()
 
 	cardFrame = Instance.new("Frame")
 	cardFrame.Name = "TutorialObjectiveCard"
-	cardFrame.Size = UDim2.fromOffset(330, 236)
+	cardFrame.Size = UDim2.fromOffset(296, 206)
 	cardFrame.AnchorPoint = Vector2.new(1, 0)
-	cardFrame.Position = UDim2.new(1, -18, 0, 128)
-	cardFrame.BackgroundColor3 = Color3.fromRGB(18, 26, 44)
-	cardFrame.BackgroundTransparency = 0.06
+	cardFrame.Position = UDim2.new(1, -18, 0, 108)
+	cardFrame.BackgroundColor3 = UITheme.Colors.PanelBg
 	cardFrame.Visible = false
 	cardFrame.Parent = tutorialGui
-	addCorner(cardFrame, 14)
-	addStroke(cardFrame, Color3.fromRGB(255, 210, 70), 2.5)
+	UIComponents.ApplyCorner(cardFrame, 16)
+	UIComponents.ApplyStroke(cardFrame, UITheme.Colors.Gold, 3)
 
 	stepBadgeLabel = Instance.new("TextLabel")
-	stepBadgeLabel.Size = UDim2.new(1, -24, 0, 24)
-	stepBadgeLabel.Position = UDim2.fromOffset(12, 10)
-	stepBadgeLabel.BackgroundColor3 = Color3.fromRGB(36, 52, 82)
-	stepBadgeLabel.Font = Enum.Font.GothamBold
-	stepBadgeLabel.TextColor3 = Color3.fromRGB(255, 225, 95)
-	stepBadgeLabel.TextSize = 12
-	stepBadgeLabel.Text = "🎓 ELF TRAINING • STEP 1 / 6"
+	stepBadgeLabel.Size = UDim2.new(1, -20, 0, 24)
+	stepBadgeLabel.Position = UDim2.fromOffset(10, 10)
+	stepBadgeLabel.BackgroundColor3 = UITheme.Colors.HeaderRed
+	stepBadgeLabel.Font = UITheme.Fonts.Display
+	stepBadgeLabel.TextColor3 = UITheme.Colors.TextLight
+	stepBadgeLabel.TextSize = 13
+	stepBadgeLabel.Text = "🎓 STEP 1 / 6"
 	stepBadgeLabel.Parent = cardFrame
-	addCorner(stepBadgeLabel, 6)
+	UIComponents.ApplyCorner(stepBadgeLabel, 8)
+	UIComponents.ApplyStroke(stepBadgeLabel, UITheme.Colors.Outline, 2)
+	UIComponents.ApplyTextStroke(stepBadgeLabel, 1.4, UITheme.Colors.Outline)
 
 	titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -24, 0, 26)
-	titleLabel.Position = UDim2.fromOffset(12, 40)
+	titleLabel.Size = UDim2.new(1, -20, 0, 24)
+	titleLabel.Position = UDim2.fromOffset(10, 40)
 	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.FredokaOne
-	titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	titleLabel.TextSize = 19
+	titleLabel.Font = UITheme.Fonts.Display
+	titleLabel.TextColor3 = UITheme.Colors.GoldLight
+	titleLabel.TextSize = 17
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	titleLabel.Text = "🏠 Multiple Ways Inside!"
+	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLabel.Text = "🏠 Ways Inside!"
 	titleLabel.Parent = cardFrame
+	UIComponents.ApplyTextStroke(titleLabel, 1.5, UITheme.Colors.Outline)
 
 	descLabel = Instance.new("TextLabel")
-	descLabel.Size = UDim2.new(1, -24, 0, 74)
-	descLabel.Position = UDim2.fromOffset(12, 68)
+	descLabel.Size = UDim2.new(1, -20, 0, 54)
+	descLabel.Position = UDim2.fromOffset(10, 66)
 	descLabel.BackgroundTransparency = 1
-	descLabel.Font = Enum.Font.GothamMedium
-	descLabel.TextColor3 = Color3.fromRGB(220, 235, 255)
-	descLabel.TextSize = 13
+	descLabel.Font = UITheme.Fonts.Body
+	descLabel.TextColor3 = UITheme.Colors.TextCream
+	descLabel.TextSize = 12
 	descLabel.TextWrapped = true
 	descLabel.TextXAlignment = Enum.TextXAlignment.Left
 	descLabel.TextYAlignment = Enum.TextYAlignment.Top
@@ -359,45 +351,44 @@ function TutorialController:BuildUI()
 	descLabel.Parent = cardFrame
 
 	hintLabel = Instance.new("TextLabel")
-	hintLabel.Size = UDim2.new(1, -24, 0, 34)
-	hintLabel.Position = UDim2.fromOffset(12, 146)
-	hintLabel.BackgroundColor3 = Color3.fromRGB(30, 44, 68)
-	hintLabel.Font = Enum.Font.GothamBold
-	hintLabel.TextColor3 = Color3.fromRGB(130, 240, 175)
-	hintLabel.TextSize = 12
+	hintLabel.Size = UDim2.new(1, -20, 0, 28)
+	hintLabel.Position = UDim2.fromOffset(10, 122)
+	hintLabel.BackgroundColor3 = UITheme.Colors.PanelDark
+	hintLabel.Font = UITheme.Fonts.Body
+	hintLabel.TextColor3 = UITheme.Colors.NiceGreen
+	hintLabel.TextSize = 11
 	hintLabel.TextWrapped = true
 	hintLabel.Text = ""
 	hintLabel.Parent = cardFrame
-	addCorner(hintLabel, 8)
+	UIComponents.ApplyCorner(hintLabel, 8)
+	UIComponents.ApplyStroke(hintLabel, UITheme.Colors.Outline, 1.8)
 
-	ackButton = Instance.new("TextButton")
-	ackButton.Size = UDim2.new(0.52, -16, 0, 36)
-	ackButton.Position = UDim2.new(0, 12, 1, -46)
-	ackButton.BackgroundColor3 = Color3.fromRGB(50, 180, 105)
-	ackButton.Font = Enum.Font.FredokaOne
-	ackButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	ackButton.TextSize = 15
-	ackButton.Text = "✅ Got It! →"
-	ackButton.Visible = false
-	ackButton.Parent = cardFrame
-	addCorner(ackButton, 8)
-
-	ackButton.Activated:Connect(function()
+	ackTactile = UIComponents.CreateButton({
+		Name = "AckButton",
+		Text = "✅ Got It!",
+		Size = UDim2.new(0.54, -14, 0, 38),
+		Position = UDim2.new(0, 10, 1, -46),
+		Style = "Green",
+		TextSize = 14,
+		LipHeight = 3,
+		Parent = cardFrame,
+	})
+	ackTactile.Container.Visible = false
+	ackTactile.Button.Activated:Connect(function()
 		Network.FireServer("TutorialAction", "AcknowledgeStep")
 	end)
 
-	skipButton = Instance.new("TextButton")
-	skipButton.Size = UDim2.new(0.46, -12, 0, 36)
-	skipButton.Position = UDim2.new(0.54, 0, 1, -46)
-	skipButton.BackgroundColor3 = Color3.fromRGB(155, 55, 65)
-	skipButton.Font = Enum.Font.FredokaOne
-	skipButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	skipButton.TextSize = 14
-	skipButton.Text = "Skip Tutorial ⏭️"
-	skipButton.Parent = cardFrame
-	addCorner(skipButton, 8)
-
-	skipButton.Activated:Connect(function()
+	skipTactile = UIComponents.CreateButton({
+		Name = "SkipButton",
+		Text = "Skip ⏭️",
+		Size = UDim2.new(0.44, -10, 0, 38),
+		Position = UDim2.new(0.56, 0, 1, -46),
+		Style = "Slate",
+		TextSize = 13,
+		LipHeight = 3,
+		Parent = cardFrame,
+	})
+	skipTactile.Button.Activated:Connect(function()
 		Network.FireServer("TutorialAction", "Skip")
 	end)
 end
@@ -413,7 +404,7 @@ function TutorialController:ApplyState(state: Types.TutorialStatePayload)
 	end
 
 	cardFrame.Visible = true
-	stepBadgeLabel.Text = string.format("🎓 ELF TRAINING • STEP %d / %d", state.StepIndex, state.TotalSteps)
+	stepBadgeLabel.Text = string.format("🎓 STEP %d / %d", state.StepIndex, state.TotalSteps)
 	titleLabel.Text = state.Title
 	descLabel.Text = state.Description
 
@@ -425,15 +416,15 @@ function TutorialController:ApplyState(state: Types.TutorialStatePayload)
 	end
 
 	local isCompleted = (state.StepId == "Completed")
-	ackButton.Visible = state.ShowAcknowledgeButton and not isCompleted
-	skipButton.Visible = not isCompleted
+	ackTactile.Container.Visible = state.ShowAcknowledgeButton and not isCompleted
+	skipTactile.Container.Visible = not isCompleted
 
-	if ackButton.Visible then
-		skipButton.Size = UDim2.new(0.46, -12, 0, 36)
-		skipButton.Position = UDim2.new(0.54, 0, 1, -46)
+	if ackTactile.Container.Visible then
+		skipTactile.Container.Size = UDim2.new(0.44, -10, 0, 38)
+		skipTactile.Container.Position = UDim2.new(0.56, 0, 1, -46)
 	else
-		skipButton.Size = UDim2.new(1, -24, 0, 36)
-		skipButton.Position = UDim2.new(0, 12, 1, -46)
+		skipTactile.Container.Size = UDim2.new(1, -20, 0, 38)
+		skipTactile.Container.Position = UDim2.new(0, 10, 1, -46)
 	end
 
 	UIController:SetNoiseHudHighlight(state.HighlightNoiseHUD)

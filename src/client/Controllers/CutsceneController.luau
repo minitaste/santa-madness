@@ -20,6 +20,10 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local CutsceneRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("CutsceneRigBuilder"))
 
+local UIFolder = script.Parent.Parent:WaitForChild("UI")
+local UITheme = require(UIFolder:WaitForChild("UITheme"))
+local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+
 local CutsceneController = {}
 
 type ActiveCutsceneState = {
@@ -38,7 +42,7 @@ local bannerFrame: Frame
 local bannerStroke: UIStroke
 local bannerTitle: TextLabel
 local bannerSubtitle: TextLabel
-local skipButton: TextButton
+local skipTactile: UIComponents.TactileButton
 local alarmVignette: Frame
 
 local activeCutscene: ActiveCutsceneState? = nil
@@ -136,8 +140,8 @@ local function showOverlayUI(title: string, subtitle: string, accentColor: Color
 	bannerSubtitle.Text = subtitle
 	bannerTitle.TextColor3 = accentColor
 	bannerStroke.Color = accentColor
-	skipButton.Text = "SKIP [SPACE] ⏭️"
-	skipButton.BackgroundColor3 = Color3.fromRGB(32, 42, 66)
+	skipTactile:SetText("SKIP [SPACE] ⏭️")
+	skipTactile:SetStyle("Gold")
 	alarmVignette.Visible = showAlarm
 	alarmVignette.BackgroundTransparency = 0.85
 
@@ -211,8 +215,8 @@ local function handleSkipRequest()
 	if current.Payload.CutsceneType == "Intro" then
 		if not current.SkippedLocally then
 			current.SkippedLocally = true
-			skipButton.Text = "⏳ WAITING FOR SQUAD..."
-			skipButton.BackgroundColor3 = Color3.fromRGB(58, 72, 98)
+			skipTactile:SetText("⏳ WAITING...")
+			skipTactile:SetStyle("Slate")
 			Network.FireServer("CutsceneSkip", current.Payload.MatchId)
 		end
 	else
@@ -511,65 +515,48 @@ function CutsceneController:BuildUI()
 
 	bannerFrame = Instance.new("Frame")
 	bannerFrame.Name = "CutsceneBanner"
-	bannerFrame.Size = UDim2.fromOffset(660, 74)
+	bannerFrame.Size = UDim2.fromOffset(580, 70)
 	bannerFrame.AnchorPoint = Vector2.new(0.5, 0)
-	bannerFrame.Position = UDim2.new(0.5, 0, 1, -168)
-	bannerFrame.BackgroundColor3 = Color3.fromRGB(16, 22, 36)
-	bannerFrame.BackgroundTransparency = 0.14
+	bannerFrame.Position = UDim2.new(0.5, 0, 1, -166)
+	bannerFrame.BackgroundColor3 = UITheme.Colors.PanelBg
 	bannerFrame.Parent = screenGui
-
-	local bannerCorner = Instance.new("UICorner")
-	bannerCorner.CornerRadius = UDim.new(0, 14)
-	bannerCorner.Parent = bannerFrame
-
-	bannerStroke = Instance.new("UIStroke")
-	bannerStroke.Color = Color3.fromRGB(255, 225, 110)
-	bannerStroke.Thickness = 2.5
-	bannerStroke.Parent = bannerFrame
+	UIComponents.ApplyCorner(bannerFrame, 16)
+	bannerStroke = UIComponents.ApplyStroke(bannerFrame, UITheme.Colors.Gold, 3)
 
 	bannerTitle = Instance.new("TextLabel")
-	bannerTitle.Size = UDim2.new(1, -24, 0, 36)
+	bannerTitle.Size = UDim2.new(1, -24, 0, 34)
 	bannerTitle.Position = UDim2.fromOffset(12, 6)
 	bannerTitle.BackgroundTransparency = 1
-	bannerTitle.Font = Enum.Font.FredokaOne
-	bannerTitle.TextColor3 = Color3.fromRGB(255, 225, 110)
-	bannerTitle.TextSize = 24
+	bannerTitle.Font = UITheme.Fonts.Display
+	bannerTitle.TextColor3 = UITheme.Colors.GoldLight
+	bannerTitle.TextSize = 23
 	bannerTitle.Text = "🛷 SANTA SQUAD INCOMING! 🦌"
 	bannerTitle.Parent = bannerFrame
+	UIComponents.ApplyTextStroke(bannerTitle, 2, UITheme.Colors.Outline)
 
 	bannerSubtitle = Instance.new("TextLabel")
-	bannerSubtitle.Size = UDim2.new(1, -24, 0, 24)
-	bannerSubtitle.Position = UDim2.fromOffset(12, 43)
+	bannerSubtitle.Size = UDim2.new(1, -24, 0, 22)
+	bannerSubtitle.Position = UDim2.fromOffset(12, 42)
 	bannerSubtitle.BackgroundTransparency = 1
-	bannerSubtitle.Font = Enum.Font.GothamMedium
-	bannerSubtitle.TextColor3 = Color3.fromRGB(228, 238, 255)
-	bannerSubtitle.TextSize = 14
+	bannerSubtitle.Font = UITheme.Fonts.Body
+	bannerSubtitle.TextColor3 = UITheme.Colors.TextCream
+	bannerSubtitle.TextSize = 13
+	bannerSubtitle.TextTruncate = Enum.TextTruncate.AtEnd
 	bannerSubtitle.Text = ""
 	bannerSubtitle.Parent = bannerFrame
 
-	skipButton = Instance.new("TextButton")
-	skipButton.Name = "SkipCutsceneButton"
-	skipButton.Size = UDim2.fromOffset(180, 42)
-	skipButton.AnchorPoint = Vector2.new(1, 0.5)
-	skipButton.Position = UDim2.new(1, -24, 0.5, 0)
-	skipButton.BackgroundColor3 = Color3.fromRGB(32, 42, 66)
-	skipButton.Font = Enum.Font.FredokaOne
-	skipButton.TextColor3 = Color3.fromRGB(255, 240, 180)
-	skipButton.TextSize = 16
-	skipButton.Text = "SKIP [SPACE] ⏭️"
-	skipButton.AutoButtonColor = true
-	skipButton.Parent = bottomLetterbox
-
-	local skipCorner = Instance.new("UICorner")
-	skipCorner.CornerRadius = UDim.new(0, 10)
-	skipCorner.Parent = skipButton
-
-	local skipStroke = Instance.new("UIStroke")
-	skipStroke.Color = Color3.fromRGB(245, 200, 80)
-	skipStroke.Thickness = 2
-	skipStroke.Parent = skipButton
-
-	skipButton.MouseButton1Click:Connect(function()
+	skipTactile = UIComponents.CreateButton({
+		Name = "SkipCutsceneButton",
+		Text = "SKIP [SPACE] ⏭️",
+		Size = UDim2.fromOffset(172, 44),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -24, 0.5, 0),
+		Style = "Gold",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = bottomLetterbox,
+	})
+	skipTactile.Button.Activated:Connect(function()
 		handleSkipRequest()
 	end)
 end
