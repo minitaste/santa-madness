@@ -605,8 +605,8 @@ local function makeRoomLight(ctx: BuildContext, localX: number, ceilingY: number
 		Parent = ctx.Model,
 	})
 	local pointLight = Instance.new("PointLight")
-	pointLight.Range = 30
-	pointLight.Brightness = 1.8
+	pointLight.Range = 24
+	pointLight.Brightness = 1.0
 	pointLight.Color = lightColor
 	pointLight.Parent = lamp
 end
@@ -668,8 +668,8 @@ local function makeChimneyAndFireplace(
 		Parent = ctx.Model,
 	})
 	local fireLight = Instance.new("PointLight")
-	fireLight.Range = 14
-	fireLight.Brightness = 1.2
+	fireLight.Range = 12
+	fireLight.Brightness = 0.8
 	fireLight.Color = Color3.fromRGB(255, 145, 60)
 	fireLight.Parent = embers
 

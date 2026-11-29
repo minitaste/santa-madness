@@ -347,8 +347,8 @@ local function buildStreetLamp(parent: Instance, position: Vector3): Vector3
 
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 225, 160)
-	light.Brightness = 1.6
-	light.Range = 36
+	light.Brightness = 0.9
+	light.Range = 28
 	light.Shadows = false
 	light.Parent = lantern
 
@@ -487,8 +487,8 @@ local function buildGrandNeighborhoodTree(parent: Instance, position: Vector3)
 	})
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 230, 145)
-	light.Brightness = 2.4
-	light.Range = 45
+	light.Brightness = 1.2
+	light.Range = 32
 	light.Shadows = false
 	light.Parent = topStar
 end
@@ -545,8 +545,8 @@ local function buildParkedDeliverySleigh(parent: Instance, centerCF: CFrame)
 	})
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 230, 155)
-	light.Brightness = 1.8
-	light.Range = 30
+	light.Brightness = 1.0
+	light.Range = 22
 	light.Shadows = false
 	light.Parent = headlamp
 end

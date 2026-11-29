@@ -94,39 +94,48 @@ local function configureWinterEnvironment()
 
 	Lighting.Ambient = Color3.fromRGB(48, 58, 84)
 	Lighting.OutdoorAmbient = Color3.fromRGB(75, 92, 128)
-	Lighting.Brightness = 2.2
+	Lighting.Brightness = 1.5
 	Lighting.ClockTime = 17.8
 	Lighting.GeographicLatitude = 68
 
-	if not Lighting:FindFirstChild("NorthPoleAtmosphere") then
-		local atmosphere = Instance.new("Atmosphere")
+	local atmosphere = Lighting:FindFirstChild("NorthPoleAtmosphere") :: Atmosphere?
+	if not atmosphere then
+		atmosphere = Instance.new("Atmosphere")
 		atmosphere.Name = "NorthPoleAtmosphere"
+		atmosphere.Parent = Lighting
+	end
+	if atmosphere then
 		atmosphere.Density = 0.25
 		atmosphere.Offset = 0.1
 		atmosphere.Color = Color3.fromRGB(165, 195, 235)
 		atmosphere.Decay = Color3.fromRGB(95, 125, 175)
-		atmosphere.Glare = 0.15
+		atmosphere.Glare = 0.05
 		atmosphere.Haze = 1.2
-		atmosphere.Parent = Lighting
 	end
 
-	if not Lighting:FindFirstChild("NorthPoleBloom") then
-		local bloom = Instance.new("BloomEffect")
+	local bloom = Lighting:FindFirstChild("NorthPoleBloom") :: BloomEffect?
+	if not bloom then
+		bloom = Instance.new("BloomEffect")
 		bloom.Name = "NorthPoleBloom"
-		bloom.Intensity = 0.65
-		bloom.Size = 24
-		bloom.Threshold = 0.9
 		bloom.Parent = Lighting
 	end
+	if bloom then
+		bloom.Intensity = 0.12
+		bloom.Size = 12
+		bloom.Threshold = 1.8
+	end
 
-	if not Lighting:FindFirstChild("NorthPoleColor") then
-		local cc = Instance.new("ColorCorrectionEffect")
+	local cc = Lighting:FindFirstChild("NorthPoleColor") :: ColorCorrectionEffect?
+	if not cc then
+		cc = Instance.new("ColorCorrectionEffect")
 		cc.Name = "NorthPoleColor"
-		cc.Brightness = 0.03
-		cc.Contrast = 0.08
-		cc.Saturation = 0.14
-		cc.TintColor = Color3.fromRGB(242, 247, 255)
 		cc.Parent = Lighting
+	end
+	if cc then
+		cc.Brightness = 0
+		cc.Contrast = 0.04
+		cc.Saturation = 0.12
+		cc.TintColor = Color3.fromRGB(242, 247, 255)
 	end
 end
 
@@ -205,8 +214,8 @@ local function buildStreetLamp(parent: Instance, position: Vector3)
 
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 225, 160)
-	light.Brightness = 1.8
-	light.Range = 34
+	light.Brightness = 1.0
+	light.Range = 28
 	light.Shadows = true
 	light.Parent = lantern
 end
@@ -515,8 +524,8 @@ function WorldBuilder.BuildLobby(): (Model, CFrame, { BuiltStation }, { Types.Pr
 	})
 	local starLight = Instance.new("PointLight")
 	starLight.Color = Color3.fromRGB(255, 230, 140)
-	starLight.Brightness = 2.5
-	starLight.Range = 45
+	starLight.Brightness = 1.2
+	starLight.Range = 32
 	starLight.Parent = topStar
 
 	-- Decorative pine trees & streetlamps around the plaza
@@ -1863,8 +1872,8 @@ function WorldBuilder.BuildRoamingParentRig(parentName: string, spawnCFrame: CFr
 	local spotLight = Instance.new("SpotLight")
 	spotLight.Name = "PatrolBeam"
 	spotLight.Color = Color3.fromRGB(255, 235, 165)
-	spotLight.Brightness = 4.5
-	spotLight.Range = 28
+	spotLight.Brightness = 2.2
+	spotLight.Range = 26
 	spotLight.Angle = 55
 	spotLight.Face = Enum.NormalId.Front
 	spotLight.Parent = lens
