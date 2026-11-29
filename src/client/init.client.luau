@@ -15,6 +15,7 @@ local CutsceneController = require(ControllersFolder:WaitForChild("CutsceneContr
 local UIController = require(ControllersFolder:WaitForChild("UIController"))
 local ShopController = require(ControllersFolder:WaitForChild("ShopController"))
 local LobbyController = require(ControllersFolder:WaitForChild("LobbyController"))
+local LobbyAmbientController = require(ControllersFolder:WaitForChild("LobbyAmbientController"))
 local InteractionController = require(ControllersFolder:WaitForChild("InteractionController"))
 local TutorialController = require(ControllersFolder:WaitForChild("TutorialController"))
 
@@ -23,6 +24,7 @@ local orderedControllers: { { Name: string, Module: any } } = {
 	{ Name = "UIController", Module = UIController },
 	{ Name = "ShopController", Module = ShopController },
 	{ Name = "LobbyController", Module = LobbyController },
+	{ Name = "LobbyAmbientController", Module = LobbyAmbientController },
 	{ Name = "InteractionController", Module = InteractionController },
 	{ Name = "TutorialController", Module = TutorialController },
 }
