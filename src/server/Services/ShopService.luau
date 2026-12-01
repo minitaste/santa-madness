@@ -315,6 +315,10 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	if type(action) ~= "string" or type(category) ~= "string" or type(itemId) ~= "string" then
 		return
 	end
+	if action == "Sync" then
+		DataService:SyncProfile(player)
+		return
+	end
 	if category ~= "Skin" and category ~= "Perk" and category ~= "Toy" and category ~= "Consumable" then
 		return
 	end
@@ -331,6 +335,7 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 			profile.EquippedToy = ""
 		end
 		DataService:SyncProfile(player)
+		DataService:ScheduleSave(player)
 		self:ApplyLoadoutToPlayer(player)
 		local msg = if category == "Skin" then "Skin removed (using default avatar)." else "Item unequipped."
 		Network.FireClient("ShopFeedback", player, true, msg)
@@ -385,6 +390,7 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 		profile.CandyCanes -= nextLevelDef.UpgradeCost
 		profile.PerkLevels[itemId] = nextLevel
 		DataService:SyncProfile(player)
+		DataService:ScheduleSave(player)
 		self:ApplyLoadoutToPlayer(player)
 
 		Network.FireClient(
@@ -450,6 +456,7 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 		local newCount = (profile.Consumables[itemId] or 0) + 1
 		profile.Consumables[itemId] = newCount
 		DataService:SyncProfile(player)
+		DataService:ScheduleSave(player)
 
 		Network.FireClient(
 			"ShopFeedback",
@@ -519,6 +526,7 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	end
 
 	DataService:SyncProfile(player)
+	DataService:ScheduleSave(player)
 	self:ApplyLoadoutToPlayer(player)
 
 	local feedbackMsg = if isOwned

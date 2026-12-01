@@ -27,6 +27,8 @@ local UNLIMITED_CONSUMABLE_STOCK = 999
 local DataService = {}
 local profiles: { [number]: Types.PlayerProfile } = {}
 local baseProfiles: { [number]: Types.PlayerProfile } = {}
+local loadingProfiles: { [number]: boolean } = {}
+local pendingSaveThreads: { [number]: thread } = {}
 local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local onProfileLoadedCallback: ((player: Player, profile: Types.PlayerProfile) -> ())? = nil
@@ -229,6 +231,49 @@ local function applyUnlimitedOverlay(profile: Types.PlayerProfile)
 	profile.Consumables.DogBiscuit = math.max(profile.Consumables.DogBiscuit or 0, UNLIMITED_CONSUMABLE_STOCK)
 end
 
+local function sanitizeEquippedLoadout(profile: Types.PlayerProfile)
+	if profile.EquippedSkin ~= "" then
+		local validSkin = ShopConfig.Skins[profile.EquippedSkin] ~= nil
+			and hasEntry(profile.UnlockedSkins, profile.EquippedSkin)
+		if not validSkin then
+			if hasEntry(profile.UnlockedSkins, "Classic Red Coat") then
+				profile.EquippedSkin = "Classic Red Coat"
+			else
+				profile.EquippedSkin = profile.UnlockedSkins[1] or ""
+			end
+		end
+	end
+
+	if profile.EquippedToy ~= "" then
+		local validToy = ShopConfig.Toys[profile.EquippedToy] ~= nil
+			and hasEntry(profile.OwnedToys, profile.EquippedToy)
+		if not validToy then
+			profile.EquippedToy = ""
+		end
+	end
+
+	local maxSlots = if profile.OwnedGamePasses.DualPerkHarness then 2 else 1
+	local validPerks: { string } = {}
+	for _, perkId in ipairs(profile.EquippedPerks) do
+		if
+			ShopConfig.Perks[perkId] ~= nil
+			and hasEntry(profile.OwnedPerks, perkId)
+			and not hasEntry(validPerks, perkId)
+		then
+			table.insert(validPerks, perkId)
+			if #validPerks >= maxSlots then
+				break
+			end
+		end
+	end
+	profile.EquippedPerks = validPerks
+	profile.EquippedPerk = validPerks[1] or ""
+
+	if not hasEntry(profile.UnlockedTitles, profile.EquippedTitle) then
+		profile.EquippedTitle = profile.UnlockedTitles[1] or "Rookie Elf"
+	end
+end
+
 function DataService:IsUnlimitedPlayer(player: Player): boolean
 	return UnlimitedAccessConfig.IsWhitelisted(player)
 end
@@ -285,6 +330,16 @@ function DataService:LoadProfile(player: Player): Types.PlayerProfile
 	if profiles[userId] then
 		return profiles[userId]
 	end
+	if loadingProfiles[userId] then
+		while loadingProfiles[userId] and not profiles[userId] and player.Parent do
+			task.wait(0.05)
+		end
+		if profiles[userId] then
+			return profiles[userId]
+		end
+	end
+
+	loadingProfiles[userId] = true
 
 	local loadedData: any = nil
 	if not useMemoryFallback and dataStore then
@@ -305,7 +360,9 @@ function DataService:LoadProfile(player: Player): Types.PlayerProfile
 		baseProfiles[userId] = cloneProfile(profile)
 		applyUnlimitedOverlay(profile)
 	end
+	sanitizeEquippedLoadout(profile)
 	profiles[userId] = profile
+	loadingProfiles[userId] = nil
 
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
@@ -340,8 +397,30 @@ function DataService:MarkTutorialCompleted(player: Player, grantWelcomeBonus: bo
 	return bonusGranted
 end
 
+function DataService:ScheduleSave(player: Player, delaySeconds: number?)
+	local userId = player.UserId
+	local existing = pendingSaveThreads[userId]
+	if existing then
+		task.cancel(existing)
+		pendingSaveThreads[userId] = nil
+	end
+
+	pendingSaveThreads[userId] = task.delay(delaySeconds or 1.5, function()
+		pendingSaveThreads[userId] = nil
+		if player.Parent and profiles[userId] then
+			self:SaveProfile(player)
+		end
+	end)
+end
+
 function DataService:SaveProfile(player: Player): boolean
 	local userId = player.UserId
+	local pending = pendingSaveThreads[userId]
+	if pending then
+		task.cancel(pending)
+		pendingSaveThreads[userId] = nil
+	end
+
 	local profile = profiles[userId]
 	if not profile then
 		return false
@@ -350,11 +429,17 @@ function DataService:SaveProfile(player: Player): boolean
 		return true
 	end
 
-	-- Keep whitelisted players' persisted DataStore clean so removing them later restores normal progression
+	-- Keep whitelisted players' persisted DataStore clean so removing them later restores normal progression,
+	-- while still remembering their equipped loadout & tutorial state across sessions.
 	local payloadToSave = profile
 	if self:IsUnlimitedPlayer(player) and baseProfiles[userId] then
 		local base = baseProfiles[userId]
 		base.HasCompletedTutorial = profile.HasCompletedTutorial
+		base.EquippedSkin = profile.EquippedSkin
+		base.EquippedTitle = profile.EquippedTitle
+		base.EquippedPerk = profile.EquippedPerks[1] or ""
+		base.EquippedPerks = table.clone(profile.EquippedPerks)
+		base.EquippedToy = profile.EquippedToy
 		payloadToSave = base
 	end
 
@@ -539,6 +624,8 @@ function DataService:Start()
 		self:SaveProfile(player)
 		profiles[player.UserId] = nil
 		baseProfiles[player.UserId] = nil
+		loadingProfiles[player.UserId] = nil
+		pendingSaveThreads[player.UserId] = nil
 	end)
 
 	game:BindToClose(function()

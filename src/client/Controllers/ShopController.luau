@@ -60,8 +60,19 @@ local perkSlotBar: Frame
 local perkSlotText: TextLabel
 local perkUnlockBtn: UIComponents.TactileButton
 local perkDualBadge: TextLabel
+local skinWardrobeBar: Frame
 local itemsScroll: ScrollingFrame
 local infoStripLabel: TextLabel
+local onBeforeOpenCallback: (() -> ())? = nil
+local onOpenWardrobeCallback: (() -> ())? = nil
+
+function ShopController:SetOnBeforeOpenCallback(callback: () -> ())
+	onBeforeOpenCallback = callback
+end
+
+function ShopController:SetOnOpenWardrobeCallback(callback: () -> ())
+	onOpenWardrobeCallback = callback
+end
 
 local function hasEntry(list: { string }, value: string): boolean
 	for _, item in ipairs(list) do
@@ -372,15 +383,20 @@ function ShopController:RenderShopItems()
 		end
 	end
 
-	-- Perk Slot Header Strip (only visible on Perk tab)
+	-- Perk Slot Header Strip (only visible on Perk tab) & 3D Wardrobe Shortcut Strip (only visible on Skin tab)
 	local showPerkBar = (currentCategory == "Perk")
+	local showSkinBar = (currentCategory == "Skin")
 	perkSlotBar.Visible = showPerkBar
+	skinWardrobeBar.Visible = showSkinBar
 	if showPerkBar then
 		local maxSlots = if latestProfile.OwnedGamePasses.DualPerkHarness then 2 else 1
 		local equippedCount = #latestProfile.EquippedPerks
 		perkSlotText.Text = string.format("⚡ Perk Slots: %d / %d", equippedCount, maxSlots)
 		perkUnlockBtn.Container.Visible = (maxSlots < 2)
 		perkDualBadge.Visible = (maxSlots >= 2)
+		itemsScroll.Position = UDim2.fromOffset(4, 96)
+		itemsScroll.Size = UDim2.new(1, -8, 1, -138)
+	elseif showSkinBar then
 		itemsScroll.Position = UDim2.fromOffset(4, 96)
 		itemsScroll.Size = UDim2.new(1, -8, 1, -138)
 	else
@@ -860,6 +876,9 @@ function ShopController:SetOpen(isOpen: boolean)
 		return
 	end
 	if isOpen then
+		if onBeforeOpenCallback then
+			onBeforeOpenCallback()
+		end
 		self:RenderShopItems()
 		shopModal:Open()
 	else
@@ -877,12 +896,13 @@ function ShopController:BuildUI()
 	shopGui.IgnoreGuiInset = true
 	shopGui.Parent = playerGui
 
-	-- Compact Top-Left Shop Button aligned beside Profile Pills
+	-- Compact Top-Right Shop Button aligned beside Profile Pills
 	openShopTopBtn = UIComponents.CreateButton({
 		Name = "OpenShopTopButton",
 		Text = "🛒 SHOP",
 		Size = UDim2.fromOffset(124, 46),
-		Position = UDim2.fromOffset(284, 51),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -284, 0, 51),
 		Style = "Red",
 		TextSize = 16,
 		KeyHint = "B",
@@ -1029,6 +1049,46 @@ function ShopController:BuildUI()
 	perkDualBadge.Visible = false
 	perkDualBadge.Parent = perkSlotBar
 
+	-- Slim 3D Wardrobe Shortcut Bar (visible only on Skin tab)
+	skinWardrobeBar = Instance.new("Frame")
+	skinWardrobeBar.Name = "SkinWardrobeBar"
+	skinWardrobeBar.Size = UDim2.new(1, -8, 0, 38)
+	skinWardrobeBar.Position = UDim2.fromOffset(4, 52)
+	skinWardrobeBar.BackgroundColor3 = UITheme.Colors.PanelDark
+	skinWardrobeBar.Visible = false
+	skinWardrobeBar.Parent = shopModal.Content
+	UIComponents.ApplyCorner(skinWardrobeBar, 10)
+	UIComponents.ApplyStroke(skinWardrobeBar, UITheme.Colors.Gold, 2)
+
+	local wardrobeBarText = Instance.new("TextLabel")
+	wardrobeBarText.Size = UDim2.new(1, -196, 1, 0)
+	wardrobeBarText.Position = UDim2.fromOffset(12, 0)
+	wardrobeBarText.BackgroundTransparency = 1
+	wardrobeBarText.Font = UITheme.Fonts.Body
+	wardrobeBarText.TextColor3 = UITheme.Colors.TextCream
+	wardrobeBarText.TextSize = 13
+	wardrobeBarText.TextXAlignment = Enum.TextXAlignment.Left
+	wardrobeBarText.Text = "🧥 Preview & rotate every skin live on your character!"
+	wardrobeBarText.Parent = skinWardrobeBar
+
+	local openWardrobeBarBtn = UIComponents.CreateButton({
+		Name = "Open3DWardrobeBtn",
+		Text = "🧥 3D WARDROBE [C]",
+		Size = UDim2.fromOffset(176, 30),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		Style = "Gold",
+		TextSize = 12,
+		LipHeight = 3,
+		Parent = skinWardrobeBar,
+	})
+	openWardrobeBarBtn.Button.Activated:Connect(function()
+		self:SetOpen(false)
+		if onOpenWardrobeCallback then
+			onOpenWardrobeCallback()
+		end
+	end)
+
 	-- Scrollable Tile Grid
 	itemsScroll = Instance.new("ScrollingFrame")
 	itemsScroll.Name = "ItemsGridScroll"
@@ -1126,6 +1186,7 @@ end
 
 function ShopController:Start()
 	self:RenderShopItems()
+	Network.FireServer("ShopAction", "Sync", "Skin", "")
 end
 
 return ShopController

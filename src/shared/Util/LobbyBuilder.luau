@@ -1345,6 +1345,219 @@ local function buildCandyCaneShop(lobbyModel: Model, origin: Vector3)
 end
 
 --============================================================================
+-- Section 4B: West Wing Annex — GTA-Style 3D Wardrobe & Fitting Mirror Booth
+--============================================================================
+
+local function buildWardrobeBooth(lobbyModel: Model, origin: Vector3)
+	local boothModel = Instance.new("Model")
+	boothModel.Name = "NorthPoleWardrobeBooth"
+	boothModel.Parent = lobbyModel
+
+	local shopCenter = origin + Vector3.new(-74, 0, 14)
+	local shopCF = CFrame.lookAt(shopCenter, origin + Vector3.new(0, 0, 14))
+	local boothCF = shopCF * CFrame.new(26, 0, -1) * CFrame.Angles(0, math.rad(14), 0)
+
+	-- Wood Stage Base
+	makePart({
+		Name = "WardrobeBaseDeck",
+		Size = Vector3.new(14, 0.8, 12),
+		CFrame = boothCF * CFrame.new(0, 0.4, 0),
+		Color = Color3.fromRGB(132, 82, 48),
+		Material = Enum.Material.WoodPlanks,
+		Parent = boothModel,
+	})
+
+	-- Circular Gold-Trimmed Red Velvet Fitting Pedestal
+	makePart({
+		Name = "WardrobePedestalTrim",
+		Size = Vector3.new(0.45, 9.2, 9.2),
+		CFrame = boothCF * CFrame.new(0, 0.95, -0.6) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = GOLD_COLOR,
+		Material = Enum.Material.Metal,
+		Shape = Enum.PartType.Cylinder,
+		Parent = boothModel,
+	})
+	makePart({
+		Name = "WardrobePedestalCarpet",
+		Size = Vector3.new(0.5, 8.4, 8.4),
+		CFrame = boothCF * CFrame.new(0, 1.0, -0.6) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(184, 30, 46),
+		Material = Enum.Material.Fabric,
+		Shape = Enum.PartType.Cylinder,
+		Parent = boothModel,
+	})
+
+	-- Reference point for players standing on the fitting pedestal (facing -Z toward plaza)
+	local standPoint = makePart({
+		Name = "WardrobeStandPoint",
+		Size = Vector3.new(2, 0.2, 2),
+		CFrame = boothCF * CFrame.new(0, 1.35, -0.6),
+		Color = GOLD_COLOR,
+		Transparency = 1,
+		CanCollide = false,
+		CastShadow = false,
+		Parent = boothModel,
+	})
+
+	-- Gilded Full-Length Dressing Mirror Backdrop
+	local mirrorFrame = makePart({
+		Name = "WardrobeMirrorFrame",
+		Size = Vector3.new(8.2, 10.6, 0.85),
+		CFrame = boothCF * CFrame.new(0, 6.2, 4.4),
+		Color = GOLD_COLOR,
+		Material = Enum.Material.Metal,
+		Parent = boothModel,
+	})
+	makePart({
+		Name = "WardrobeMirrorGlass",
+		Size = Vector3.new(7.0, 9.4, 0.25),
+		CFrame = boothCF * CFrame.new(0, 6.2, 3.92),
+		Color = Color3.fromRGB(178, 224, 248),
+		Material = Enum.Material.Glass,
+		Transparency = 0.18,
+		CanCollide = false,
+		Parent = boothModel,
+	})
+
+	-- Candy-Striped Framing Pillars & Canopy Beam
+	buildCandyStripedPillar(boothModel, (boothCF * CFrame.new(-5.8, 0.8, 4.0)).Position, 11.2, 1.15, "WardrobePillarL")
+	buildCandyStripedPillar(boothModel, (boothCF * CFrame.new(5.8, 0.8, 4.0)).Position, 11.2, 1.15, "WardrobePillarR")
+
+	makePart({
+		Name = "WardrobeCanopy",
+		Size = Vector3.new(14.6, 1.2, 6.6),
+		CFrame = boothCF * CFrame.new(0, 12.6, 1.8),
+		Color = Color3.fromRGB(185, 36, 48),
+		Material = Enum.Material.WoodPlanks,
+		Parent = boothModel,
+	})
+	makePart({
+		Name = "WardrobeCanopySnow",
+		Size = Vector3.new(15.2, 0.9, 7.2),
+		CFrame = boothCF * CFrame.new(0, 13.55, 1.8),
+		Color = SNOW_COLOR,
+		Material = Enum.Material.Snow,
+		Parent = boothModel,
+	})
+
+	-- Studio Overhead Spotlight Bar
+	local spotBar = makePart({
+		Name = "WardrobeStudioLight",
+		Size = Vector3.new(5.6, 0.45, 0.7),
+		CFrame = boothCF * CFrame.new(0, 11.85, -0.6),
+		Color = Color3.fromRGB(255, 244, 210),
+		Material = Enum.Material.Neon,
+		CanCollide = false,
+		Parent = boothModel,
+	})
+	local studioLight = Instance.new("PointLight")
+	studioLight.Color = Color3.fromRGB(255, 242, 215)
+	studioLight.Brightness = 1.65
+	studioLight.Range = 22
+	studioLight.Shadows = false
+	studioLight.Parent = spotBar
+
+	-- Festive Coat Rack Prop on the left side of the deck
+	makePart({
+		Name = "CoatRackPole",
+		Size = Vector3.new(0.45, 6.4, 0.45),
+		CFrame = boothCF * CFrame.new(-5.4, 4.0, -1.6),
+		Color = Color3.fromRGB(108, 66, 38),
+		Material = Enum.Material.Wood,
+		Parent = boothModel,
+	})
+	makePart({
+		Name = "CoatRackBar",
+		Size = Vector3.new(0.35, 0.35, 3.2),
+		CFrame = boothCF * CFrame.new(-5.4, 6.4, -1.6),
+		Color = GOLD_COLOR,
+		Material = Enum.Material.Metal,
+		CanCollide = false,
+		Parent = boothModel,
+	})
+	local coatColors = {
+		Color3.fromRGB(205, 36, 48),
+		Color3.fromRGB(40, 148, 86),
+		Color3.fromRGB(80, 195, 255),
+	}
+	for idx, cColor in ipairs(coatColors) do
+		makePart({
+			Name = "HangingCoat_" .. tostring(idx),
+			Size = Vector3.new(0.75, 2.6, 0.65),
+			CFrame = boothCF * CFrame.new(-5.4, 4.85, -2.6 + (idx - 1) * 1.0),
+			Color = cColor,
+			Material = Enum.Material.Fabric,
+			CanCollide = false,
+			Parent = boothModel,
+		})
+	end
+
+	-- Signboard facing the Plaza
+	local signBoard = makePart({
+		Name = "WardrobeSignBoard",
+		Size = Vector3.new(13.2, 2.8, 0.7),
+		CFrame = boothCF * CFrame.new(0, 14.8, -1.3),
+		Color = Color3.fromRGB(22, 32, 54),
+		Material = Enum.Material.WoodPlanks,
+		Parent = boothModel,
+	})
+	local signGui = Instance.new("SurfaceGui")
+	signGui.Face = Enum.NormalId.Front
+	signGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	signGui.PixelsPerStud = 30
+	signGui.Parent = signBoard
+
+	local signTitle = Instance.new("TextLabel")
+	signTitle.Size = UDim2.fromScale(1, 0.62)
+	signTitle.BackgroundTransparency = 1
+	signTitle.Text = "🧥 3D SKIN WARDROBE"
+	signTitle.TextColor3 = Color3.fromRGB(255, 224, 88)
+	signTitle.Font = Enum.Font.FredokaOne
+	signTitle.TextScaled = true
+	signTitle.Parent = signGui
+
+	local signSub = Instance.new("TextLabel")
+	signSub.Size = UDim2.fromScale(1, 0.36)
+	signSub.Position = UDim2.fromScale(0, 0.62)
+	signSub.BackgroundTransparency = 1
+	signSub.Text = "Try On & Rotate Every Skin Live! [E or C]"
+	signSub.TextColor3 = Color3.fromRGB(155, 240, 255)
+	signSub.Font = Enum.Font.GothamBold
+	signSub.TextScaled = true
+	signSub.Parent = signGui
+
+	-- Interactive ProximityPrompt
+	local wardrobePrompt = Instance.new("ProximityPrompt")
+	wardrobePrompt.Name = "WardrobeOpenPrompt"
+	wardrobePrompt.ObjectText = "North Pole Wardrobe"
+	wardrobePrompt.ActionText = "Try On Skins"
+	wardrobePrompt.KeyboardKeyCode = Enum.KeyCode.E
+	wardrobePrompt.HoldDuration = 0
+	wardrobePrompt.MaxActivationDistance = 14
+	wardrobePrompt.RequiresLineOfSight = false
+	wardrobePrompt.Parent = standPoint
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "WardrobeBillboard"
+	billboard.Adornee = mirrorFrame
+	billboard.Size = UDim2.fromOffset(220, 48)
+	billboard.StudsOffset = Vector3.new(0, 6.2, 0)
+	billboard.MaxDistance = 48
+	billboard.AlwaysOnTop = false
+	billboard.Parent = boothModel
+
+	local tag = Instance.new("TextLabel")
+	tag.Size = UDim2.fromScale(1, 1)
+	tag.BackgroundColor3 = Color3.fromRGB(20, 30, 50)
+	tag.BackgroundTransparency = 0.1
+	tag.TextColor3 = Color3.fromRGB(130, 236, 255)
+	tag.Font = Enum.Font.FredokaOne
+	tag.Text = "🧥 3D WARDROBE\n[Press E or C to Try On]"
+	tag.TextScaled = true
+	tag.Parent = billboard
+end
+
+--============================================================================
 -- Section 5: East Wing — Split-Rail Practice & Training Yard
 --============================================================================
 
@@ -1882,8 +2095,9 @@ function LobbyBuilder.BuildLobby(configureEnvironmentFn: (() -> ())?): (Model, C
 		})
 	end
 
-	-- 7. West Wing: Candy Cane Shop Cabin & Upgraded Quartermaster Barnaby
+	-- 7. West Wing: Candy Cane Shop Cabin & Upgraded Quartermaster Barnaby + 3D Wardrobe Booth
 	buildCandyCaneShop(lobbyModel, origin)
+	buildWardrobeBooth(lobbyModel, origin)
 
 	-- 8. East Wing: Split-Rail Practice & Training Yard
 	local practiceSlots = buildPracticeTrainingYard(lobbyModel, origin)

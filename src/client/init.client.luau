@@ -14,6 +14,7 @@ local ControllersFolder = script:WaitForChild("Controllers")
 local CutsceneController = require(ControllersFolder:WaitForChild("CutsceneController"))
 local UIController = require(ControllersFolder:WaitForChild("UIController"))
 local ShopController = require(ControllersFolder:WaitForChild("ShopController"))
+local WardrobeController = require(ControllersFolder:WaitForChild("WardrobeController"))
 local LobbyController = require(ControllersFolder:WaitForChild("LobbyController"))
 local LobbyAmbientController = require(ControllersFolder:WaitForChild("LobbyAmbientController"))
 local InteractionController = require(ControllersFolder:WaitForChild("InteractionController"))
@@ -25,6 +26,7 @@ local orderedControllers: { { Name: string, Module: any } } = {
 	{ Name = "CutsceneController", Module = CutsceneController },
 	{ Name = "UIController", Module = UIController },
 	{ Name = "ShopController", Module = ShopController },
+	{ Name = "WardrobeController", Module = WardrobeController },
 	{ Name = "LobbyController", Module = LobbyController },
 	{ Name = "LobbyAmbientController", Module = LobbyAmbientController },
 	{ Name = "InteractionController", Module = InteractionController },
@@ -42,6 +44,19 @@ for _, entry in ipairs(orderedControllers) do
 		entry.Module:Init()
 	end
 end
+
+-- Keep Shop modal & GTA 3D Wardrobe mutually exclusive without circular requires
+ShopController:SetOnBeforeOpenCallback(function()
+	if WardrobeController:IsOpen() then
+		WardrobeController:SetOpen(false)
+	end
+end)
+ShopController:SetOnOpenWardrobeCallback(function()
+	WardrobeController:SetOpen(true)
+end)
+WardrobeController:SetOnBeforeOpenCallback(function()
+	ShopController:SetOpen(false)
+end)
 
 -- 3. Asynchronous :Start() phase
 for _, entry in ipairs(orderedControllers) do
