@@ -50,7 +50,10 @@ EmoteConfig.Emotes = {
 		AnimationSpeed = 1.0,
 		ParticleStyle = "Notes",
 		AnimationId = nil,
-		AnimationIds = nil,
+		AnimationIds = {
+			R15 = "rbxassetid://507771019",
+			R6 = "rbxassetid://182435998",
+		},
 	},
 	Laugh = {
 		Id = "Laugh",
@@ -86,10 +89,17 @@ EmoteConfig.Emotes = {
 		BodyMask = "FullBody",
 		BlendInSeconds = 0.24,
 		BlendOutSeconds = 0.24,
-		AnimationSpeed = 1.0,
+		AnimationSpeed = 0.85,
 		ParticleStyle = "Tears",
 		AnimationId = nil,
-		AnimationIds = nil,
+		AnimationIds = {
+			R15 = "rbxassetid://3360692915",
+			R6 = "rbxassetid://178130996",
+		},
+		FallbackAnimationIds = {
+			R15 = "rbxassetid://507768133",
+			R6 = "rbxassetid://178130996",
+		},
 	},
 	Clap = {
 		Id = "Clap",
@@ -107,7 +117,10 @@ EmoteConfig.Emotes = {
 		AnimationSpeed = 1.0,
 		ParticleStyle = "Sparkle",
 		AnimationId = nil,
-		AnimationIds = nil,
+		AnimationIds = {
+			R15 = "rbxassetid://507770677",
+			R6 = "rbxassetid://129423030",
+		},
 	},
 	Flex = {
 		Id = "Flex",
@@ -125,7 +138,14 @@ EmoteConfig.Emotes = {
 		AnimationSpeed = 1.0,
 		ParticleStyle = "Burst",
 		AnimationId = nil,
-		AnimationIds = nil,
+		AnimationIds = {
+			R15 = "rbxassetid://3360686498",
+			R6 = "rbxassetid://182436935",
+		},
+		FallbackAnimationIds = {
+			R15 = "rbxassetid://507777268",
+			R6 = "rbxassetid://182436935",
+		},
 	},
 	Salute = {
 		Id = "Salute",
@@ -143,7 +163,14 @@ EmoteConfig.Emotes = {
 		AnimationSpeed = 1.0,
 		ParticleStyle = "Sparkle",
 		AnimationId = nil,
-		AnimationIds = nil,
+		AnimationIds = {
+			R15 = "rbxassetid://3360689775",
+			R6 = "rbxassetid://128853357",
+		},
+		FallbackAnimationIds = {
+			R15 = "rbxassetid://507770453",
+			R6 = "rbxassetid://128853357",
+		},
 	},
 	SnowSpin = {
 		Id = "SnowSpin",
@@ -158,10 +185,13 @@ EmoteConfig.Emotes = {
 		BodyMask = "FullBody",
 		BlendInSeconds = 0.24,
 		BlendOutSeconds = 0.25,
-		AnimationSpeed = 1.0,
+		AnimationSpeed = 1.2,
 		ParticleStyle = "Snow",
 		AnimationId = nil,
-		AnimationIds = nil,
+		AnimationIds = {
+			R15 = "rbxassetid://507776043",
+			R6 = "rbxassetid://182436842",
+		},
 	},
 } :: { [Types.EmoteId]: Types.EmoteDefinition }
 

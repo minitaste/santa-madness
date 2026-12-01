@@ -470,6 +470,7 @@ export type EmoteDefinition = {
 	ParticleStyle: EmoteParticleStyle,
 	AnimationId: string?, -- Legacy optional single AnimationId override
 	AnimationIds: EmoteRigAnimationIds?, -- Rig-aware R15/R6 Roblox AnimationId overrides
+	FallbackAnimationIds: EmoteRigAnimationIds?, -- Guaranteed built-in fallback AnimationIds if primary fails to load
 }
 
 export type EmoteStatePayload = {

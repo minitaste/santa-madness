@@ -146,13 +146,13 @@ function LobbyController:BuildUI()
 	lobbyGui.IgnoreGuiInset = true
 	lobbyGui.Parent = playerGui
 
-	-- 1. Left-Middle Tutorial Button
+	-- 1. Right-Middle Tutorial Button
 	tutorialTactile = UIComponents.CreateButton({
 		Name = "ReplayTutorialBtn",
 		Text = "🎓 Tutorial",
 		Size = UDim2.fromOffset(144, 46),
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 18, 0.5, 0),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -18, 0.5, 0),
 		Style = "Gold",
 		TextSize = 16,
 		LipHeight = 4,

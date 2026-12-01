@@ -73,6 +73,9 @@ type AnimatorSession = {
 
 local activeSessions: { [number]: AnimatorSession } = {}
 local fadingSessions: { AnimatorSession } = {}
+-- Weak-keyed cache of each Motor6D's true original resting C0 so rapid emote
+-- switching or blend-outs never drift from the character's rest pose.
+local baseC0ByMotor: { [Motor6D]: CFrame } = setmetatable({}, { __mode = "k" }) :: any
 
 --------------------------------------------------------------------------------
 -- Math & Easing Helpers
@@ -158,14 +161,86 @@ local function resolveAnimationId(emoteDef: Types.EmoteDefinition, isR15: boolea
 	return nil
 end
 
-local function blendMotor(motor: Motor6D?, targetCF: CFrame?, weight: number)
-	if not motor or not motor.Parent or not targetCF then
+local function resolveFallbackAnimationId(emoteDef: Types.EmoteDefinition, isR15: boolean): string?
+	if emoteDef.FallbackAnimationIds then
+		local rigId = if isR15 then emoteDef.FallbackAnimationIds.R15 else emoteDef.FallbackAnimationIds.R6
+		if rigId and rigId ~= "" then
+			return rigId
+		end
+	end
+	return nil
+end
+
+local function loadAndPlayTrack(humanoid: Humanoid, animId: string, emoteDef: Types.EmoteDefinition): AnimationTrack?
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if not animator then
+		return nil
+	end
+	local ok, track = pcall(function()
+		local anim = Instance.new("Animation")
+		anim.AnimationId = animId
+		local loaded = animator:LoadAnimation(anim)
+		loaded.Priority = Enum.AnimationPriority.Action2
+		loaded.Looped = emoteDef.IsLooping
+		loaded:Play(emoteDef.BlendInSeconds, 1, emoteDef.AnimationSpeed or 1)
+		anim:Destroy()
+		return loaded
+	end)
+	if ok and track then
+		return track
+	end
+	return nil
+end
+
+local function getBaseC0(motor: Motor6D): CFrame
+	local cached = baseC0ByMotor[motor]
+	if cached then
+		return cached
+	end
+	local rest = motor.C0
+	baseC0ByMotor[motor] = rest
+	return rest
+end
+
+local function restoreMotor(motor: Motor6D?)
+	if not motor or not motor.Parent then
 		return
 	end
-	if weight >= 0.999 then
-		motor.Transform = targetCF
-	elseif weight > 0.001 then
-		motor.Transform = motor.Transform:Lerp(targetCF, weight)
+	local baseC0 = baseC0ByMotor[motor]
+	if baseC0 then
+		motor.C0 = baseC0
+	end
+end
+
+local function restoreAllJoints(joints: JointMap)
+	restoreMotor(joints.Root)
+	restoreMotor(joints.Waist)
+	restoreMotor(joints.Neck)
+	restoreMotor(joints.RightShoulder)
+	restoreMotor(joints.LeftShoulder)
+	restoreMotor(joints.RightElbow)
+	restoreMotor(joints.LeftElbow)
+	restoreMotor(joints.RightWrist)
+	restoreMotor(joints.LeftWrist)
+	restoreMotor(joints.RightHip)
+	restoreMotor(joints.LeftHip)
+	restoreMotor(joints.RightKnee)
+	restoreMotor(joints.LeftKnee)
+	restoreMotor(joints.RightAnkle)
+	restoreMotor(joints.LeftAnkle)
+end
+
+local function blendMotor(motor: Motor6D?, targetCF: CFrame?, weight: number)
+	if not motor or not motor.Parent then
+		return
+	end
+	local baseC0 = getBaseC0(motor)
+	if not targetCF or weight <= 0.001 then
+		motor.C0 = baseC0
+	elseif weight >= 0.999 then
+		motor.C0 = baseC0 * targetCF
+	else
+		motor.C0 = baseC0 * CFrame.identity:Lerp(targetCF, weight)
 	end
 end
 
@@ -401,8 +476,14 @@ function EmoteAnimator.Start(
 	emoteDef: Types.EmoteDefinition,
 	isLocalPlayer: boolean
 )
-	-- Gracefully replace any existing active session for this user
+	-- Gracefully replace any existing active or fading session for this user
 	EmoteAnimator.Stop(userId, true)
+	for i = #fadingSessions, 1, -1 do
+		if fadingSessions[i].UserId == userId then
+			restoreAllJoints(fadingSessions[i].Joints)
+			table.remove(fadingSessions, i)
+		end
+	end
 
 	local joints = collectJoints(character, humanoid)
 	local animId = resolveAnimationId(emoteDef, joints.IsR15)
@@ -412,22 +493,10 @@ function EmoteAnimator.Start(
 
 	if animId then
 		if isLocalPlayer then
-			local animator = humanoid:FindFirstChildOfClass("Animator")
-			if animator then
-				local ok, track = pcall(function()
-					local anim = Instance.new("Animation")
-					anim.AnimationId = animId
-					local loaded = animator:LoadAnimation(anim)
-					loaded.Priority = Enum.AnimationPriority.Action2
-					loaded.Looped = emoteDef.IsLooping
-					loaded:Play(emoteDef.BlendInSeconds, 1, emoteDef.AnimationSpeed or 1)
-					anim:Destroy()
-					return loaded
-				end)
-				if ok and track then
-					animTrack = track
-					mode = "LocalTrack"
-				end
+			local track = loadAndPlayTrack(humanoid, animId, emoteDef)
+			if track then
+				animTrack = track
+				mode = "LocalTrack"
 			end
 		else
 			-- Roblox replicates AnimationTracks played by the owning player's Animator.
@@ -454,20 +523,31 @@ function EmoteAnimator.Start(
 	}
 
 	if mode == "LocalTrack" and animTrack then
-		verifyThread = task.delay(0.4, function()
-			if activeSessions[userId] ~= session or session.Stopping then
-				return
-			end
-			if animTrack and (animTrack.Length <= 0 or not animTrack.IsPlaying) then
-				pcall(function()
-					animTrack:Stop(0.1)
-					animTrack:Destroy()
-				end)
-				session.AnimTrack = nil
-				session.Mode = "Procedural"
-			end
-		end)
-		session.VerifyThread = verifyThread
+		local fallbackId = resolveFallbackAnimationId(emoteDef, joints.IsR15)
+		if fallbackId and fallbackId ~= animId then
+			verifyThread = task.delay(1.0, function()
+				if activeSessions[userId] ~= session or session.Stopping then
+					return
+				end
+				if animTrack and animTrack.Length <= 0 then
+					pcall(function()
+						animTrack:Stop(0.08)
+						animTrack:Destroy()
+					end)
+					session.AnimTrack = nil
+
+					local fallbackTrack = loadAndPlayTrack(humanoid, fallbackId, emoteDef)
+					if fallbackTrack then
+						session.AnimTrack = fallbackTrack
+						session.Mode = "LocalTrack"
+						return
+					end
+
+					session.Mode = "Procedural"
+				end
+			end)
+			session.VerifyThread = verifyThread
+		end
 	elseif mode == "ReplicatedTrack" then
 		verifyThread = task.delay(0.45, function()
 			if activeSessions[userId] ~= session or session.Stopping then
@@ -524,6 +604,8 @@ function EmoteAnimator.Stop(userId: number, immediate: boolean?)
 		session.StopClock = os.clock()
 		session.StopWeight = session.Weight
 		table.insert(fadingSessions, session)
+	elseif session.Mode == "Procedural" then
+		restoreAllJoints(session.Joints)
 	end
 end
 
@@ -556,11 +638,13 @@ function EmoteAnimator.Step()
 	for i = #fadingSessions, 1, -1 do
 		local session = fadingSessions[i]
 		if not session.Character.Parent or not session.Humanoid.Parent or session.Humanoid.Health <= 0 then
+			restoreAllJoints(session.Joints)
 			table.remove(fadingSessions, i)
 		else
 			local blendOut = math.max(0.01, session.EmoteDef.BlendOutSeconds)
 			local t = (now - session.StopClock) / blendOut
 			if t >= 1 then
+				restoreAllJoints(session.Joints)
 				table.remove(fadingSessions, i)
 			else
 				local weight = session.StopWeight * (1 - smoothstep(t))

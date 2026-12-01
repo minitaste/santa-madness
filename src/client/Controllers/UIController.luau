@@ -254,11 +254,12 @@ function UIController:BuildUI()
 	screenGui.IgnoreGuiInset = true
 	screenGui.Parent = playerGui
 
-	-- 1. Top-Left Compact Profile Pills (Candy Canes + Level/XP + optional VIP)
+	-- 1. Top-Right Compact Profile Pills (Candy Canes + Level/XP + optional VIP)
 	local profileRow = Instance.new("Frame")
 	profileRow.Name = "ProfilePills"
-	profileRow.Size = UDim2.fromOffset(300, 46)
-	profileRow.Position = UDim2.fromOffset(18, 52)
+	profileRow.Size = UDim2.fromOffset(258, 46)
+	profileRow.AnchorPoint = Vector2.new(1, 0)
+	profileRow.Position = UDim2.new(1, -18, 0, 52)
 	profileRow.BackgroundTransparency = 1
 	profileRow.Parent = screenGui
 
@@ -475,13 +476,13 @@ function UIController:BuildUI()
 	UIComponents.ApplyCorner(noiseCalloutLabel, 10)
 	UIComponents.ApplyStroke(noiseCalloutLabel, UITheme.Colors.Outline, 2.5)
 
-	-- 2b. Top-Right Action Stack (Lobby, Consumables, Contextual Boosts)
+	-- 2b. Top-Right Action Stack (Lobby beside Profile Pills, Consumables, Contextual Boosts)
 	backToLobbyBtn = UIComponents.CreateButton({
 		Name = "BackToLobbyButton",
 		Text = "🏠 Lobby",
 		Size = UDim2.fromOffset(132, 44),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 52),
+		Position = UDim2.new(1, -284, 0, 52),
 		Style = "Red",
 		TextSize = 16,
 		Parent = screenGui,
