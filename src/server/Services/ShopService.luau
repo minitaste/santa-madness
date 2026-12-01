@@ -494,7 +494,7 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 end
 
 --[[
-	Executes active Robux Perk skills (e.g., [Q] Hyper Sleigh Dash) with server-side validation & cooldown.
+	Executes active Robux Perk skills (e.g., [F] Hyper Sleigh Dash) with server-side validation & cooldown.
 ]]
 function ShopService:HandleTriggerPerkSkill(player: Player, skillId: any)
 	if skillId ~= "HyperSleighDash" then

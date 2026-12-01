@@ -20,6 +20,7 @@ local HouseService = require(ServicesFolder:WaitForChild("HouseService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 local LobbyMatchmaker = require(ServicesFolder:WaitForChild("LobbyMatchmaker"))
 local TutorialService = require(ServicesFolder:WaitForChild("TutorialService"))
+local EmoteService = require(ServicesFolder:WaitForChild("EmoteService"))
 
 local orderedServices: { { Name: string, Module: any } } = {
 	{ Name = "DataService", Module = DataService },
@@ -31,6 +32,7 @@ local orderedServices: { { Name: string, Module: any } } = {
 	{ Name = "MatchService", Module = MatchService },
 	{ Name = "LobbyMatchmaker", Module = LobbyMatchmaker },
 	{ Name = "TutorialService", Module = TutorialService },
+	{ Name = "EmoteService", Module = EmoteService },
 }
 
 -- 1. Initialize Network Remotes

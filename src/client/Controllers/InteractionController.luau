@@ -1659,6 +1659,10 @@ function InteractionController:BuildModalUI()
 	end)
 end
 
+function InteractionController:IsBusy(): boolean
+	return activeSession ~= nil or (choiceModal ~= nil and choiceModal:IsOpen())
+end
+
 function InteractionController:Init()
 	self:BuildModalUI()
 
@@ -1695,8 +1699,8 @@ function InteractionController:Init()
 
 	local lastHyperDashClock = 0
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		-- 0. Active [Q] Hyper Sleigh Dash (Robux-Exclusive Perk)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.Q and activeSession == nil and not choiceModal:IsOpen() then
+		-- 0. Active [F] Hyper Sleigh Dash (Robux-Exclusive Perk)
+		if not gameProcessed and input.KeyCode == Enum.KeyCode.F and activeSession == nil and not choiceModal:IsOpen() then
 			local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
 			if string.find(equippedCsv, "HyperSleighDash", 1, true) then
 				local now = os.clock()

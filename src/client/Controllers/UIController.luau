@@ -493,19 +493,19 @@ function UIController:BuildUI()
 		Network.FireServer("MonetizationAction", "DevProduct", "SquadTimeFreeze")
 	end)
 
-	-- 2f. Bottom-Right Sleigh Dash Skill Pill
+	-- 2f. Bottom-Right Sleigh Dash Skill Pill (stacked cleanly above [Q] Emotes pill)
 	sleighDashPill = Instance.new("Frame")
 	sleighDashPill.Name = "SleighDashPill"
 	sleighDashPill.Size = UDim2.fromOffset(156, 38)
 	sleighDashPill.AnchorPoint = Vector2.new(1, 1)
-	sleighDashPill.Position = UDim2.new(1, -18, 1, -20)
+	sleighDashPill.Position = UDim2.new(1, -18, 1, -66)
 	sleighDashPill.BackgroundColor3 = UITheme.Colors.PanelBg
 	sleighDashPill.Visible = false
 	sleighDashPill.Parent = screenGui
 	UIComponents.ApplyCorner(sleighDashPill, 12)
 	UIComponents.ApplyStroke(sleighDashPill, UITheme.Colors.IceCyan, 2.5)
 	UIComponents.ApplyGloss(sleighDashPill, Color3.fromRGB(255, 255, 255))
-	UIComponents.CreateKeyCap(sleighDashPill, "Q")
+	UIComponents.CreateKeyCap(sleighDashPill, "F")
 
 	local dashLabel = Instance.new("TextLabel")
 	dashLabel.Size = UDim2.new(1, -38, 1, 0)

@@ -203,6 +203,7 @@ export type PlayerProfile = {
 	EquippedTitle: string,
 	EquippedSkin: string,
 	OwnedPerks: { string },
+	PerkLevels: { [string]: number },
 	EquippedPerk: string,
 	EquippedPerks: { string },
 	OwnedToys: { string },
@@ -288,6 +289,20 @@ export type DevProductDefinition = {
 
 export type ShopCategory = "Skin" | "Perk" | "Toy" | "Consumable" | "RobuxStore"
 
+export type PerkLevelDefinition = {
+	Level: number,
+	UpgradeCost: number,
+	RequiredPlayerLevel: number,
+	Summary: string,
+	WalkSpeedBonus: number?,
+	DisguiseRevealMultiplier: number?,
+	CandyCaneMultiplier: number?,
+	DoorChimneyNoiseMultiplier: number?,
+	IndoorFootstepNoiseMultiplier: number?,
+	IndoorFootstepSilent: boolean?,
+	GuardDogRadiusMultiplier: number?,
+}
+
 export type ShopItemDefinition = {
 	Id: string,
 	Category: ShopCategory,
@@ -303,6 +318,8 @@ export type ShopItemDefinition = {
 	RequiredLevel: number,
 	AccentColor: Color3,
 	IsConsumable: boolean?,
+	MaxLevel: number?,
+	Levels: { PerkLevelDefinition }?,
 	-- Skin 3D visual properties
 	TorsoColor: Color3?,
 	TrimColor: Color3?,
@@ -382,6 +399,35 @@ export type ActionItemDefinition = {
 	MashDecayPerSecond: number?,
 	AnimationDuration: number,
 	CustomThankfulDialogue: string?,
+}
+
+export type EmoteId =
+	"Wave"
+	| "SantaDance"
+	| "Laugh"
+	| "Cry"
+	| "Clap"
+	| "Flex"
+	| "Salute"
+	| "SnowSpin"
+
+export type EmoteDefinition = {
+	Id: EmoteId,
+	DisplayName: string,
+	Icon: string,
+	BubbleText: string,
+	AccentColor: Color3,
+	ParticleColor: Color3,
+	DurationSeconds: number, -- 0 means looping until cancelled or moved
+	IsLooping: boolean,
+	CancelOnMove: boolean,
+	AnimationId: string?, -- Optional custom Roblox AnimationId override
+}
+
+export type EmoteStatePayload = {
+	UserId: number,
+	EmoteId: EmoteId?, -- nil means stopped
+	Sequence: number,
 }
 
 return nil

@@ -32,6 +32,9 @@ export type RemoteName =
 	| "MonetizationAction"
 	| "MonetizationFeedback"
 	| "TriggerPerkSkill"
+	| "PlayEmote"
+	| "StopEmote"
+	| "EmoteStateChanged"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -56,6 +59,9 @@ local REMOTE_NAMES: { RemoteName } = {
 	"MonetizationAction",
 	"MonetizationFeedback",
 	"TriggerPerkSkill",
+	"PlayEmote",
+	"StopEmote",
+	"EmoteStateChanged",
 }
 
 local Network = {}
