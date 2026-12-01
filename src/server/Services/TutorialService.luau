@@ -148,7 +148,7 @@ local function buildStepPayload(session: TutorialSession, stepId: Types.Tutorial
 			StepId = "LearnNoise",
 			Title = "🔊 Noise & 3-Strike Stealth Logic",
 			Description = introNote
-				.. "Running indoors, opening doors, loud actions, and Guard Dogs raise Noise. Stand still to cool it down — 3 full Noise Strikes (3/3) wakes the neighborhood and fails the round!",
+				.. "Normal walking is silent — only sprinting ([Shift]) or speed-walking indoors, opening doors, loud actions, and Guard Dogs raise Noise. Stand still to cool it down — 3 full Noise Strikes (3/3) wakes the neighborhood and fails the round!",
 			Hint = "Pause to watch Noise drop, then click 'Got It!' to continue.",
 			TargetPosition = if npcPos then npcPos + Vector3.new(0, 2.5, 0) else nil,
 			TargetInstance = nil,

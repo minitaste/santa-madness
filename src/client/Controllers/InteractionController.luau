@@ -436,7 +436,7 @@ local function createClientHeldProp(
 	propModel.Name = "ClientHeldActionProp"
 
 	if itemId == "ExplosiveFruitcake" then
-		-- Handheld Red Detonator Remote with Plunger
+		-- Handheld Red Detonator Remote with Plunger + Antenna + Blinking Red LED
 		local box = Instance.new("Part")
 		box.Name = "HandheldDetonator"
 		box.Size = Vector3.new(1.3, 1.5, 0.9)
@@ -457,6 +457,80 @@ local function createClientHeldProp(
 		buttonTop.Anchored = true
 		buttonTop.CanCollide = false
 		buttonTop.Parent = propModel
+
+		local antenna = Instance.new("Part")
+		antenna.Name = "DetonatorAntenna"
+		antenna.Shape = Enum.PartType.Cylinder
+		antenna.Size = Vector3.new(1.1, 0.14, 0.14)
+		antenna.Color = Color3.fromRGB(190, 196, 208)
+		antenna.Material = Enum.Material.Metal
+		antenna.CFrame = (box.CFrame * CFrame.new(0.45, 1.25, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		antenna.Anchored = true
+		antenna.CanCollide = false
+		antenna.Parent = propModel
+
+		local led = Instance.new("Part")
+		led.Name = "DetonatorLED"
+		led.Shape = Enum.PartType.Ball
+		led.Size = Vector3.new(0.28, 0.28, 0.28)
+		led.Color = Color3.fromRGB(255, 45, 45)
+		led.Material = Enum.Material.Neon
+		led.CFrame = box.CFrame * CFrame.new(0.45, 1.85, 0)
+		led.Anchored = true
+		led.CanCollide = false
+		led.Parent = propModel
+		TweenService:Create(
+			led,
+			TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Transparency = 0.65 }
+		):Play()
+
+	elseif itemId == "CakeFaceThrow" then
+		-- Towering Frosted Holiday Cake on a Pie Tin held ready to throw!
+		local cakeCF = myRoot.CFrame * CFrame.new(0.35, 0.75, -2.1)
+		local tin = Instance.new("Part")
+		tin.Name = "HeldCakeTin"
+		tin.Shape = Enum.PartType.Cylinder
+		tin.Size = Vector3.new(0.22, 2.1, 2.1)
+		tin.Color = Color3.fromRGB(215, 222, 232)
+		tin.Material = Enum.Material.Metal
+		tin.CFrame = cakeCF * CFrame.Angles(0, 0, math.rad(90))
+		tin.Anchored = true
+		tin.CanCollide = false
+		tin.Parent = propModel
+
+		local sponge = Instance.new("Part")
+		sponge.Name = "HeldCakeSponge"
+		sponge.Shape = Enum.PartType.Cylinder
+		sponge.Size = Vector3.new(0.75, 1.85, 1.85)
+		sponge.Color = Color3.fromRGB(252, 226, 175)
+		sponge.Material = Enum.Material.SmoothPlastic
+		sponge.CFrame = (cakeCF * CFrame.new(0, 0.45, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		sponge.Anchored = true
+		sponge.CanCollide = false
+		sponge.Parent = propModel
+
+		local frosting = Instance.new("Part")
+		frosting.Name = "HeldCakeFrosting"
+		frosting.Shape = Enum.PartType.Cylinder
+		frosting.Size = Vector3.new(0.42, 2.0, 2.0)
+		frosting.Color = Color3.fromRGB(255, 244, 250)
+		frosting.Material = Enum.Material.SmoothPlastic
+		frosting.CFrame = (cakeCF * CFrame.new(0, 0.92, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		frosting.Anchored = true
+		frosting.CanCollide = false
+		frosting.Parent = propModel
+
+		local cherry = Instance.new("Part")
+		cherry.Name = "HeldCakeCherry"
+		cherry.Shape = Enum.PartType.Ball
+		cherry.Size = Vector3.new(0.4, 0.4, 0.4)
+		cherry.Color = Color3.fromRGB(235, 35, 55)
+		cherry.Material = Enum.Material.SmoothPlastic
+		cherry.CFrame = cakeCF * CFrame.new(0, 1.28, 0)
+		cherry.Anchored = true
+		cherry.CanCollide = false
+		cherry.Parent = propModel
 
 	elseif itemId == "CoalInDisguise" then
 		-- Held PS5 Box in Player's Hands
@@ -810,6 +884,15 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 						TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In),
 						{ CFrame = npcRoot.CFrame * CFrame.new(0, 0.8, -1.2) }
 					):Play()
+				elseif session.ItemId == "CakeFaceThrow" and npcRoot then
+					-- Hurl the frosted cake straight toward the NPC's face!
+					local npcHead = session.NPCModel:FindFirstChild("Head") :: BasePart?
+					local targetCF = if npcHead then npcHead.CFrame * CFrame.new(0, 0, -0.7) else npcRoot.CFrame * CFrame.new(0, 1.6, -0.8)
+					TweenService:Create(
+						part,
+						TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+						{ CFrame = targetCF, Transparency = 1 }
+					):Play()
 				elseif session.Category == "Gift" and npcRoot then
 					-- Smoothly hand the Gift box forward toward the NPC
 					TweenService:Create(
@@ -822,8 +905,36 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 		end
 	end
 
-	-- Camera impact shake on heavy knockback punishments
-	if session.ItemId == "CoalLauncher" then
+	-- Camera impact shake & blast flash on heavy punishments
+	if session.ItemId == "ExplosiveFruitcake" then
+		task.delay(0.18, function()
+			if activeSession == session then
+				playCameraImpactShake(session.BaseCamCFrame, 1.35)
+				local flash = modalGui:FindFirstChild("BlastFlashOverlay") :: Frame?
+				if flash then
+					flash.Visible = true
+					flash.BackgroundTransparency = 0.25
+					local flashTween = TweenService:Create(
+						flash,
+						TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ BackgroundTransparency = 1 }
+					)
+					flashTween:Play()
+					flashTween.Completed:Connect(function()
+						if flash.Parent and flash.BackgroundTransparency >= 0.99 then
+							flash.Visible = false
+						end
+					end)
+				end
+			end
+		end)
+	elseif session.ItemId == "CakeFaceThrow" then
+		task.delay(0.18, function()
+			if activeSession == session then
+				playCameraImpactShake(session.BaseCamCFrame, if quality == "Perfect" then 0.65 else 0.42)
+			end
+		end)
+	elseif session.ItemId == "CoalLauncher" then
 		playCameraImpactShake(session.BaseCamCFrame, if quality == "Perfect" then 0.85 else 0.55)
 	elseif session.ItemId == "CandyPunch" then
 		task.delay(0.12, function()
@@ -844,7 +955,10 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 
 	if session.ItemId == "ExplosiveFruitcake" then
 		interactiveHeaderLabel.Text = "💥 KA-BOOM!! FRUITCAKE DETONATED!"
-		interactiveSubLabel.Text = "Direct hit! Watch them fly!"
+		interactiveSubLabel.Text = "MEGA BLAST! Watch them fly!"
+	elseif session.ItemId == "CakeFaceThrow" then
+		interactiveHeaderLabel.Text = "🎂 SPLAT!! CAKE IN THE FACE!" .. qualityBadge
+		interactiveSubLabel.Text = "Direct frosting bullseye! Delicious justice!"
 	elseif session.ItemId == "CandyPunch" then
 		interactiveHeaderLabel.Text = "🥊 CANDY CANE KO!!" .. qualityBadge
 		interactiveSubLabel.Text = "Peppermint haymaker connected! Watch them fly!"
@@ -1070,7 +1184,7 @@ function InteractionController:BeginInteractiveAction(
 	choiceModal:Close()
 
 	-- Save movement settings and lock player character in place facing the NPC
-	local savedWalkSpeed = if humanoid.WalkSpeed > 0 then humanoid.WalkSpeed else 16
+	local savedWalkSpeed = if humanoid.WalkSpeed > 0 then humanoid.WalkSpeed else GameConfig.Movement.BaseWalkSpeed
 	local savedJumpPower = if humanoid.JumpPower > 0 then humanoid.JumpPower else 50
 	local savedAutoRotate = humanoid.AutoRotate
 
@@ -1374,7 +1488,7 @@ function InteractionController:BuildModalUI()
 	targetBioLabel.Text = ""
 	targetBioLabel.Parent = recordStrip
 
-	-- Left Column: DELIVER GIFT (Keys 1-4)
+	-- Left Column: DELIVER GIFT
 	local giftHeader = Instance.new("TextLabel")
 	giftHeader.Size = UDim2.new(0.48, 0, 0, 26)
 	giftHeader.Position = UDim2.fromOffset(6, 46)
@@ -1396,13 +1510,13 @@ function InteractionController:BuildModalUI()
 			Position = UDim2.fromOffset(4, 76 + (index - 1) * 54),
 			Style = "Green",
 			TextSize = 15,
-			KeyHint = tostring(index),
 			LipHeight = 4,
 			Parent = choiceModal.Content,
 		})
 		btn.Button.TextXAlignment = Enum.TextXAlignment.Left
+		btn.Button.TextTruncate = Enum.TextTruncate.AtEnd
 		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 36)
+		pad.PaddingLeft = UDim.new(0, 12)
 		pad.PaddingRight = UDim.new(0, 62)
 		pad.Parent = btn.Button
 
@@ -1428,7 +1542,7 @@ function InteractionController:BuildModalUI()
 		end)
 	end
 
-	-- Right Column: PUNISHMENTS (Keys 5-9)
+	-- Right Column: PUNISHMENTS
 	local punishHeader = Instance.new("TextLabel")
 	punishHeader.Size = UDim2.new(0.48, 0, 0, 26)
 	punishHeader.Position = UDim2.new(0.51, 2, 0, 46)
@@ -1443,7 +1557,6 @@ function InteractionController:BuildModalUI()
 
 	for index, punishId in ipairs(ActionConfig.PunishmentOrder) do
 		local def = ActionConfig.Punishments[punishId]
-		local keyNum = index + 4
 		local btn = UIComponents.CreateButton({
 			Name = "Punish_" .. punishId,
 			Text = string.format("%s %s", def.Icon, def.DisplayName),
@@ -1451,13 +1564,13 @@ function InteractionController:BuildModalUI()
 			Position = UDim2.new(0.51, 0, 0, 76 + (index - 1) * 50),
 			Style = "Red",
 			TextSize = 15,
-			KeyHint = tostring(keyNum),
 			LipHeight = 4,
 			Parent = choiceModal.Content,
 		})
 		btn.Button.TextXAlignment = Enum.TextXAlignment.Left
+		btn.Button.TextTruncate = Enum.TextTruncate.AtEnd
 		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 36)
+		pad.PaddingLeft = UDim.new(0, 12)
 		pad.PaddingRight = UDim.new(0, 62)
 		pad.Parent = btn.Button
 
@@ -1482,6 +1595,17 @@ function InteractionController:BuildModalUI()
 			self:SubmitAction("Punishment", punishId)
 		end)
 	end
+
+	-- Full-screen white-orange flash overlay for Explosive Fruitcake detonation juice
+	local blastFlashOverlay = Instance.new("Frame")
+	blastFlashOverlay.Name = "BlastFlashOverlay"
+	blastFlashOverlay.Size = UDim2.fromScale(1, 1)
+	blastFlashOverlay.BackgroundColor3 = Color3.fromRGB(255, 225, 165)
+	blastFlashOverlay.BackgroundTransparency = 1
+	blastFlashOverlay.BorderSizePixel = 0
+	blastFlashOverlay.Visible = false
+	blastFlashOverlay.ZIndex = 90
+	blastFlashOverlay.Parent = modalGui
 
 	-- Build Interactive Locked-Action Arcade Overlay (Bottom-Center)
 	interactiveFrame = Instance.new("Frame")
@@ -1681,25 +1805,23 @@ function InteractionController:Init()
 		end
 	end)
 
-	-- Keyboard hotkeys 1-4 (Gifts) & 5-9 (Punishments) while the modal is open,
-	-- plus SPACE / RETURN / E to trigger the interactive action button during a locked sequence!
-	local keyToGift: { [Enum.KeyCode]: Types.GiftId } = {
-		[Enum.KeyCode.One] = "ClassicToyBox",
-		[Enum.KeyCode.Two] = "NoisySaxophone",
-		[Enum.KeyCode.Three] = "CoalInDisguise",
-		[Enum.KeyCode.Four] = "OversizedTeddy",
-	}
-	local keyToPunish: { [Enum.KeyCode]: Types.PunishmentId } = {
-		[Enum.KeyCode.Five] = "CoalLauncher",
-		[Enum.KeyCode.Six] = "GiftMummyWrap",
-		[Enum.KeyCode.Seven] = "CandyPunch",
-		[Enum.KeyCode.Eight] = "EggnogSlip",
-		[Enum.KeyCode.Nine] = "ExplosiveFruitcake",
-	}
-
+	-- Handle Shift sprint toggle, active [F] Hyper Sleigh Dash, and interactive action inputs
+	local isHoldingSprint = false
 	local lastHyperDashClock = 0
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		-- 0. Active [F] Hyper Sleigh Dash (Robux-Exclusive Perk)
+		-- 0a. Hold LeftShift / RightShift to Sprint (running indoors increases noise)
+		if
+			not gameProcessed
+			and (input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift)
+		then
+			if not isHoldingSprint then
+				isHoldingSprint = true
+				Network.FireServer("SetSprinting", true)
+			end
+			return
+		end
+
+		-- 0b. Active [F] Hyper Sleigh Dash (Robux-Exclusive Perk)
 		if not gameProcessed and input.KeyCode == Enum.KeyCode.F and activeSession == nil and not choiceModal:IsOpen() then
 			local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
 			if string.find(equippedCsv, "HyperSleighDash", 1, true) then
@@ -1743,32 +1865,21 @@ function InteractionController:Init()
 			return
 		end
 
-		-- 2. Handle choice modal hotkeys (1-9)
-		if not choiceModal:IsOpen() then
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Backspace then
+		-- 2. Close choice modal with Tab / Backspace
+		if choiceModal:IsOpen() and (input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Backspace) then
 			selectedNPCModel = nil
 			choiceModal:Close()
-			return
-		end
-		if gameProcessed then
-			return
-		end
-
-		local giftId = keyToGift[input.KeyCode]
-		if giftId then
-			self:SubmitAction("Gift", giftId)
-			return
-		end
-
-		local punishId = keyToPunish[input.KeyCode]
-		if punishId then
-			self:SubmitAction("Punishment", punishId)
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			if isHoldingSprint then
+				isHoldingSprint = false
+				Network.FireServer("SetSprinting", false)
+			end
+		end
+
 		if activeSession and activeSession.PromptType == "HoldCharge" then
 			if
 				input.KeyCode == Enum.KeyCode.Space

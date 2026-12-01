@@ -1603,10 +1603,10 @@ function MatchService:Start()
 						local char = plr.Character
 						local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 						if root then
+							local isSprinting = plr:GetAttribute("IsSprinting") == true
 							local horizSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
-							local isJumping = math.abs(root.AssemblyLinearVelocity.Y) > 10
 							if
-								(horizSpeed >= GameConfig.Noise.IndoorRunningSpeedThreshold or isJumping)
+								((isSprinting and horizSpeed >= 12) or horizSpeed >= GameConfig.Noise.IndoorRunningSpeedThreshold)
 								and isPositionInsideAnyHouse(match, root.Position)
 							then
 								noisyRunner = plr

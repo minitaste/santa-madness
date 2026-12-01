@@ -1,0 +1,404 @@
+--!strict
+--[[
+	DoorMinigameController.luau
+	Client controller for the 3-Pin Front Door Lockpick Timing Minigame.
+	Makes entering via locked Front Doors slower and riskier (noisy misses),
+	encouraging players to climb exterior ladders and drop down chimneys instead.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local Network = require(Shared:WaitForChild("Network"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+
+local UIFolder = script.Parent.Parent:WaitForChild("UI")
+local UITheme = require(UIFolder:WaitForChild("UITheme"))
+local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+
+local LocalPlayer = Players.LocalPlayer
+
+type ActiveLockpick = {
+	DoorId: string,
+	PinCount: number,
+	CurrentPin: number,
+	BaseSpeed: number,
+	SweetSpotWidth: number,
+	BarValue: number,
+	BarDirection: number,
+	SavedWalkSpeed: number,
+	HeartbeatConn: RBXScriptConnection?,
+	IsFinished: boolean,
+}
+
+local DoorMinigameController = {}
+
+local screenGui: ScreenGui
+local panelFrame: Frame
+local headerLabel: TextLabel
+local statusLabel: TextLabel
+local tipLabel: TextLabel
+local pinPips: { Frame } = {}
+local trackFrame: Frame
+local sweetZoneFrame: Frame
+local needleFrame: Frame
+local pickButton: UIComponents.TactileButton
+local cancelButton: UIComponents.TactileButton
+
+local activeSession: ActiveLockpick? = nil
+
+local function restoreWalkSpeed(savedSpeed: number)
+	local character = LocalPlayer.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		local baseAttr = LocalPlayer:GetAttribute("BaseWalkSpeed")
+		local fallback = if type(baseAttr) == "number" then baseAttr else GameConfig.Movement.BaseWalkSpeed
+		humanoid.WalkSpeed = if savedSpeed > 0 then savedSpeed else fallback
+	end
+end
+
+local function closeSession(notifyCancel: boolean)
+	local session = activeSession
+	if not session then
+		return
+	end
+	activeSession = nil
+
+	if session.HeartbeatConn then
+		session.HeartbeatConn:Disconnect()
+		session.HeartbeatConn = nil
+	end
+
+	panelFrame.Visible = false
+	restoreWalkSpeed(session.SavedWalkSpeed)
+
+	if notifyCancel and not session.IsFinished then
+		Network.FireServer("DoorMinigameComplete", session.DoorId, false)
+	end
+end
+
+local function refreshPinUI(session: ActiveLockpick)
+	headerLabel.Text = string.format("🔒 PICK FRONT DOOR LOCK  (Pin %d / %d)", session.CurrentPin, session.PinCount)
+
+	for idx, pip in ipairs(pinPips) do
+		pip.Visible = idx <= session.PinCount
+		if idx < session.CurrentPin then
+			pip.BackgroundColor3 = UITheme.Colors.NiceGreen
+		elseif idx == session.CurrentPin then
+			pip.BackgroundColor3 = UITheme.Colors.Gold
+		else
+			pip.BackgroundColor3 = UITheme.Colors.PanelDark
+		end
+	end
+
+	-- Each successive pin gets slightly narrower and faster
+	local widthScale = math.max(0.14, session.SweetSpotWidth - (session.CurrentPin - 1) * 0.035)
+	sweetZoneFrame.Size = UDim2.new(widthScale, 0, 1, 0)
+	sweetZoneFrame.Position = UDim2.new(0.5 - widthScale * 0.5, 0, 0, 0)
+end
+
+local function attemptPickPin()
+	local session = activeSession
+	if not session or session.IsFinished then
+		return
+	end
+
+	local widthScale = math.max(0.14, session.SweetSpotWidth - (session.CurrentPin - 1) * 0.035)
+	local distFromCenter = math.abs(session.BarValue - 0.5)
+
+	-- Button tactile pulse
+	pickButton.Container.Size = UDim2.fromOffset(274, 48)
+	TweenService:Create(
+		pickButton.Container,
+		TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Size = UDim2.fromOffset(260, 44) }
+	):Play()
+
+	if distFromCenter <= widthScale * 0.5 then
+		-- Pin unlocked!
+		if session.CurrentPin >= session.PinCount then
+			session.IsFinished = true
+			for _, pip in ipairs(pinPips) do
+				pip.BackgroundColor3 = UITheme.Colors.NiceGreen
+			end
+			statusLabel.Text = "🔓 UNLOCKED! Swinging Front Door open..."
+			statusLabel.TextColor3 = UITheme.Colors.NiceGreen
+			Network.FireServer("DoorMinigameComplete", session.DoorId, true)
+			task.delay(0.3, function()
+				if activeSession == session then
+					closeSession(false)
+				end
+			end)
+		else
+			session.CurrentPin += 1
+			session.BarValue = 0.05
+			session.BarDirection = 1
+			statusLabel.Text = "✅ CLICK! Pin set — keep going!"
+			statusLabel.TextColor3 = UITheme.Colors.NiceGreen
+			refreshPinUI(session)
+		end
+	else
+		-- Missed pin -> loud metallic rattle + server noise penalty!
+		statusLabel.Text = string.format("💥 CLANK! Missed pin (+%d Noise!)", GameConfig.Noise.DoorLockpickMissNoise)
+		statusLabel.TextColor3 = UITheme.Colors.NaughtyRed
+		Network.FireServer("DoorMinigameMiss", session.DoorId)
+
+		-- Brief red shake feedback on the track
+		local origPos = trackFrame.Position
+		trackFrame.Position = origPos + UDim2.fromOffset(6, 0)
+		TweenService:Create(
+			trackFrame,
+			TweenInfo.new(0.16, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out),
+			{ Position = origPos }
+		):Play()
+	end
+end
+
+local function beginLockpick(payload: Types.DoorMinigamePayload)
+	if activeSession then
+		closeSession(true)
+	end
+
+	local character = LocalPlayer.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if not humanoid or humanoid.Health <= 0 then
+		Network.FireServer("DoorMinigameComplete", payload.DoorId, false)
+		return
+	end
+
+	local baseAttr = LocalPlayer:GetAttribute("BaseWalkSpeed")
+	local fallbackSpeed = if type(baseAttr) == "number" then baseAttr else GameConfig.Movement.BaseWalkSpeed
+	local savedWalkSpeed = if humanoid.WalkSpeed > 0 then humanoid.WalkSpeed else fallbackSpeed
+	humanoid.WalkSpeed = 0
+
+	local session: ActiveLockpick = {
+		DoorId = payload.DoorId,
+		PinCount = math.max(1, math.min(5, payload.PinCount)),
+		CurrentPin = 1,
+		BaseSpeed = payload.BaseSpeed,
+		SweetSpotWidth = payload.SweetSpotWidth,
+		BarValue = 0.05,
+		BarDirection = 1,
+		SavedWalkSpeed = savedWalkSpeed,
+		HeartbeatConn = nil,
+		IsFinished = false,
+	}
+	activeSession = session
+
+	statusLabel.Text = "Stop the pick inside the green zone!"
+	statusLabel.TextColor3 = UITheme.Colors.TextLight
+	refreshPinUI(session)
+	panelFrame.Visible = true
+
+	session.HeartbeatConn = RunService.RenderStepped:Connect(function(dt: number)
+		if activeSession ~= session or session.IsFinished then
+			return
+		end
+		local char = LocalPlayer.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		if not hum or hum.Health <= 0 then
+			closeSession(true)
+			return
+		end
+
+		local pinSpeed = session.BaseSpeed + (session.CurrentPin - 1) * 0.28
+		session.BarValue += session.BarDirection * pinSpeed * dt
+		if session.BarValue >= 1 then
+			session.BarValue = 1
+			session.BarDirection = -1
+		elseif session.BarValue <= 0 then
+			session.BarValue = 0
+			session.BarDirection = 1
+		end
+		needleFrame.Position = UDim2.new(session.BarValue, -4, 0, -4)
+	end)
+end
+
+local function buildUI()
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
+
+	screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SantaSquadDoorMinigame"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.DisplayOrder = 15
+	screenGui.Parent = playerGui
+
+	panelFrame = Instance.new("Frame")
+	panelFrame.Name = "LockpickPanel"
+	panelFrame.Size = UDim2.fromOffset(480, 206)
+	panelFrame.AnchorPoint = Vector2.new(0.5, 1)
+	panelFrame.Position = UDim2.new(0.5, 0, 1, -30)
+	panelFrame.BackgroundColor3 = UITheme.Colors.PanelBg
+	panelFrame.Visible = false
+	panelFrame.Parent = screenGui
+	UIComponents.ApplyCorner(panelFrame, 16)
+	UIComponents.ApplyStroke(panelFrame, UITheme.Colors.Gold, 3)
+
+	headerLabel = Instance.new("TextLabel")
+	headerLabel.Size = UDim2.new(1, -24, 0, 28)
+	headerLabel.Position = UDim2.fromOffset(12, 10)
+	headerLabel.BackgroundTransparency = 1
+	headerLabel.Font = UITheme.Fonts.Display
+	headerLabel.TextColor3 = UITheme.Colors.GoldLight
+	headerLabel.TextSize = 20
+	headerLabel.Text = "🔒 PICK FRONT DOOR LOCK"
+	headerLabel.Parent = panelFrame
+	UIComponents.ApplyTextStroke(headerLabel, 1.5, UITheme.Colors.Outline)
+
+	-- Pin progress pips
+	local pipContainer = Instance.new("Frame")
+	pipContainer.Name = "PinPips"
+	pipContainer.Size = UDim2.fromOffset(150, 16)
+	pipContainer.AnchorPoint = Vector2.new(0.5, 0)
+	pipContainer.Position = UDim2.new(0.5, 0, 0, 40)
+	pipContainer.BackgroundTransparency = 1
+	pipContainer.Parent = panelFrame
+
+	local pipLayout = Instance.new("UIListLayout")
+	pipLayout.FillDirection = Enum.FillDirection.Horizontal
+	pipLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	pipLayout.Padding = UDim.new(0, 10)
+	pipLayout.Parent = pipContainer
+
+	for i = 1, 5 do
+		local pip = Instance.new("Frame")
+		pip.Name = "PinPip_" .. tostring(i)
+		pip.Size = UDim2.fromOffset(22, 12)
+		pip.BackgroundColor3 = UITheme.Colors.PanelDark
+		pip.Visible = i <= 3
+		pip.Parent = pipContainer
+		UIComponents.ApplyCorner(pip, 6)
+		UIComponents.ApplyStroke(pip, UITheme.Colors.Outline, 1.5)
+		table.insert(pinPips, pip)
+	end
+
+	statusLabel = Instance.new("TextLabel")
+	statusLabel.Size = UDim2.new(1, -24, 0, 22)
+	statusLabel.Position = UDim2.fromOffset(12, 60)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Font = UITheme.Fonts.Body
+	statusLabel.TextColor3 = UITheme.Colors.TextLight
+	statusLabel.TextSize = 14
+	statusLabel.Text = "Stop the pick inside the green zone!"
+	statusLabel.Parent = panelFrame
+
+	-- Timing bar track
+	trackFrame = Instance.new("Frame")
+	trackFrame.Name = "LockpickTrack"
+	trackFrame.Size = UDim2.new(1, -48, 0, 26)
+	trackFrame.Position = UDim2.fromOffset(24, 88)
+	trackFrame.BackgroundColor3 = UITheme.Colors.PanelDark
+	trackFrame.Parent = panelFrame
+	UIComponents.ApplyCorner(trackFrame, 10)
+	UIComponents.ApplyStroke(trackFrame, UITheme.Colors.Outline, 2)
+
+	sweetZoneFrame = Instance.new("Frame")
+	sweetZoneFrame.Name = "SweetZone"
+	sweetZoneFrame.Size = UDim2.new(0.24, 0, 1, 0)
+	sweetZoneFrame.Position = UDim2.new(0.38, 0, 0, 0)
+	sweetZoneFrame.BackgroundColor3 = UITheme.Colors.NiceGreen
+	sweetZoneFrame.Parent = trackFrame
+	UIComponents.ApplyCorner(sweetZoneFrame, 8)
+
+	needleFrame = Instance.new("Frame")
+	needleFrame.Name = "Needle"
+	needleFrame.Size = UDim2.new(0, 8, 1, 8)
+	needleFrame.Position = UDim2.new(0.05, -4, 0, -4)
+	needleFrame.BackgroundColor3 = UITheme.Colors.TextLight
+	needleFrame.ZIndex = 5
+	needleFrame.Parent = trackFrame
+	UIComponents.ApplyCorner(needleFrame, 4)
+	UIComponents.ApplyStroke(needleFrame, UITheme.Colors.Outline, 2)
+
+	-- Action buttons row
+	pickButton = UIComponents.CreateButton({
+		Name = "PickPinButton",
+		Text = "🔓 PICK PIN  [SPACE]",
+		Size = UDim2.fromOffset(260, 44),
+		Position = UDim2.fromOffset(24, 126),
+		Style = "Green",
+		TextSize = 17,
+		LipHeight = 4,
+		Parent = panelFrame,
+	})
+	pickButton.Button.Activated:Connect(function()
+		attemptPickPin()
+	end)
+
+	cancelButton = UIComponents.CreateButton({
+		Name = "CancelLockpickButton",
+		Text = "Cancel [TAB]",
+		Size = UDim2.fromOffset(156, 44),
+		Position = UDim2.fromOffset(300, 126),
+		Style = "Red",
+		TextSize = 15,
+		LipHeight = 4,
+		Parent = panelFrame,
+	})
+	cancelButton.Button.Activated:Connect(function()
+		closeSession(true)
+	end)
+
+	tipLabel = Instance.new("TextLabel")
+	tipLabel.Size = UDim2.new(1, -24, 0, 20)
+	tipLabel.Position = UDim2.fromOffset(12, 178)
+	tipLabel.BackgroundTransparency = 1
+	tipLabel.Font = UITheme.Fonts.Body
+	tipLabel.TextColor3 = UITheme.Colors.GoldLight
+	tipLabel.TextSize = 12
+	tipLabel.Text = "💡 Tip: Climb the exterior ladder & drop down the chimney for faster entry!"
+	tipLabel.Parent = panelFrame
+end
+
+function DoorMinigameController:Init()
+	buildUI()
+
+	Network.OnClientEvent("BeginDoorMinigame", function(payload: Types.DoorMinigamePayload)
+		if type(payload) == "table" and type(payload.DoorId) == "string" then
+			beginLockpick(payload)
+		end
+	end)
+
+	Network.OnClientEvent("MatchEnded", function()
+		closeSession(false)
+	end)
+
+	Network.OnClientEvent("ReturnToLobby", function()
+		closeSession(false)
+	end)
+
+	Network.OnClientEvent("PlayCutscene", function()
+		closeSession(true)
+	end)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if not activeSession then
+			return
+		end
+		if
+			input.KeyCode == Enum.KeyCode.Tab
+			or input.KeyCode == Enum.KeyCode.Backspace
+			or input.KeyCode == Enum.KeyCode.Escape
+		then
+			closeSession(true)
+			return
+		end
+		if
+			input.KeyCode == Enum.KeyCode.Space
+			or input.KeyCode == Enum.KeyCode.Return
+			or input.KeyCode == Enum.KeyCode.E
+		then
+			attemptPickPin()
+		end
+	end)
+end
+
+function DoorMinigameController:Start() end
+
+return DoorMinigameController

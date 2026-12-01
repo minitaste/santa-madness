@@ -35,8 +35,16 @@ export type CutscenePayload = {
 }
 
 export type GiftId = "ClassicToyBox" | "NoisySaxophone" | "CoalInDisguise" | "OversizedTeddy"
-export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "CandyPunch" | "EggnogSlip" | "ExplosiveFruitcake"
+export type PunishmentId = "CoalLauncher" | "GiftMummyWrap" | "CandyPunch" | "CakeFaceThrow" | "ExplosiveFruitcake"
 export type ActionItemId = GiftId | PunishmentId
+
+export type DoorMinigamePayload = {
+	DoorId: string,
+	DoorName: string,
+	PinCount: number,
+	BaseSpeed: number,
+	SweetSpotWidth: number,
+}
 
 export type HouseArchetypeId =
 	"CozyRanch"
@@ -84,6 +92,8 @@ export type BuiltHouse = {
 	DoorModels: { Model },
 	ChimneyEntryPart: BasePart?,
 	FireplaceLandingCFrame: CFrame?,
+	FireplaceEscapePart: BasePart?,
+	ChimneyExitCFrame: CFrame?,
 	RoofLadderPart: BasePart?,
 }
 

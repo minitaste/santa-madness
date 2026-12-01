@@ -150,22 +150,22 @@ ActionConfig.Punishments = {
 		AnimationDuration = 1.6,
 	} :: Types.ActionItemDefinition,
 
-	EggnogSlip = {
-		Id = "EggnogSlip",
+	CakeFaceThrow = {
+		Id = "CakeFaceThrow",
 		Category = "Punishment",
-		DisplayName = "Eggnog & Banana Peel Slip",
-		Icon = "🍌",
-		Description = "Slips their boots on spilled spiced eggnog and a cartoon banana peel flip!",
-		BaseScoreBonus = 15,
+		DisplayName = "Whipped Cream Cake Toss",
+		Icon = "🎂",
+		Description = "Hurls a towering frosted holiday cake splat right into the naughty target's face!",
+		BaseScoreBonus = 20,
 		BaseChaosBonus = 40,
-		NoiseDelta = 22,
-		AccentColor = Color3.fromRGB(250, 220, 75),
+		NoiseDelta = 20,
+		AccentColor = Color3.fromRGB(255, 165, 205),
 		PromptType = "TimingBar",
-		PromptButtonText = "🍌 SLIDE BANANA TRAP!",
-		PromptSubText = "Stop the needle in the yellow slip zone to slide the peel right under their boots!",
-		MinigameSpeed = 1.3,
-		SweetSpotWidth = 0.26,
-		AnimationDuration = 1.5,
+		PromptButtonText = "🎂 THROW CAKE!",
+		PromptSubText = "Stop the needle in the frosting zone to nail a bullseye cake-in-the-face!",
+		MinigameSpeed = 1.25,
+		SweetSpotWidth = 0.28,
+		AnimationDuration = 1.55,
 	} :: Types.ActionItemDefinition,
 
 	ExplosiveFruitcake = {
@@ -181,7 +181,7 @@ ActionConfig.Punishments = {
 		PromptType = "PressButton",
 		PromptButtonText = "💥 BOOM!",
 		PromptSubText = "Explosive Fruitcake armed! Press the red BOOM button on your detonator!",
-		AnimationDuration = 1.65,
+		AnimationDuration = 1.95,
 	} :: Types.ActionItemDefinition,
 }
 
@@ -189,7 +189,7 @@ ActionConfig.PunishmentOrder = {
 	"CoalLauncher",
 	"GiftMummyWrap",
 	"CandyPunch",
-	"EggnogSlip",
+	"CakeFaceThrow",
 	"ExplosiveFruitcake",
 } :: { Types.PunishmentId }
 

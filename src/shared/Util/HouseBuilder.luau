@@ -44,6 +44,8 @@ type BuildContext = {
 	SpawnSlots: { Types.NPCSpawnSlot },
 	ChimneyEntryPart: BasePart?,
 	FireplaceLandingCFrame: CFrame?,
+	FireplaceEscapePart: BasePart?,
+	ChimneyExitCFrame: CFrame?,
 	RoofLadderPart: BasePart?,
 }
 
@@ -454,10 +456,14 @@ local function makeDoor(
 		})
 	end
 
+	local isFrontDoor = name == "FrontDoor"
+	doorModel:SetAttribute("IsFrontDoor", isFrontDoor)
+	doorModel:SetAttribute("IsUnlocked", not isFrontDoor)
+
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "DoorPrompt"
-	prompt.ActionText = "Open"
-	prompt.ObjectText = "Door"
+	prompt.ActionText = if isFrontDoor then "Pick Lock" else "Open"
+	prompt.ObjectText = if isFrontDoor then "Locked Front Door" else "Door"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 10
@@ -765,11 +771,36 @@ local function makeChimneyAndFireplace(
 	dropPrompt.RequiresLineOfSight = false
 	dropPrompt.Parent = entryPart
 
+	-- Interior FireplaceEscape trigger part so players can climb back up to the rooftop chimney
+	local escapePart = makePart({
+		Name = "FireplaceEscape",
+		Size = Vector3.new(4.4, 3.8, 2.2),
+		CFrame = hearthCF * CFrame.new(0, 2.6 - hearthLocalPos.Y, -1.6),
+		Color = brick,
+		CanCollide = false,
+		Transparency = 1,
+		Parent = ctx.Model,
+	})
+
+	local escapePrompt = Instance.new("ProximityPrompt")
+	escapePrompt.Name = "FireplaceEscapePrompt"
+	escapePrompt.ActionText = "Escape Up Chimney"
+	escapePrompt.ObjectText = "Fireplace"
+	escapePrompt.KeyboardKeyCode = Enum.KeyCode.E
+	escapePrompt.HoldDuration = 0
+	escapePrompt.MaxActivationDistance = 10
+	escapePrompt.RequiresLineOfSight = false
+	escapePrompt.Parent = escapePart
+
 	-- Landing CFrame: 4 studs in front of hearth at local Y = 4.0, facing into the room
 	local landingCF = hearthCF * CFrame.new(0, 4.0 - hearthLocalPos.Y, -4.0)
+	-- Rooftop Exit CFrame: standing cleanly above the chimney rim facing back toward the roof
+	local exitCF = hearthCF * CFrame.new(0, chimneyTopY - hearthLocalPos.Y + 3.8, 2.0)
 
 	ctx.ChimneyEntryPart = entryPart
 	ctx.FireplaceLandingCFrame = landingCF
+	ctx.FireplaceEscapePart = escapePart
+	ctx.ChimneyExitCFrame = exitCF
 end
 
 --[[
@@ -2079,6 +2110,8 @@ function HouseBuilder.BuildHouse(
 		SpawnSlots = {},
 		ChimneyEntryPart = nil,
 		FireplaceLandingCFrame = nil,
+		FireplaceEscapePart = nil,
+		ChimneyExitCFrame = nil,
 		RoofLadderPart = nil,
 	}
 
@@ -2106,6 +2139,8 @@ function HouseBuilder.BuildHouse(
 		DoorModels = ctx.DoorModels,
 		ChimneyEntryPart = ctx.ChimneyEntryPart,
 		FireplaceLandingCFrame = ctx.FireplaceLandingCFrame,
+		FireplaceEscapePart = ctx.FireplaceEscapePart,
+		ChimneyExitCFrame = ctx.ChimneyExitCFrame,
 		RoofLadderPart = ctx.RoofLadderPart,
 	}
 end

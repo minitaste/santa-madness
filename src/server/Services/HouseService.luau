@@ -8,12 +8,14 @@
 ]]
 
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
+local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local DataService = require(script.Parent.DataService)
 
@@ -21,12 +23,17 @@ local DOOR_MAX_DISTANCE = 14
 local DOOR_DEBOUNCE_SECONDS = 0.4
 local DOOR_DEFAULT_OPEN_ANGLE = 95
 local DOOR_TWEEN_INFO = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local LOCKPICK_PIN_COUNT = 3
+local LOCKPICK_BASE_SPEED = 1.15
+local LOCKPICK_SWEET_SPOT = 0.24
+local LOCKPICK_TIMEOUT_SECONDS = 25
 
 local CHIMNEY_MAX_DISTANCE = 14
 local CHIMNEY_COOLDOWN_SECONDS = 1.5
 local CHIMNEY_BURST_LIFETIME = 2.0
 
 type DoorRuntime = {
+	DoorId: string,
 	Model: Model,
 	Panel: BasePart,
 	Prompt: ProximityPrompt,
@@ -36,12 +43,21 @@ type DoorRuntime = {
 	CFrameValue: CFrameValue,
 	ActiveTween: Tween?,
 	CompletedConnection: RBXScriptConnection?,
+	ActiveLockpickerUserId: number?,
+	LockpickStartedAt: number,
 }
 
 type MatchHouseRuntime = {
 	Connections: { RBXScriptConnection },
 	Doors: { DoorRuntime },
+	DoorsById: { [string]: DoorRuntime },
 	ChimneyCooldowns: { [number]: number },
+}
+
+type ActiveLockpickSession = {
+	MatchId: string,
+	DoorId: string,
+	StartedAt: number,
 }
 
 export type OnHouseNoiseCallback = (
@@ -54,12 +70,13 @@ export type OnHouseNoiseCallback = (
 export type OnHouseActionCallback = (
 	matchId: string,
 	player: Player,
-	actionKind: "DoorOpened" | "ChimneyDropped",
+	actionKind: "DoorOpened" | "ChimneyDropped" | "FireplaceEscaped",
 	targetName: string
 ) -> ()
 
 local HouseService = {}
 local matchRuntimes: { [string]: MatchHouseRuntime } = {}
+local activeLockpicksByUserId: { [number]: ActiveLockpickSession } = {}
 local onHouseNoiseCallback: OnHouseNoiseCallback? = nil
 local onHouseActionCallback: OnHouseActionCallback? = nil
 
@@ -139,7 +156,101 @@ local function emitChimneyLandingBurst(landingCFrame: CFrame)
 	Debris:AddItem(effectPart, CHIMNEY_BURST_LIFETIME)
 end
 
-local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorModel: Model)
+local function emitLockRattleSparks(panel: BasePart)
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Name = "LockpickMissSparks"
+	sparks.Color = ColorSequence.new(Color3.fromRGB(255, 220, 95), Color3.fromRGB(255, 95, 55))
+	sparks.LightEmission = 0.9
+	sparks.Size = NumberSequence.new(0.4, 0)
+	sparks.Lifetime = NumberRange.new(0.2, 0.45)
+	sparks.Speed = NumberRange.new(6, 14)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Rate = 0
+	sparks.Parent = panel
+	sparks:Emit(18)
+	Debris:AddItem(sparks, 0.7)
+end
+
+local function toggleDoorState(matchId: string, doorRuntime: DoorRuntime, player: Player, forceOpen: boolean?)
+	local doorModel = doorRuntime.Model
+	local doorPanel = doorRuntime.Panel
+	local doorPrompt = doorRuntime.Prompt
+	if not doorModel.Parent or not doorPanel.Parent then
+		return
+	end
+
+	local currentlyOpen = doorModel:GetAttribute("IsOpen") == true
+	local nextOpen = if forceOpen ~= nil then forceOpen else not currentlyOpen
+	doorModel:SetAttribute("IsOpen", nextOpen)
+	doorPrompt.ActionText = if nextOpen then "Close" else "Open"
+
+	-- Always disable collision while swinging/open so players never get wedged
+	doorPanel.CanCollide = false
+
+	if doorRuntime.CompletedConnection then
+		doorRuntime.CompletedConnection:Disconnect()
+		doorRuntime.CompletedConnection = nil
+	end
+	if doorRuntime.ActiveTween then
+		doorRuntime.ActiveTween:Cancel()
+		doorRuntime.ActiveTween = nil
+	end
+
+	local targetCF = if nextOpen
+		then doorRuntime.ClosedCFrame * CFrame.Angles(0, math.rad(doorRuntime.OpenAngle), 0)
+		else doorRuntime.ClosedCFrame
+
+	local tween = TweenService:Create(doorRuntime.CFrameValue, DOOR_TWEEN_INFO, { Value = targetCF })
+	doorRuntime.ActiveTween = tween
+
+	doorRuntime.CompletedConnection = tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
+		if doorRuntime.ActiveTween == tween then
+			doorRuntime.ActiveTween = nil
+		end
+		if doorRuntime.CompletedConnection then
+			doorRuntime.CompletedConnection:Disconnect()
+			doorRuntime.CompletedConnection = nil
+		end
+
+		if
+			not nextOpen
+			and playbackState == Enum.PlaybackState.Completed
+			and doorModel.Parent
+			and doorPanel.Parent
+			and doorModel:GetAttribute("IsOpen") ~= true
+		then
+			doorPanel.CanCollide = true
+		end
+	end)
+
+	tween:Play()
+
+	if onHouseNoiseCallback then
+		local actionVerb = if nextOpen then "creaked open a door" else "slammed a door shut"
+		local doorNoise = GameConfig.Noise.DoorToggleNoise
+		if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
+			doorNoise = math.max(1, math.floor(doorNoise * 0.5))
+		end
+		onHouseNoiseCallback(
+			matchId,
+			player,
+			doorNoise,
+			string.format("🚪 %s %s", player.DisplayName, actionVerb)
+		)
+	end
+
+	if nextOpen and onHouseActionCallback then
+		onHouseActionCallback(matchId, player, "DoorOpened", doorModel.Name)
+	end
+end
+
+local function wireHouseDoor(
+	matchId: string,
+	houseId: string,
+	doorIndex: number,
+	runtime: MatchHouseRuntime,
+	doorModel: Model
+)
 	local promptInst = doorModel:FindFirstChild("DoorPrompt", true)
 	local panelInst = doorModel:FindFirstChild("DoorPanel", true)
 	if not promptInst or not promptInst:IsA("ProximityPrompt") then
@@ -151,6 +262,8 @@ local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorMo
 
 	local doorPrompt = promptInst :: ProximityPrompt
 	local doorPanel = panelInst :: BasePart
+	local doorId = string.format("%s_%s_%d", matchId, houseId, doorIndex)
+	doorModel:SetAttribute("DoorId", doorId)
 
 	local openAngleAttr = doorModel:GetAttribute("OpenAngle")
 	local openAngle = if type(openAngleAttr) == "number" then openAngleAttr else DOOR_DEFAULT_OPEN_ANGLE
@@ -168,6 +281,7 @@ local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorMo
 	table.insert(runtime.Connections, changedConn)
 
 	local doorRuntime: DoorRuntime = {
+		DoorId = doorId,
 		Model = doorModel,
 		Panel = doorPanel,
 		Prompt = doorPrompt,
@@ -177,8 +291,11 @@ local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorMo
 		CFrameValue = cfValue,
 		ActiveTween = nil,
 		CompletedConnection = nil,
+		ActiveLockpickerUserId = nil,
+		LockpickStartedAt = 0,
 	}
 	table.insert(runtime.Doors, doorRuntime)
+	runtime.DoorsById[doorId] = doorRuntime
 
 	local triggeredConn = doorPrompt.Triggered:Connect(function(player: Player)
 		if not doorModel.Parent or not doorPanel.Parent then
@@ -200,69 +317,59 @@ local function wireHouseDoor(matchId: string, runtime: MatchHouseRuntime, doorMo
 		end
 		doorRuntime.LastToggleTime = now
 
-		local currentlyOpen = doorModel:GetAttribute("IsOpen") == true
-		local nextOpen = not currentlyOpen
-		doorModel:SetAttribute("IsOpen", nextOpen)
-		doorPrompt.ActionText = if nextOpen then "Close" else "Open"
-
-		-- Always disable collision while swinging/open so players never get wedged
-		doorPanel.CanCollide = false
-
-		if doorRuntime.CompletedConnection then
-			doorRuntime.CompletedConnection:Disconnect()
-			doorRuntime.CompletedConnection = nil
-		end
-		if doorRuntime.ActiveTween then
-			doorRuntime.ActiveTween:Cancel()
-			doorRuntime.ActiveTween = nil
-		end
-
-		local targetCF = if nextOpen
-			then doorRuntime.ClosedCFrame * CFrame.Angles(0, math.rad(doorRuntime.OpenAngle), 0)
-			else doorRuntime.ClosedCFrame
-
-		local tween = TweenService:Create(doorRuntime.CFrameValue, DOOR_TWEEN_INFO, { Value = targetCF })
-		doorRuntime.ActiveTween = tween
-
-		doorRuntime.CompletedConnection = tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
-			if doorRuntime.ActiveTween == tween then
-				doorRuntime.ActiveTween = nil
-			end
-			if doorRuntime.CompletedConnection then
-				doorRuntime.CompletedConnection:Disconnect()
-				doorRuntime.CompletedConnection = nil
+		-- Locked Front Doors require the 3-pin lockpick minigame when approached from outside
+		local isFrontDoor = doorModel:GetAttribute("IsFrontDoor") == true
+		local isUnlocked = doorModel:GetAttribute("IsUnlocked") == true
+		if isFrontDoor and not isUnlocked then
+			local localPos = doorRuntime.ClosedCFrame:PointToObjectSpace(hrp.Position)
+			local isOutside = localPos.Z < 0
+			if not isOutside then
+				-- Opening from inside unlatches the deadbolt immediately
+				doorModel:SetAttribute("IsUnlocked", true)
+				doorPrompt.ObjectText = "Front Door"
+				toggleDoorState(matchId, doorRuntime, player, true)
+				return
 			end
 
+			-- Prevent two players from simultaneously picking the same lock
 			if
-				not nextOpen
-				and playbackState == Enum.PlaybackState.Completed
-				and doorModel.Parent
-				and doorPanel.Parent
-				and doorModel:GetAttribute("IsOpen") ~= true
+				doorRuntime.ActiveLockpickerUserId
+				and doorRuntime.ActiveLockpickerUserId ~= player.UserId
+				and (now - doorRuntime.LockpickStartedAt) < LOCKPICK_TIMEOUT_SECONDS
 			then
-				doorPanel.CanCollide = true
+				return
 			end
-		end)
 
-		tween:Play()
-
-		if onHouseNoiseCallback then
-			local actionVerb = if nextOpen then "creaked open a door" else "slammed a door shut"
-			local doorNoise = GameConfig.Noise.DoorToggleNoise
-			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
-				doorNoise = math.max(1, math.floor(doorNoise * 0.5))
+			-- Clear any previous stale lockpick session owned by this player
+			local prevSession = activeLockpicksByUserId[player.UserId]
+			if prevSession then
+				local prevMatch = matchRuntimes[prevSession.MatchId]
+				local prevDoor = if prevMatch then prevMatch.DoorsById[prevSession.DoorId] else nil
+				if prevDoor and prevDoor.ActiveLockpickerUserId == player.UserId then
+					prevDoor.ActiveLockpickerUserId = nil
+				end
 			end
-			onHouseNoiseCallback(
-				matchId,
-				player,
-				doorNoise,
-				string.format("🚪 %s %s", player.DisplayName, actionVerb)
-			)
+
+			doorRuntime.ActiveLockpickerUserId = player.UserId
+			doorRuntime.LockpickStartedAt = now
+			activeLockpicksByUserId[player.UserId] = {
+				MatchId = matchId,
+				DoorId = doorId,
+				StartedAt = now,
+			}
+
+			local payload: Types.DoorMinigamePayload = {
+				DoorId = doorId,
+				DoorName = "Front Door",
+				PinCount = LOCKPICK_PIN_COUNT,
+				BaseSpeed = LOCKPICK_BASE_SPEED,
+				SweetSpotWidth = LOCKPICK_SWEET_SPOT,
+			}
+			Network.FireClient("BeginDoorMinigame", player, payload)
+			return
 		end
 
-		if nextOpen and onHouseActionCallback then
-			onHouseActionCallback(matchId, player, "DoorOpened", doorModel.Name)
-		end
+		toggleDoorState(matchId, doorRuntime, player, nil)
 	end)
 	table.insert(runtime.Connections, triggeredConn)
 end
@@ -328,8 +435,71 @@ local function wireChimneyDrop(matchId: string, runtime: MatchHouseRuntime, hous
 	table.insert(runtime.Connections, triggeredConn)
 end
 
+local function wireFireplaceEscape(matchId: string, runtime: MatchHouseRuntime, house: Types.BuiltHouse)
+	local escapePart = house.FireplaceEscapePart
+	local exitCFrame = house.ChimneyExitCFrame
+	if not escapePart or not exitCFrame then
+		return
+	end
+
+	local promptInst = escapePart:FindFirstChild("FireplaceEscapePrompt", true)
+	if not promptInst or not promptInst:IsA("ProximityPrompt") then
+		return
+	end
+	local escapePrompt = promptInst :: ProximityPrompt
+
+	local triggeredConn = escapePrompt.Triggered:Connect(function(player: Player)
+		if not escapePart.Parent then
+			return
+		end
+
+		local hrp, humanoid = getPlayerCharacterParts(player)
+		if not hrp or not humanoid or humanoid.Health <= 0 then
+			return
+		end
+
+		if (hrp.Position - escapePart.Position).Magnitude > CHIMNEY_MAX_DISTANCE then
+			return
+		end
+
+		local now = os.clock()
+		local lastUse = runtime.ChimneyCooldowns[player.UserId]
+		if lastUse and (now - lastUse) < CHIMNEY_COOLDOWN_SECONDS then
+			return
+		end
+		runtime.ChimneyCooldowns[player.UserId] = now
+
+		emitChimneyLandingBurst(escapePart.CFrame)
+
+		humanoid.Sit = false
+		hrp.CFrame = exitCFrame
+		hrp.AssemblyLinearVelocity = Vector3.new(0, 14, 0)
+		hrp.AssemblyAngularVelocity = Vector3.zero
+
+		emitChimneyLandingBurst(exitCFrame)
+
+		if onHouseNoiseCallback then
+			local escapeNoise = GameConfig.Noise.ChimneyEscapeNoise
+			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
+				escapeNoise = math.max(1, math.floor(escapeNoise * 0.5))
+			end
+			onHouseNoiseCallback(
+				matchId,
+				player,
+				escapeNoise,
+				string.format("🔥 %s escaped up a fireplace chimney!", player.DisplayName)
+			)
+		end
+
+		if onHouseActionCallback then
+			onHouseActionCallback(matchId, player, "FireplaceEscaped", escapePart.Name)
+		end
+	end)
+	table.insert(runtime.Connections, triggeredConn)
+end
+
 --[[
-	Registers all interactive doors and chimneys for a match's houses.
+	Registers all interactive doors, chimneys, and fireplace escapes for a match's houses.
 ]]
 function HouseService:RegisterMatchHouses(matchId: string, houses: { Types.BuiltHouse })
 	self:CleanupMatch(matchId)
@@ -337,18 +507,20 @@ function HouseService:RegisterMatchHouses(matchId: string, houses: { Types.Built
 	local runtime: MatchHouseRuntime = {
 		Connections = {},
 		Doors = {},
+		DoorsById = {},
 		ChimneyCooldowns = {},
 	}
 	matchRuntimes[matchId] = runtime
 
 	for _, house in ipairs(houses) do
 		if house.DoorModels then
-			for _, doorModel in ipairs(house.DoorModels) do
-				wireHouseDoor(matchId, runtime, doorModel)
+			for doorIndex, doorModel in ipairs(house.DoorModels) do
+				wireHouseDoor(matchId, house.HouseId, doorIndex, runtime, doorModel)
 			end
 		end
 
 		wireChimneyDrop(matchId, runtime, house)
+		wireFireplaceEscape(matchId, runtime, house)
 	end
 end
 
@@ -378,12 +550,97 @@ function HouseService:CleanupMatch(matchId: string)
 		doorRuntime.CFrameValue:Destroy()
 	end
 
+	for userId, session in pairs(activeLockpicksByUserId) do
+		if session.MatchId == matchId then
+			activeLockpicksByUserId[userId] = nil
+		end
+	end
+
 	table.clear(runtime.ChimneyCooldowns)
+	table.clear(runtime.DoorsById)
 	matchRuntimes[matchId] = nil
 end
 
-function HouseService:Init() end
+function HouseService:Init()
+	Network.OnServerEvent("DoorMinigameMiss", function(player: Player, doorId: any)
+		if type(doorId) ~= "string" then
+			return
+		end
+		local session = activeLockpicksByUserId[player.UserId]
+		if not session or session.DoorId ~= doorId then
+			return
+		end
+		local runtime = matchRuntimes[session.MatchId]
+		local doorRuntime = if runtime then runtime.DoorsById[doorId] else nil
+		if not doorRuntime or not doorRuntime.Panel.Parent then
+			return
+		end
+		local hrp = getPlayerCharacterParts(player)
+		if not hrp or (hrp.Position - doorRuntime.Panel.Position).Magnitude > (DOOR_MAX_DISTANCE + 4) then
+			return
+		end
 
-function HouseService:Start() end
+		emitLockRattleSparks(doorRuntime.Panel)
+
+		if onHouseNoiseCallback then
+			local missNoise = GameConfig.Noise.DoorLockpickMissNoise
+			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
+				missNoise = math.max(1, math.floor(missNoise * 0.5))
+			end
+			onHouseNoiseCallback(
+				session.MatchId,
+				player,
+				missNoise,
+				string.format("🔓 %s rattled a locked front door!", player.DisplayName)
+			)
+		end
+	end)
+
+	Network.OnServerEvent("DoorMinigameComplete", function(player: Player, doorId: any, completed: any)
+		if type(doorId) ~= "string" or type(completed) ~= "boolean" then
+			return
+		end
+		local session = activeLockpicksByUserId[player.UserId]
+		if not session or session.DoorId ~= doorId then
+			return
+		end
+		activeLockpicksByUserId[player.UserId] = nil
+
+		local runtime = matchRuntimes[session.MatchId]
+		local doorRuntime = if runtime then runtime.DoorsById[doorId] else nil
+		if not doorRuntime then
+			return
+		end
+		if doorRuntime.ActiveLockpickerUserId == player.UserId then
+			doorRuntime.ActiveLockpickerUserId = nil
+		end
+
+		if not completed or not doorRuntime.Model.Parent or not doorRuntime.Panel.Parent then
+			return
+		end
+		local hrp = getPlayerCharacterParts(player)
+		if not hrp or (hrp.Position - doorRuntime.Panel.Position).Magnitude > (DOOR_MAX_DISTANCE + 4) then
+			return
+		end
+
+		doorRuntime.Model:SetAttribute("IsUnlocked", true)
+		doorRuntime.Prompt.ObjectText = "Front Door"
+		toggleDoorState(session.MatchId, doorRuntime, player, true)
+	end)
+end
+
+function HouseService:Start()
+	Players.PlayerRemoving:Connect(function(player: Player)
+		local session = activeLockpicksByUserId[player.UserId]
+		if session then
+			local runtime = matchRuntimes[session.MatchId]
+			local doorRuntime = if runtime then runtime.DoorsById[session.DoorId] else nil
+			if doorRuntime and doorRuntime.ActiveLockpickerUserId == player.UserId then
+				doorRuntime.ActiveLockpickerUserId = nil
+			end
+			activeLockpicksByUserId[player.UserId] = nil
+		end
+	end)
+end
 
 return HouseService

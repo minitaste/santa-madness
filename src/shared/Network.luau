@@ -35,6 +35,10 @@ export type RemoteName =
 	| "PlayEmote"
 	| "StopEmote"
 	| "EmoteStateChanged"
+	| "SetSprinting"
+	| "BeginDoorMinigame"
+	| "DoorMinigameMiss"
+	| "DoorMinigameComplete"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -62,6 +66,10 @@ local REMOTE_NAMES: { RemoteName } = {
 	"PlayEmote",
 	"StopEmote",
 	"EmoteStateChanged",
+	"SetSprinting",
+	"BeginDoorMinigame",
+	"DoorMinigameMiss",
+	"DoorMinigameComplete",
 }
 
 local Network = {}

@@ -114,7 +114,9 @@ local function unlockLocalCharacter()
 	if character then
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		if humanoid then
-			humanoid.WalkSpeed = savedWalkSpeed or 16
+			local baseWalkSpeedAttr = LocalPlayer:GetAttribute("BaseWalkSpeed")
+			local fallbackSpeed = if type(baseWalkSpeedAttr) == "number" then baseWalkSpeedAttr else 11.2
+			humanoid.WalkSpeed = savedWalkSpeed or fallbackSpeed
 			humanoid.JumpPower = savedJumpPower or 50
 			humanoid.AutoRotate = if savedAutoRotate ~= nil then savedAutoRotate else true
 		end

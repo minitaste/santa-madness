@@ -16,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 
 local DataService = require(script.Parent.DataService)
@@ -23,6 +24,8 @@ local DataService = require(script.Parent.DataService)
 local ShopService = {}
 local toyCooldowns: { [number]: number } = {}
 local dashCooldowns: { [number]: number } = {}
+local sprintingPlayers: { [number]: boolean } = {}
+local sugarRushUntil: { [number]: number } = {}
 local HYPER_DASH_COOLDOWN_SECONDS = 6.0
 
 local function hasEntry(list: { string }, value: string): boolean
@@ -63,7 +66,33 @@ local function getBaseWalkSpeed(profile: Types.PlayerProfile): number
 	if hasEntry(profile.EquippedPerks, "TurboElfBoots") then
 		bonus += 4
 	end
-	return math.min(24, 16 + bonus)
+	return math.min(GameConfig.Movement.MaxWalkSpeed, GameConfig.Movement.BaseWalkSpeed + bonus)
+end
+
+local function getEffectiveWalkSpeed(player: Player, profile: Types.PlayerProfile): number
+	local speed = getBaseWalkSpeed(profile)
+	if sprintingPlayers[player.UserId] then
+		speed += GameConfig.Movement.SprintSpeedBonus
+	end
+	local rushEnd = sugarRushUntil[player.UserId]
+	if rushEnd and os.clock() < rushEnd then
+		speed += 6
+	end
+	return math.min(GameConfig.Movement.MaxWalkSpeed, speed)
+end
+
+local function applyMovementSpeed(player: Player)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	-- Do not overwrite WalkSpeed while a cutscene, NPC action, or door lockpick has movement locked
+	if humanoid.WalkSpeed <= 0 then
+		return
+	end
+	local profile = DataService:GetProfile(player)
+	humanoid.WalkSpeed = getEffectiveWalkSpeed(player, profile)
 end
 
 --[[
@@ -174,15 +203,13 @@ local function provisionHubToyTool(player: Player, character: Model, profile: Ty
 			burst:Emit(30)
 			Debris:AddItem(burst, 1.5)
 
-			local currentProfile = DataService:GetProfile(player)
-			local boostedSpeed = getBaseWalkSpeed(currentProfile) + 6
-			humanoid.WalkSpeed = boostedSpeed
+			sugarRushUntil[player.UserId] = os.clock() + 6
+			applyMovementSpeed(player)
 			Network.FireClient("ShopFeedback", player, true, "☕ Peppermint Sugar Rush! (+6 Speed for 6s)")
 
-			task.delay(6, function()
-				if humanoid and humanoid.Parent then
-					local latestProfile = DataService:GetProfile(player)
-					humanoid.WalkSpeed = getBaseWalkSpeed(latestProfile)
+			task.delay(6.05, function()
+				if player.Parent then
+					applyMovementSpeed(player)
 				end
 			end)
 
@@ -220,8 +247,10 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 		return
 	end
 
-	-- 1. Apply WalkSpeed Perk
-	humanoid.WalkSpeed = getBaseWalkSpeed(profile)
+	-- 1. Apply WalkSpeed Perk + Sprint state
+	humanoid.WalkSpeed = getEffectiveWalkSpeed(player, profile)
+	player:SetAttribute("BaseWalkSpeed", getBaseWalkSpeed(profile))
+	player:SetAttribute("IsSprinting", sprintingPlayers[player.UserId] == true)
 
 	-- 2. Apply 3D Skin Outfit & Overhead Title/Skin Badge
 	local existingCosmetics = character:FindFirstChild("SantaSquadCosmetics")
@@ -562,12 +591,24 @@ function ShopService:HandleTriggerPerkSkill(player: Player, skillId: any)
 	Debris:AddItem(burst, 0.9)
 end
 
+function ShopService:HandleSetSprinting(player: Player, isSprinting: any)
+	if type(isSprinting) ~= "boolean" then
+		return
+	end
+	sprintingPlayers[player.UserId] = isSprinting
+	player:SetAttribute("IsSprinting", isSprinting)
+	applyMovementSpeed(player)
+end
+
 function ShopService:Init()
 	Network.OnServerEvent("ShopAction", function(player: Player, action: any, category: any, itemId: any)
 		self:HandleShopAction(player, action, category, itemId)
 	end)
 	Network.OnServerEvent("TriggerPerkSkill", function(player: Player, skillId: any)
 		self:HandleTriggerPerkSkill(player, skillId)
+	end)
+	Network.OnServerEvent("SetSprinting", function(player: Player, isSprinting: any)
+		self:HandleSetSprinting(player, isSprinting)
 	end)
 end
 
@@ -589,6 +630,12 @@ function ShopService:Start()
 		setupPlayer(player)
 	end
 	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		sprintingPlayers[player.UserId] = nil
+		sugarRushUntil[player.UserId] = nil
+		toyCooldowns[player.UserId] = nil
+		dashCooldowns[player.UserId] = nil
+	end)
 end
 
 return ShopService

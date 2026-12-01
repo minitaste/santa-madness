@@ -90,15 +90,24 @@ GameConfig.Difficulties = {
 
 GameConfig.DifficultyOrder = { "Easy", "Normal", "Hard" } :: { Types.Difficulty }
 
+-- Movement & Sprint Tuning (Base walk is 30% slower than 16 = 11.2; Sprint is 30% faster than 16 = 20.8)
+GameConfig.Movement = {
+	BaseWalkSpeed = 11.2,
+	SprintSpeedBonus = 9.6, -- 11.2 + 9.6 = 20.8
+	MaxWalkSpeed = 28,
+}
+
 -- Noise & 3-Strike Stealth Constraints
 GameConfig.Noise = {
 	MaxNoiseLevel = 100,
 	MaxNoiseStrikes = 3,
 	StrikeGraceSeconds = 3.0,
 	DoorToggleNoise = 8,
+	DoorLockpickMissNoise = 18,
 	ChimneyDropNoise = 16,
+	ChimneyEscapeNoise = 10,
 	IndoorRunningNoisePerSecond = 6,
-	IndoorRunningSpeedThreshold = 14,
+	IndoorRunningSpeedThreshold = 18,
 	WrongActionPenaltyNoise = 15,
 	DogBarkNoise = 55,
 	ParentSpottedNoise = 75,

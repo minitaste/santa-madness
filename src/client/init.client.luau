@@ -18,6 +18,7 @@ local LobbyController = require(ControllersFolder:WaitForChild("LobbyController"
 local LobbyAmbientController = require(ControllersFolder:WaitForChild("LobbyAmbientController"))
 local InteractionController = require(ControllersFolder:WaitForChild("InteractionController"))
 local EmoteController = require(ControllersFolder:WaitForChild("EmoteController"))
+local DoorMinigameController = require(ControllersFolder:WaitForChild("DoorMinigameController"))
 local TutorialController = require(ControllersFolder:WaitForChild("TutorialController"))
 
 local orderedControllers: { { Name: string, Module: any } } = {
@@ -28,6 +29,7 @@ local orderedControllers: { { Name: string, Module: any } } = {
 	{ Name = "LobbyAmbientController", Module = LobbyAmbientController },
 	{ Name = "InteractionController", Module = InteractionController },
 	{ Name = "EmoteController", Module = EmoteController },
+	{ Name = "DoorMinigameController", Module = DoorMinigameController },
 	{ Name = "TutorialController", Module = TutorialController },
 }
 
