@@ -181,7 +181,7 @@ ActionConfig.Punishments = {
 		PromptType = "PressButton",
 		PromptButtonText = "💥 BOOM!",
 		PromptSubText = "Explosive Fruitcake armed! Press the red BOOM button on your detonator!",
-		AnimationDuration = 1.95,
+		AnimationDuration = 2.2,
 	} :: Types.ActionItemDefinition,
 }
 

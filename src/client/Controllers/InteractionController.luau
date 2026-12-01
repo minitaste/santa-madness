@@ -399,7 +399,71 @@ local function attachNPCBillboard(npcModel: Model)
 	setNPCLocalVisibility(record, false)
 	refreshNPCBillboard(record)
 
-	npcModel.AttributeChanged:Connect(function()
+	local appliedLaunchNonce = 0
+	local function applyClientOwnedLaunchIfReady()
+		local nonce = npcModel:GetAttribute("LaunchNonce")
+		if type(nonce) ~= "number" or nonce == appliedLaunchNonce then
+			return
+		end
+		if npcModel:GetAttribute("LaunchOwnerUserId") ~= LocalPlayer.UserId then
+			return
+		end
+		local hrp = npcModel.PrimaryPart
+		if not hrp or not hrp:IsA("BasePart") then
+			return
+		end
+		local linVel = npcModel:GetAttribute("LaunchLinearVelocity")
+		local angVel = npcModel:GetAttribute("LaunchAngularVelocity")
+		if typeof(linVel) ~= "Vector3" or typeof(angVel) ~= "Vector3" then
+			return
+		end
+
+		local function fireImpulse()
+			if not hrp.Parent or hrp.Anchored then
+				return
+			end
+			appliedLaunchNonce = nonce
+			local hum = npcModel:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.PlatformStand = true
+				pcall(function()
+					hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+					hum:SetStateEnabled(Enum.HumanoidStateType.Running, false)
+					hum:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics, false)
+					hum:ChangeState(Enum.HumanoidStateType.Physics)
+				end)
+			end
+			hrp.AssemblyLinearVelocity = linVel
+			hrp.AssemblyAngularVelocity = angVel
+		end
+
+		if not hrp.Anchored then
+			fireImpulse()
+		else
+			local conn: RBXScriptConnection? = nil
+			conn = hrp:GetPropertyChangedSignal("Anchored"):Connect(function()
+				if not hrp.Anchored then
+					if conn then
+						conn:Disconnect()
+						conn = nil
+					end
+					fireImpulse()
+				end
+			end)
+			task.delay(1.0, function()
+				if conn then
+					conn:Disconnect()
+					conn = nil
+				end
+			end)
+		end
+	end
+
+	npcModel.AttributeChanged:Connect(function(attrName: string)
+		if attrName == "LaunchNonce" then
+			applyClientOwnedLaunchIfReady()
+			return
+		end
 		refreshNPCBillboard(record)
 		if npcModel:GetAttribute("IsResolved") == true then
 			record.IsCurrentlyVisible = true
@@ -539,26 +603,56 @@ local function createClientHeldProp(
 		cherry.Parent = propModel
 
 	elseif itemId == "CoalInDisguise" then
-		-- Held PS5 Box in Player's Hands
-		local ps5 = Instance.new("Part")
-		ps5.Name = "HeldPS5Box"
-		ps5.Size = Vector3.new(2.4, 2.8, 1.1)
-		ps5.Color = Color3.fromRGB(245, 248, 255)
-		ps5.Material = Enum.Material.SmoothPlastic
-		ps5.CFrame = myRoot.CFrame * CFrame.new(0, 0.7, -2.3)
-		ps5.Anchored = true
-		ps5.CanCollide = false
-		ps5.Parent = propModel
+		-- Sleek sculpted PS5 Console Box in Player's Hands (dark core + white fins + neon blue light + PS5 label)
+		local ps5CF = myRoot.CFrame * CFrame.new(0, 0.7, -2.3)
+		local core = Instance.new("Part")
+		core.Name = "HeldPS5Core"
+		core.Size = Vector3.new(2.1, 2.75, 0.85)
+		core.Color = Color3.fromRGB(24, 28, 38)
+		core.Material = Enum.Material.SmoothPlastic
+		core.CFrame = ps5CF
+		core.Anchored = true
+		core.CanCollide = false
+		core.Parent = propModel
 
-		local blueBar = Instance.new("Part")
-		blueBar.Name = "BlueBar"
-		blueBar.Size = Vector3.new(2.45, 0.45, 1.15)
-		blueBar.Color = Color3.fromRGB(35, 120, 255)
-		blueBar.Material = Enum.Material.Neon
-		blueBar.CFrame = ps5.CFrame * CFrame.new(0, 0.95, 0)
-		blueBar.Anchored = true
-		blueBar.CanCollide = false
-		blueBar.Parent = propModel
+		for idx, dx in ipairs({ -1.08, 1.08 }) do
+			local plate = Instance.new("Part")
+			plate.Name = "HeldPS5Plate_" .. tostring(idx)
+			plate.Size = Vector3.new(0.22, 2.95, 1.05)
+			plate.Color = Color3.fromRGB(244, 247, 255)
+			plate.Material = Enum.Material.SmoothPlastic
+			plate.CFrame = ps5CF * CFrame.new(dx, 0.04, 0)
+			plate.Anchored = true
+			plate.CanCollide = false
+			plate.Parent = propModel
+		end
+
+		for idx, dx in ipairs({ -0.92, 0.92 }) do
+			local glowStrip = Instance.new("Part")
+			glowStrip.Name = "HeldPS5Glow_" .. tostring(idx)
+			glowStrip.Size = Vector3.new(0.12, 2.4, 0.94)
+			glowStrip.Color = Color3.fromRGB(35, 130, 255)
+			glowStrip.Material = Enum.Material.Neon
+			glowStrip.CFrame = ps5CF * CFrame.new(dx, 0.05, 0)
+			glowStrip.Anchored = true
+			glowStrip.CanCollide = false
+			glowStrip.Parent = propModel
+		end
+
+		for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+			local gui = Instance.new("SurfaceGui")
+			gui.Face = face
+			gui.Parent = core
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromScale(1, 0.45)
+			lbl.Position = UDim2.fromScale(0, 0.28)
+			lbl.BackgroundTransparency = 1
+			lbl.Font = Enum.Font.FredokaOne
+			lbl.Text = "🎮 PS5"
+			lbl.TextColor3 = Color3.fromRGB(115, 190, 255)
+			lbl.TextScaled = true
+			lbl.Parent = gui
+		end
 
 	elseif itemId == "CoalLauncher" then
 		-- Detailed Shoulder-Mounted Coal Cannon (iron barrel + gold muzzle ring + wood stock)
@@ -585,12 +679,12 @@ local function createClientHeldProp(
 		muzzleRing.Parent = propModel
 
 	elseif itemId == "CandyPunch" then
-		-- Giant Peppermint-Striped Boxing Glove pulled back in wind-up stance
+		-- Giant Peppermint-Striped Boxing Glove pulled back in wind-up stance (all rounded shapes, no square slab!)
 		local gloveCF = myRoot.CFrame * CFrame.new(1.5, 0.5, -1.2)
 		local fist = Instance.new("Part")
 		fist.Name = "HeldCandyFist"
 		fist.Shape = Enum.PartType.Ball
-		fist.Size = Vector3.new(2.3, 2.0, 2.5)
+		fist.Size = Vector3.new(2.2, 2.2, 2.2)
 		fist.Color = Color3.fromRGB(235, 38, 62)
 		fist.Material = Enum.Material.SmoothPlastic
 		fist.CFrame = gloveCF
@@ -598,12 +692,24 @@ local function createClientHeldProp(
 		fist.CanCollide = false
 		fist.Parent = propModel
 
+		local thumb = Instance.new("Part")
+		thumb.Name = "HeldCandyThumb"
+		thumb.Shape = Enum.PartType.Ball
+		thumb.Size = Vector3.new(0.95, 0.95, 0.95)
+		thumb.Color = Color3.fromRGB(220, 32, 54)
+		thumb.Material = Enum.Material.SmoothPlastic
+		thumb.CFrame = gloveCF * CFrame.new(-0.95, 0.25, -0.2)
+		thumb.Anchored = true
+		thumb.CanCollide = false
+		thumb.Parent = propModel
+
 		local stripe = Instance.new("Part")
 		stripe.Name = "HeldCandyStripe"
-		stripe.Size = Vector3.new(2.38, 0.6, 1.8)
+		stripe.Shape = Enum.PartType.Cylinder
+		stripe.Size = Vector3.new(0.48, 1.85, 1.85)
 		stripe.Color = Color3.fromRGB(252, 252, 255)
 		stripe.Material = Enum.Material.SmoothPlastic
-		stripe.CFrame = gloveCF
+		stripe.CFrame = (gloveCF * CFrame.new(0, 0, 0.95)) * CFrame.Angles(0, math.rad(90), 0)
 		stripe.Anchored = true
 		stripe.CanCollide = false
 		stripe.Parent = propModel
@@ -611,10 +717,10 @@ local function createClientHeldProp(
 		local cuff = Instance.new("Part")
 		cuff.Name = "HeldCandyCuff"
 		cuff.Shape = Enum.PartType.Cylinder
-		cuff.Size = Vector3.new(0.8, 1.5, 1.5)
+		cuff.Size = Vector3.new(0.75, 1.55, 1.55)
 		cuff.Color = Color3.fromRGB(255, 212, 60)
 		cuff.Material = Enum.Material.Metal
-		cuff.CFrame = (gloveCF * CFrame.new(0, 0, 1.25)) * CFrame.Angles(0, math.rad(90), 0)
+		cuff.CFrame = (gloveCF * CFrame.new(0, 0, 1.45)) * CFrame.Angles(0, math.rad(90), 0)
 		cuff.Anchored = true
 		cuff.CanCollide = false
 		cuff.Parent = propModel
@@ -633,28 +739,65 @@ local function createClientHeldProp(
 		spool.Parent = propModel
 
 	elseif itemId == "NoisySaxophone" then
-		-- Curved Golden Brass Saxophone
+		-- Curved Golden Brass Saxophone built from smooth cylinders & sphere bend (zero blocky cubes)
 		local saxCF = myRoot.CFrame * CFrame.new(0.4, 0.7, -2.0)
 		local tube = Instance.new("Part")
 		tube.Name = "HeldSaxTube"
-		tube.Size = Vector3.new(0.45, 2.2, 0.45)
+		tube.Shape = Enum.PartType.Cylinder
+		tube.Size = Vector3.new(2.1, 0.42, 0.42)
 		tube.Color = Color3.fromRGB(245, 198, 55)
 		tube.Material = Enum.Material.Metal
-		tube.CFrame = saxCF * CFrame.Angles(0, 0, math.rad(-15))
+		tube.CFrame = (saxCF * CFrame.Angles(0, 0, math.rad(75)))
 		tube.Anchored = true
 		tube.CanCollide = false
 		tube.Parent = propModel
 
+		local bend = Instance.new("Part")
+		bend.Name = "HeldSaxBend"
+		bend.Shape = Enum.PartType.Ball
+		bend.Size = Vector3.new(0.65, 0.65, 0.65)
+		bend.Color = Color3.fromRGB(245, 198, 55)
+		bend.Material = Enum.Material.Metal
+		bend.CFrame = saxCF * CFrame.new(0.32, -0.95, 0)
+		bend.Anchored = true
+		bend.CanCollide = false
+		bend.Parent = propModel
+
 		local bell = Instance.new("Part")
 		bell.Name = "HeldSaxBell"
 		bell.Shape = Enum.PartType.Cylinder
-		bell.Size = Vector3.new(0.85, 1.2, 1.2)
+		bell.Size = Vector3.new(0.95, 1.15, 1.15)
 		bell.Color = Color3.fromRGB(255, 215, 75)
 		bell.Material = Enum.Material.Metal
 		bell.CFrame = (saxCF * CFrame.new(0.75, -0.5, 0)) * CFrame.Angles(0, 0, math.rad(70))
 		bell.Anchored = true
 		bell.CanCollide = false
 		bell.Parent = propModel
+
+	elseif itemId == "ClassicToyBox" then
+		-- Festive ribbon-wrapped gift box held in player's hands
+		local boxCF = myRoot.CFrame * CFrame.new(0, 0.55, -2.2)
+		local box = Instance.new("Part")
+		box.Name = "HeldToyBox"
+		box.Size = Vector3.new(1.9, 1.65, 1.9)
+		box.Color = Color3.fromRGB(48, 185, 88)
+		box.Material = Enum.Material.SmoothPlastic
+		box.CFrame = boxCF
+		box.Anchored = true
+		box.CanCollide = false
+		box.Parent = propModel
+
+		for _, rotY in ipairs({ 0, 90 }) do
+			local ribbon = Instance.new("Part")
+			ribbon.Name = "HeldToyRibbon"
+			ribbon.Size = Vector3.new(1.96, 1.72, 0.34)
+			ribbon.Color = Color3.fromRGB(255, 215, 60)
+			ribbon.Material = Enum.Material.SmoothPlastic
+			ribbon.CFrame = boxCF * CFrame.Angles(0, math.rad(rotY), 0)
+			ribbon.Anchored = true
+			ribbon.CanCollide = false
+			ribbon.Parent = propModel
+		end
 
 	elseif itemId == "OversizedTeddy" then
 		-- Compact Teddy Plushie that scales up live during HoldCharge!
@@ -720,6 +863,10 @@ local function focusCameraOnInteraction(playerRoot: BasePart, npcRoot: BasePart,
 		-- Dynamic 3/4 angle showcasing the right-hand peppermint glove wind-up and uppercut KO
 		lookTarget = midPoint + Vector3.new(0, 0.3, 0)
 		desiredCamPos = midPoint + (rightVec * 6.2) - (flatForward * 4.2) + Vector3.new(0, 2.6, 0)
+	elseif itemId == "ExplosiveFruitcake" then
+		-- Wide cinematic 3/4 angle showcasing the detonator, fuse cord, armed fruitcake, mushroom cloud & ragdoll flight!
+		lookTarget = midPoint + Vector3.new(0, 1.4, 0)
+		desiredCamPos = midPoint + (rightVec * 9.2) - (flatForward * 4.8) + Vector3.new(0, 4.4, 0)
 	end
 
 	-- Raycast from lookTarget to desiredCamPos so interior room dividers never block the locked camera
@@ -913,16 +1060,16 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 
 	-- Camera impact shake & blast flash on heavy punishments
 	if session.ItemId == "ExplosiveFruitcake" then
-		task.delay(0.18, function()
+		task.delay(0.26, function()
 			if activeSession == session then
-				playCameraImpactShake(session.BaseCamCFrame, 1.35)
+				playCameraImpactShake(session.BaseCamCFrame, 1.65)
 				local flash = modalGui:FindFirstChild("BlastFlashOverlay") :: Frame?
 				if flash then
 					flash.Visible = true
-					flash.BackgroundTransparency = 0.25
+					flash.BackgroundTransparency = 0.12
 					local flashTween = TweenService:Create(
 						flash,
-						TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 						{ BackgroundTransparency = 1 }
 					)
 					flashTween:Play()
@@ -941,7 +1088,38 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 			end
 		end)
 	elseif session.ItemId == "CoalLauncher" then
-		playCameraImpactShake(session.BaseCamCFrame, if quality == "Perfect" then 0.85 else 0.55)
+		-- Spawn instant local muzzle flash so cannon feedback has zero latency
+		if session.ClientHeldProp then
+			local muzzle = session.ClientHeldProp:FindFirstChild("CoalCannonMuzzle")
+			if muzzle and muzzle:IsA("BasePart") then
+				local flash = Instance.new("Part")
+				flash.Name = "LocalMuzzleFlash"
+				flash.Shape = Enum.PartType.Ball
+				flash.Size = Vector3.new(1.4, 1.4, 1.4)
+				flash.Color = Color3.fromRGB(255, 195, 75)
+				flash.Material = Enum.Material.Neon
+				flash.Transparency = 0.1
+				flash.CFrame = muzzle.CFrame
+				flash.Anchored = true
+				flash.CanCollide = false
+				flash.Parent = Workspace
+				TweenService:Create(
+					flash,
+					TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(3.6, 3.6, 3.6), Transparency = 1 }
+				):Play()
+				task.delay(0.16, function()
+					if flash.Parent then
+						flash:Destroy()
+					end
+				end)
+			end
+		end
+		task.delay(0.06, function()
+			if activeSession == session then
+				playCameraImpactShake(session.BaseCamCFrame, if quality == "Perfect" then 0.85 else 0.55)
+			end
+		end)
 	elseif session.ItemId == "CandyPunch" then
 		task.delay(0.12, function()
 			if activeSession == session then
@@ -1389,7 +1567,9 @@ function InteractionController:BeginInteractiveAction(
 								part.Size = baseSz * s
 							elseif session.ItemId == "CandyPunch" then
 								local jitter = (math.random() - 0.5) * 0.16 * session.BarValue
-								part.CFrame = baseCF * CFrame.new(jitter, jitter, session.BarValue * 1.35)
+								local pullWorld = (-myRoot.CFrame.LookVector) * (session.BarValue * 1.35)
+									+ Vector3.new(jitter, jitter, 0)
+								part.CFrame = CFrame.new(pullWorld) * baseCF
 							end
 						end
 					end

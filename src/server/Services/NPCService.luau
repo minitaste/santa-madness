@@ -65,6 +65,36 @@ local function clearStagedState(record: ActiveNPCRecord)
 	if record.Model and record.Model.Parent then
 		record.Model:SetAttribute("InActionBy", nil)
 		record.Model:SetAttribute("StagedItemId", nil)
+		if not record.Data.IsResolved then
+			local hrp = record.Model.PrimaryPart
+			local scale = tonumber(record.Model:GetAttribute("RigScale")) or 1
+			if hrp then
+				local leftShoulder = hrp:FindFirstChild("LeftShoulderWeld") :: Weld?
+				local rightShoulder = hrp:FindFirstChild("RightShoulderWeld") :: Weld?
+				local neck = hrp:FindFirstChild("NeckWeld") :: Weld?
+				if leftShoulder then
+					TweenService:Create(
+						leftShoulder,
+						TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(-1.45 * scale, 0.1 * scale, 0) }
+					):Play()
+				end
+				if rightShoulder then
+					TweenService:Create(
+						rightShoulder,
+						TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(1.45 * scale, 0.1 * scale, 0) }
+					):Play()
+				end
+				if neck then
+					TweenService:Create(
+						neck,
+						TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(0, 1.9 * scale, 0) }
+					):Play()
+				end
+			end
+		end
 	end
 end
 
@@ -234,27 +264,55 @@ local function spawnStagedActionProp(
 		plunger.CanCollide = false
 		plunger.Parent = container
 
-	elseif itemId == "CoalInDisguise" then
-		-- Next-Gen PS5 Console Box held out in front of the NPC
-		local ps5Box = Instance.new("Part")
-		ps5Box.Name = "StagedPS5Box"
-		ps5Box.Size = Vector3.new(2.8, 3.2, 1.3)
-		ps5Box.Color = Color3.fromRGB(242, 246, 255)
-		ps5Box.Material = Enum.Material.SmoothPlastic
-		ps5Box.CFrame = hrp.CFrame * CFrame.new(0, 0.6, -3.2)
-		ps5Box.Anchored = true
-		ps5Box.CanCollide = false
-		ps5Box.Parent = container
+		-- Visible fuse cord connecting the Detonator Box straight to the Armed Fruitcake
+		local fuseCord = Instance.new("Part")
+		fuseCord.Name = "DetonatorFuseCord"
+		fuseCord.Shape = Enum.PartType.Cylinder
+		fuseCord.Size = Vector3.new(2.8, 0.16, 0.16)
+		fuseCord.Color = Color3.fromRGB(255, 195, 55)
+		fuseCord.Material = Enum.Material.Neon
+		fuseCord.CFrame = (hrp.CFrame * CFrame.new(0, -1.75, -4.1)) * CFrame.Angles(0, math.rad(90), 0)
+		fuseCord.Anchored = true
+		fuseCord.CanCollide = false
+		fuseCord.Parent = container
 
-		local blueTrim = Instance.new("Part")
-		blueTrim.Name = "PS5BlueAccent"
-		blueTrim.Size = Vector3.new(2.85, 0.55, 1.35)
-		blueTrim.Color = Color3.fromRGB(35, 115, 255)
-		blueTrim.Material = Enum.Material.Neon
-		blueTrim.CFrame = ps5Box.CFrame * CFrame.new(0, 1.1, 0)
-		blueTrim.Anchored = true
-		blueTrim.CanCollide = false
-		blueTrim.Parent = container
+	elseif itemId == "CoalInDisguise" then
+		-- Glowing PlayStation-blue reveal spotlight ring on the floor (player holds the PS5 console box)
+		local revealRing = Instance.new("Part")
+		revealRing.Name = "PS5StageHalo"
+		revealRing.Shape = Enum.PartType.Cylinder
+		revealRing.Size = Vector3.new(0.16, 4.4, 4.4)
+		revealRing.Color = Color3.fromRGB(45, 130, 255)
+		revealRing.Material = Enum.Material.Neon
+		revealRing.Transparency = 0.35
+		revealRing.CFrame = (hrp.CFrame * CFrame.new(0, -2.55, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		revealRing.Anchored = true
+		revealRing.CanCollide = false
+		revealRing.Parent = container
+		TweenService:Create(
+			revealRing,
+			TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Size = Vector3.new(0.16, 5.1, 5.1), Transparency = 0.15 }
+		):Play()
+
+	elseif itemId == "NoisySaxophone" then
+		-- Glowing golden jazz spotlight ring on the floor (player holds the brass saxophone)
+		local jazzRing = Instance.new("Part")
+		jazzRing.Name = "JazzStageHalo"
+		jazzRing.Shape = Enum.PartType.Cylinder
+		jazzRing.Size = Vector3.new(0.16, 4.4, 4.4)
+		jazzRing.Color = Color3.fromRGB(255, 205, 55)
+		jazzRing.Material = Enum.Material.Neon
+		jazzRing.Transparency = 0.35
+		jazzRing.CFrame = (hrp.CFrame * CFrame.new(0, -2.55, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		jazzRing.Anchored = true
+		jazzRing.CanCollide = false
+		jazzRing.Parent = container
+		TweenService:Create(
+			jazzRing,
+			TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Size = Vector3.new(0.16, 5.0, 5.0), Transparency = 0.15 }
+		):Play()
 
 	elseif itemId == "ClassicToyBox" then
 		-- Open festive gift box with peeking mini star toy
@@ -782,30 +840,48 @@ end
 	Unanchors an NPC rig, disables Humanoid upright stabilization, and launches it into
 	comedic ragdoll-like flight with deterministic AssemblyLinearVelocity & spin.
 ]]
-local function launchNPCIntoFlight(npcModel: Model, hrp: Part, linearVelocity: Vector3, angularVelocity: Vector3)
+local function launchNPCIntoFlight(
+	npcModel: Model,
+	hrp: Part,
+	linearVelocity: Vector3,
+	angularVelocity: Vector3,
+	actorPlayer: Player?
+)
 	local humanoid = npcModel:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		humanoid.PlatformStand = true
 		pcall(function()
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Running, false)
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics, false)
 			humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 		end)
 	end
 
-	hrp.Anchored = false
-	pcall(function()
-		hrp:SetNetworkOwner(nil)
-	end)
+	-- Lift slightly off the floor and add comedic bounce so ground friction never snags the launch
+	hrp.CFrame = hrp.CFrame + Vector3.new(0, 0.4, 0)
+	hrp.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.25, 0.55, 1, 1)
 
-	-- Apply velocity immediately and reinforce on the next physics step so the transition
-	-- from Anchored=true to Anchored=false never swallows the launch!
+	-- Replicate launch vectors so the owning client applies the impulse smoothly at 60+ FPS
+	local ownerUserId = if actorPlayer and actorPlayer.Parent then actorPlayer.UserId else 0
+	npcModel:SetAttribute("LaunchOwnerUserId", ownerUserId)
+	npcModel:SetAttribute("LaunchLinearVelocity", linearVelocity)
+	npcModel:SetAttribute("LaunchAngularVelocity", angularVelocity)
+	npcModel:SetAttribute("LaunchNonce", os.clock())
+
+	hrp.Anchored = false
+	if actorPlayer and actorPlayer.Parent then
+		pcall(function()
+			hrp:SetNetworkOwner(actorPlayer)
+		end)
+	else
+		pcall(function()
+			hrp:SetNetworkOwner(nil)
+		end)
+	end
+
 	hrp.AssemblyLinearVelocity = linearVelocity
 	hrp.AssemblyAngularVelocity = angularVelocity
-	task.defer(function()
-		if hrp.Parent and not hrp.Anchored then
-			hrp.AssemblyLinearVelocity = linearVelocity
-			hrp.AssemblyAngularVelocity = angularVelocity
-		end
-	end)
 end
 
 --[[
@@ -814,7 +890,8 @@ end
 local function executePunishmentPhysics(
 	npcModel: Model,
 	punishmentId: Types.PunishmentId,
-	quality: Types.MinigameQuality
+	quality: Types.MinigameQuality,
+	actorPlayer: Player?
 )
 	local hrp = npcModel.PrimaryPart :: Part?
 	local head = npcModel:FindFirstChild("Head") :: Part?
@@ -825,43 +902,71 @@ local function executePunishmentPhysics(
 	local powerMult = if quality == "Perfect" then 1.3 elseif quality == "Great" then 1.15 else 1.0
 
 	if punishmentId == "CoalLauncher" then
-		-- 1. Lump of Coal Cannon: High-velocity soot-trailing coal boulder + heavy mass-scaled launch!
+		-- 1. Lump of Coal Cannon: Fast anchored coal boulder tween -> instant soot impact & smooth ragdoll launch!
+		local launchStartCF = hrp.CFrame * CFrame.new(0, 1.4, -6.4)
+		local impactCF = hrp.CFrame * CFrame.new(0, 0.8, -0.4)
+
 		local coal = Instance.new("Part")
 		coal.Name = "CoalBoulder"
 		coal.Shape = Enum.PartType.Ball
-		coal.Size = Vector3.new(3.4, 3.4, 3.4)
+		coal.Size = Vector3.new(3.0, 3.0, 3.0)
 		coal.Color = Color3.fromRGB(32, 32, 38)
 		coal.Material = Enum.Material.Slate
-		coal.CFrame = hrp.CFrame * CFrame.new(0, 1.8, -7.2)
-		coal.Anchored = false
+		coal.CFrame = launchStartCF
+		coal.Anchored = true
 		coal.CanCollide = false
 		coal.Parent = npcModel
 
 		local soot = Instance.new("ParticleEmitter")
 		soot.Color = ColorSequence.new(Color3.fromRGB(45, 45, 50), Color3.fromRGB(255, 120, 45))
-		soot.Size = NumberSequence.new(1.6, 0)
-		soot.Lifetime = NumberRange.new(0.45, 0.85)
-		soot.Rate = 85
+		soot.Size = NumberSequence.new(1.5, 0)
+		soot.Lifetime = NumberRange.new(0.35, 0.7)
+		soot.Rate = 95
 		soot.Speed = NumberRange.new(4, 10)
 		soot.Parent = coal
 
-		local shotDir = (hrp.Position - coal.Position).Unit
-		coal.AssemblyLinearVelocity = shotDir * 115
-		Debris:AddItem(coal, 2.5)
+		TweenService:Create(
+			coal,
+			TweenInfo.new(0.05, Enum.EasingStyle.Linear),
+			{ CFrame = impactCF }
+		):Play()
 
-		task.delay(0.08, function()
+		task.delay(0.05, function()
+			if coal.Parent then
+				soot.Enabled = false
+				coal.Transparency = 1
+				Debris:AddItem(coal, 0.75)
+			end
 			if hrp.Parent and head.Parent then
-				-- Impact soot burst + shockwave ring
+				-- Impact soot burst + fiery shockwave ring
 				local impactPuff = Instance.new("ParticleEmitter")
-				impactPuff.Color = ColorSequence.new(Color3.fromRGB(40, 40, 46), Color3.fromRGB(190, 95, 45))
+				impactPuff.Color = ColorSequence.new(Color3.fromRGB(40, 40, 46), Color3.fromRGB(255, 120, 45))
 				impactPuff.Size = NumberSequence.new(2.0, 0)
-				impactPuff.Lifetime = NumberRange.new(0.5, 1.0)
-				impactPuff.Speed = NumberRange.new(14, 28)
+				impactPuff.Lifetime = NumberRange.new(0.45, 0.9)
+				impactPuff.Speed = NumberRange.new(16, 32)
 				impactPuff.SpreadAngle = Vector2.new(180, 180)
 				impactPuff.Rate = 0
 				impactPuff.Parent = hrp
-				impactPuff:Emit(55)
-				Debris:AddItem(impactPuff, 1.5)
+				impactPuff:Emit(60)
+				Debris:AddItem(impactPuff, 1.4)
+
+				local shock = Instance.new("Part")
+				shock.Name = "CoalImpactRing"
+				shock.Shape = Enum.PartType.Ball
+				shock.Size = Vector3.new(2.2, 2.2, 2.2)
+				shock.Color = Color3.fromRGB(255, 130, 50)
+				shock.Material = Enum.Material.Neon
+				shock.Transparency = 0.25
+				shock.CFrame = impactCF
+				shock.Anchored = true
+				shock.CanCollide = false
+				shock.Parent = npcModel
+				TweenService:Create(
+					shock,
+					TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(11, 11, 11), Transparency = 1 }
+				):Play()
+				Debris:AddItem(shock, 0.32)
 
 				local knockDir = (-hrp.CFrame.LookVector).Unit
 				head.Color = Color3.fromRGB(48, 48, 55) -- Soot-covered face!
@@ -869,7 +974,8 @@ local function executePunishmentPhysics(
 					npcModel,
 					hrp,
 					knockDir * (95 * powerMult) + Vector3.new(0, 52 * powerMult, 0),
-					Vector3.new(20, 14, 18)
+					Vector3.new(20, 14, 18),
+					actorPlayer
 				)
 			end
 		end)
@@ -1019,7 +1125,7 @@ local function executePunishmentPhysics(
 		local fist = Instance.new("Part")
 		fist.Name = "PeppermintFist"
 		fist.Shape = Enum.PartType.Ball
-		fist.Size = Vector3.new(3.2, 2.8, 3.5)
+		fist.Size = Vector3.new(3.2, 3.2, 3.2)
 		fist.Color = Color3.fromRGB(235, 38, 62)
 		fist.Material = Enum.Material.SmoothPlastic
 		fist.CFrame = startCF
@@ -1027,12 +1133,24 @@ local function executePunishmentPhysics(
 		fist.CanCollide = false
 		fist.Parent = gloveModel
 
+		local thumb = Instance.new("Part")
+		thumb.Name = "PeppermintThumb"
+		thumb.Shape = Enum.PartType.Ball
+		thumb.Size = Vector3.new(1.35, 1.35, 1.35)
+		thumb.Color = Color3.fromRGB(220, 32, 54)
+		thumb.Material = Enum.Material.SmoothPlastic
+		thumb.CFrame = startCF * CFrame.new(-1.35, 0.35, -0.3)
+		thumb.Anchored = true
+		thumb.CanCollide = false
+		thumb.Parent = gloveModel
+
 		local stripe = Instance.new("Part")
 		stripe.Name = "CandyStripe"
-		stripe.Size = Vector3.new(3.3, 0.85, 2.5)
+		stripe.Shape = Enum.PartType.Cylinder
+		stripe.Size = Vector3.new(0.65, 2.5, 2.5)
 		stripe.Color = Color3.fromRGB(252, 252, 255)
 		stripe.Material = Enum.Material.SmoothPlastic
-		stripe.CFrame = startCF
+		stripe.CFrame = (startCF * CFrame.new(0, 0, -1.3)) * CFrame.Angles(0, math.rad(90), 0)
 		stripe.Anchored = true
 		stripe.CanCollide = false
 		stripe.Parent = gloveModel
@@ -1040,10 +1158,10 @@ local function executePunishmentPhysics(
 		local cuff = Instance.new("Part")
 		cuff.Name = "GoldWristCuff"
 		cuff.Shape = Enum.PartType.Cylinder
-		cuff.Size = Vector3.new(1.1, 2.2, 2.2)
+		cuff.Size = Vector3.new(1.0, 2.15, 2.15)
 		cuff.Color = Color3.fromRGB(255, 212, 60)
 		cuff.Material = Enum.Material.Metal
-		cuff.CFrame = (startCF * CFrame.new(0, 0, -1.8)) * CFrame.Angles(0, math.rad(90), 0)
+		cuff.CFrame = (startCF * CFrame.new(0, 0, -2.0)) * CFrame.Angles(0, math.rad(90), 0)
 		cuff.Anchored = true
 		cuff.CanCollide = false
 		cuff.Parent = gloveModel
@@ -1058,11 +1176,20 @@ local function executePunishmentPhysics(
 
 		-- Rocket the giant candy glove forward!
 		TweenService:Create(fist, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In), { CFrame = impactCF }):Play()
-		TweenService:Create(stripe, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In), { CFrame = impactCF }):Play()
+		TweenService:Create(
+			thumb,
+			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+			{ CFrame = impactCF * CFrame.new(-1.35, 0.35, -0.3) }
+		):Play()
+		TweenService:Create(
+			stripe,
+			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+			{ CFrame = (impactCF * CFrame.new(0, 0, -1.3)) * CFrame.Angles(0, math.rad(90), 0) }
+		):Play()
 		TweenService:Create(
 			cuff,
 			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In),
-			{ CFrame = (impactCF * CFrame.new(0, 0, -1.8)) * CFrame.Angles(0, math.rad(90), 0) }
+			{ CFrame = (impactCF * CFrame.new(0, 0, -2.0)) * CFrame.Angles(0, math.rad(90), 0) }
 		):Play()
 
 		task.delay(0.14, function()
@@ -1140,7 +1267,8 @@ local function executePunishmentPhysics(
 				npcModel,
 				hrp,
 				knockDir * (82 * powerMult) + Vector3.new(0, 62 * powerMult, 0),
-				Vector3.new(24, 16, 20)
+				Vector3.new(24, 16, 20),
+				actorPlayer
 			)
 		end)
 
@@ -1314,30 +1442,61 @@ local function executePunishmentPhysics(
 		end)
 
 	elseif punishmentId == "ExplosiveFruitcake" then
-		-- 5. Enhanced Explosive Grandma Fruitcake: 2-phase anticipation swell -> mega layered detonation!
-		local blastOrigin = (hrp.CFrame * CFrame.new(0, -0.5, -2.6)).Position
-		local floorOrigin = (hrp.CFrame * CFrame.new(0, -2.5, -2.6)).Position
+		-- 5. Upgraded Explosive Grandma Fruitcake: Fuse zip + bulging incandescent fruitcake -> mega cartoon mushroom-cloud detonation!
+		local blastOrigin = (hrp.CFrame * CFrame.new(0, -0.9, -2.8)).Position
+		local floorOrigin = (hrp.CFrame * CFrame.new(0, -2.5, -2.8)).Position
+		local detonatorOrigin = (hrp.CFrame * CFrame.new(0, -1.75, -5.4)).Position
 
-		-- Phase 1 (0.00s -> 0.18s): Glowing anticipation charge-up core right before detonation
-		local chargeCore = Instance.new("Part")
-		chargeCore.Name = "FruitcakeChargeCore"
-		chargeCore.Shape = Enum.PartType.Ball
-		chargeCore.Size = Vector3.new(1.4, 1.4, 1.4)
-		chargeCore.Color = Color3.fromRGB(255, 225, 110)
-		chargeCore.Material = Enum.Material.Neon
-		chargeCore.CFrame = CFrame.new(blastOrigin)
-		chargeCore.Anchored = true
-		chargeCore.CanCollide = false
-		chargeCore.Parent = npcModel
+		-- Phase 1 (0.00s -> 0.26s): Glowing fuse spark zips into a bulging, overheating Fruitcake Bomb!
+		local fuseSpark = Instance.new("Part")
+		fuseSpark.Name = "FuseZipSpark"
+		fuseSpark.Shape = Enum.PartType.Ball
+		fuseSpark.Size = Vector3.new(0.75, 0.75, 0.75)
+		fuseSpark.Color = Color3.fromRGB(255, 240, 110)
+		fuseSpark.Material = Enum.Material.Neon
+		fuseSpark.CFrame = CFrame.new(detonatorOrigin)
+		fuseSpark.Anchored = true
+		fuseSpark.CanCollide = false
+		fuseSpark.Parent = npcModel
 		TweenService:Create(
-			chargeCore,
-			TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.In),
-			{ Size = Vector3.new(4.2, 4.2, 4.2), Color = Color3.fromRGB(255, 255, 240) }
+			fuseSpark,
+			TweenInfo.new(0.12, Enum.EasingStyle.Linear),
+			{ CFrame = CFrame.new(blastOrigin) }
+		):Play()
+		Debris:AddItem(fuseSpark, 0.14)
+
+		local swellCake = Instance.new("Part")
+		swellCake.Name = "OverheatingFruitcake"
+		swellCake.Size = Vector3.new(2.5, 1.45, 2.5)
+		swellCake.Color = Color3.fromRGB(165, 72, 34)
+		swellCake.Material = Enum.Material.Neon
+		swellCake.CFrame = CFrame.new(blastOrigin)
+		swellCake.Anchored = true
+		swellCake.CanCollide = false
+		swellCake.Parent = npcModel
+
+		local swellSparks = Instance.new("ParticleEmitter")
+		swellSparks.Color = ColorSequence.new(Color3.fromRGB(255, 245, 120), Color3.fromRGB(255, 65, 25))
+		swellSparks.LightEmission = 1
+		swellSparks.Size = NumberSequence.new(0.65, 0)
+		swellSparks.Lifetime = NumberRange.new(0.18, 0.35)
+		swellSparks.Rate = 130
+		swellSparks.Speed = NumberRange.new(12, 24)
+		swellSparks.SpreadAngle = Vector2.new(180, 180)
+		swellSparks.Parent = swellCake
+
+		TweenService:Create(
+			swellCake,
+			TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+			{
+				Size = Vector3.new(4.1, 2.8, 4.1),
+				Color = Color3.fromRGB(255, 250, 210),
+			}
 		):Play()
 
-		task.delay(0.18, function()
-			if chargeCore.Parent then
-				chargeCore:Destroy()
+		task.delay(0.26, function()
+			if swellCake.Parent then
+				swellCake:Destroy()
 			end
 			if not hrp.Parent or not head.Parent or not npcModel.Parent then
 				return
@@ -1354,81 +1513,108 @@ local function executePunishmentPhysics(
 			flashAnchor.Parent = npcModel
 
 			local blastLight = Instance.new("PointLight")
-			blastLight.Color = Color3.fromRGB(255, 195, 90)
-			blastLight.Range = 36
-			blastLight.Brightness = 6
+			blastLight.Color = Color3.fromRGB(255, 200, 95)
+			blastLight.Range = 42
+			blastLight.Brightness = 8
 			blastLight.Parent = flashAnchor
 			TweenService:Create(
 				blastLight,
-				TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 				{ Brightness = 0, Range = 6 }
 			):Play()
-			Debris:AddItem(flashAnchor, 0.5)
+			Debris:AddItem(flashAnchor, 0.55)
 
-			-- Expanding white-hot inner core + fiery orange shockwave sphere
-			local coreFlash = Instance.new("Part")
-			coreFlash.Name = "BoomCoreFlash"
-			coreFlash.Shape = Enum.PartType.Ball
-			coreFlash.Size = Vector3.new(3, 3, 3)
-			coreFlash.Color = Color3.fromRGB(255, 250, 215)
-			coreFlash.Material = Enum.Material.Neon
-			coreFlash.Transparency = 0.05
-			coreFlash.CFrame = CFrame.new(blastOrigin)
-			coreFlash.Anchored = true
-			coreFlash.CanCollide = false
-			coreFlash.Parent = npcModel
+			-- Comic "💥 KA-BOOM!!" 3D BillboardGui pop-up
+			local boomAnchor = Instance.new("Part")
+			boomAnchor.Name = "ComicBoomAnchor"
+			boomAnchor.Size = Vector3.new(0.5, 0.5, 0.5)
+			boomAnchor.Transparency = 1
+			boomAnchor.Anchored = true
+			boomAnchor.CanCollide = false
+			boomAnchor.CFrame = CFrame.new(blastOrigin + Vector3.new(0, 4.2, 0))
+			boomAnchor.Parent = npcModel
+
+			local boomGui = Instance.new("BillboardGui")
+			boomGui.Size = UDim2.fromOffset(230, 105)
+			boomGui.AlwaysOnTop = true
+			boomGui.Parent = boomAnchor
+
+			local boomLabel = Instance.new("TextLabel")
+			boomLabel.Size = UDim2.fromScale(1, 1)
+			boomLabel.BackgroundTransparency = 1
+			boomLabel.Font = Enum.Font.FredokaOne
+			boomLabel.Text = "💥 KA-BOOM!!"
+			boomLabel.TextColor3 = Color3.fromRGB(255, 240, 80)
+			boomLabel.TextStrokeColor3 = Color3.fromRGB(205, 30, 25)
+			boomLabel.TextStrokeTransparency = 0
+			boomLabel.TextScaled = true
+			boomLabel.Parent = boomGui
 			TweenService:Create(
-				coreFlash,
-				TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(15, 15, 15), Transparency = 1 }
+				boomAnchor,
+				TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ CFrame = CFrame.new(blastOrigin + Vector3.new(0, 8.2, 0)) }
 			):Play()
-			Debris:AddItem(coreFlash, 0.35)
+			Debris:AddItem(boomAnchor, 1.15)
 
-			local shockwave = Instance.new("Part")
-			shockwave.Name = "BoomShockwave"
-			shockwave.Shape = Enum.PartType.Ball
-			shockwave.Size = Vector3.new(2.5, 2.5, 2.5)
-			shockwave.Color = Color3.fromRGB(255, 115, 35)
-			shockwave.Material = Enum.Material.Neon
-			shockwave.Transparency = 0.2
-			shockwave.CFrame = CFrame.new(blastOrigin)
-			shockwave.Anchored = true
-			shockwave.CanCollide = false
-			shockwave.Parent = npcModel
-			TweenService:Create(
-				shockwave,
-				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(22, 22, 22), Transparency = 1 }
-			):Play()
-			Debris:AddItem(shockwave, 0.5)
+			-- Triple-layer expanding fireball (white-hot core + fiery orange sphere + crimson thermal shell)
+			local fireballLayers = {
+				{ Name = "BoomCoreFlash", Start = 3.0, End = 16, Color = Color3.fromRGB(255, 252, 220), Dur = 0.24, Trans = 0.02 },
+				{ Name = "BoomShockwave", Start = 2.5, End = 24, Color = Color3.fromRGB(255, 125, 35), Dur = 0.42, Trans = 0.18 },
+				{ Name = "BoomThermalShell", Start = 3.0, End = 28, Color = Color3.fromRGB(235, 50, 35), Dur = 0.52, Trans = 0.35 },
+			}
+			for _, layer in ipairs(fireballLayers) do
+				local sphere = Instance.new("Part")
+				sphere.Name = layer.Name
+				sphere.Shape = Enum.PartType.Ball
+				sphere.Size = Vector3.new(layer.Start, layer.Start, layer.Start)
+				sphere.Color = layer.Color
+				sphere.Material = Enum.Material.Neon
+				sphere.Transparency = layer.Trans
+				sphere.CFrame = CFrame.new(blastOrigin)
+				sphere.Anchored = true
+				sphere.CanCollide = false
+				sphere.Parent = npcModel
+				TweenService:Create(
+					sphere,
+					TweenInfo.new(layer.Dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(layer.End, layer.End, layer.End), Transparency = 1 }
+				):Play()
+				Debris:AddItem(sphere, layer.Dur + 0.06)
+			end
 
-			-- Flat horizontal ground-hugging shockwave ring
-			local groundRing = Instance.new("Part")
-			groundRing.Name = "BoomGroundRing"
-			groundRing.Shape = Enum.PartType.Cylinder
-			groundRing.Size = Vector3.new(0.35, 3, 3)
-			groundRing.Color = Color3.fromRGB(255, 185, 55)
-			groundRing.Material = Enum.Material.Neon
-			groundRing.Transparency = 0.15
-			groundRing.CFrame = CFrame.new(floorOrigin + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
-			groundRing.Anchored = true
-			groundRing.CanCollide = false
-			groundRing.Parent = npcModel
-			TweenService:Create(
-				groundRing,
-				TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(0.35, 26, 26), Transparency = 1 }
-			):Play()
-			Debris:AddItem(groundRing, 0.55)
+			-- Double horizontal ground-hugging shockwave rings (gold inner + crimson outer)
+			local ringSpecs = {
+				{ Name = "BoomGroundRingInner", Color = Color3.fromRGB(255, 210, 65), EndDiam = 28, Dur = 0.45, Height = 0.35 },
+				{ Name = "BoomGroundRingOuter", Color = Color3.fromRGB(255, 75, 40), EndDiam = 32, Dur = 0.58, Height = 0.28 },
+			}
+			for _, spec in ipairs(ringSpecs) do
+				local ring = Instance.new("Part")
+				ring.Name = spec.Name
+				ring.Shape = Enum.PartType.Cylinder
+				ring.Size = Vector3.new(spec.Height, 3, 3)
+				ring.Color = spec.Color
+				ring.Material = Enum.Material.Neon
+				ring.Transparency = 0.12
+				ring.CFrame = CFrame.new(floorOrigin + Vector3.new(0, 0.22, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				ring.Anchored = true
+				ring.CanCollide = false
+				ring.Parent = npcModel
+				TweenService:Create(
+					ring,
+					TweenInfo.new(spec.Dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(spec.Height, spec.EndDiam, spec.EndDiam), Transparency = 1 }
+				):Play()
+				Debris:AddItem(ring, spec.Dur + 0.06)
+			end
 
-			-- Charred scorch mark left on the floor
+			-- Charred scorch crater + cooling glowing ember core left on the floor
 			local scorch = Instance.new("Part")
 			scorch.Name = "BlastScorchMark"
 			scorch.Shape = Enum.PartType.Cylinder
 			scorch.Size = Vector3.new(0.12, 1.5, 1.5)
-			scorch.Color = Color3.fromRGB(24, 22, 24)
+			scorch.Color = Color3.fromRGB(22, 20, 22)
 			scorch.Material = Enum.Material.Slate
-			scorch.Transparency = 0.15
+			scorch.Transparency = 0.12
 			scorch.CFrame = CFrame.new(floorOrigin) * CFrame.Angles(0, 0, math.rad(90))
 			scorch.Anchored = true
 			scorch.CanCollide = false
@@ -1436,51 +1622,100 @@ local function executePunishmentPhysics(
 			TweenService:Create(
 				scorch,
 				TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(0.12, 9.5, 9.5) }
+				{ Size = Vector3.new(0.12, 10.5, 10.5) }
 			):Play()
 
-			-- Rising cartoon mushroom cloud smoke cap + stem
-			local cloudCap = Instance.new("Part")
-			cloudCap.Name = "MushroomCloudCap"
-			cloudCap.Shape = Enum.PartType.Ball
-			cloudCap.Size = Vector3.new(3.5, 2.4, 3.5)
-			cloudCap.Color = Color3.fromRGB(68, 62, 66)
-			cloudCap.Material = Enum.Material.SmoothPlastic
-			cloudCap.Transparency = 0.25
-			cloudCap.CFrame = CFrame.new(blastOrigin + Vector3.new(0, 1.5, 0))
-			cloudCap.Anchored = true
-			cloudCap.CanCollide = false
-			cloudCap.Parent = npcModel
+			local emberGlow = Instance.new("Part")
+			emberGlow.Name = "BlastEmberCore"
+			emberGlow.Shape = Enum.PartType.Cylinder
+			emberGlow.Size = Vector3.new(0.15, 5.2, 5.2)
+			emberGlow.Color = Color3.fromRGB(255, 95, 30)
+			emberGlow.Material = Enum.Material.Neon
+			emberGlow.Transparency = 0.25
+			emberGlow.CFrame = CFrame.new(floorOrigin + Vector3.new(0, 0.04, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			emberGlow.Anchored = true
+			emberGlow.CanCollide = false
+			emberGlow.Parent = npcModel
 			TweenService:Create(
-				cloudCap,
-				TweenInfo.new(1.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				emberGlow,
+				TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Transparency = 1, Size = Vector3.new(0.15, 6.4, 6.4) }
+			):Play()
+			Debris:AddItem(emberGlow, 1.6)
+
+			-- True 2-part Cartoon Mushroom Cloud (rising smoke stem + 5-puff billowing cap)
+			local stem = Instance.new("Part")
+			stem.Name = "MushroomCloudStem"
+			stem.Shape = Enum.PartType.Cylinder
+			stem.Size = Vector3.new(2.5, 2.4, 2.4)
+			stem.Color = Color3.fromRGB(72, 64, 68)
+			stem.Material = Enum.Material.SmoothPlastic
+			stem.Transparency = 0.22
+			stem.CFrame = CFrame.new(floorOrigin + Vector3.new(0, 1.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			stem.Anchored = true
+			stem.CanCollide = false
+			stem.Parent = npcModel
+			TweenService:Create(
+				stem,
+				TweenInfo.new(1.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 				{
-					Size = Vector3.new(12, 7.5, 12),
-					CFrame = CFrame.new(blastOrigin + Vector3.new(0, 9.5, 0)),
+					Size = Vector3.new(9.5, 4.2, 4.2),
+					CFrame = CFrame.new(floorOrigin + Vector3.new(0, 5.0, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 					Transparency = 1,
 				}
 			):Play()
-			Debris:AddItem(cloudCap, 1.25)
+			Debris:AddItem(stem, 1.35)
 
-			-- Heavy confetti + fiery smoke particle burst
+			local capPuffs = {
+				{ Offset = Vector3.new(0, 2.2, 0), EndOffset = Vector3.new(0, 10.6, 0), EndSize = Vector3.new(10.5, 7.2, 10.5), Color = Color3.fromRGB(76, 68, 72) },
+				{ Offset = Vector3.new(1.2, 1.8, 0), EndOffset = Vector3.new(4.2, 9.5, 0), EndSize = Vector3.new(7.5, 5.8, 7.5), Color = Color3.fromRGB(95, 74, 68) },
+				{ Offset = Vector3.new(-1.2, 1.8, 0), EndOffset = Vector3.new(-4.2, 9.5, 0), EndSize = Vector3.new(7.5, 5.8, 7.5), Color = Color3.fromRGB(85, 72, 72) },
+				{ Offset = Vector3.new(0, 1.8, 1.2), EndOffset = Vector3.new(0, 9.5, 4.2), EndSize = Vector3.new(7.5, 5.8, 7.5), Color = Color3.fromRGB(92, 72, 68) },
+				{ Offset = Vector3.new(0, 1.8, -1.2), EndOffset = Vector3.new(0, 9.5, -4.2), EndSize = Vector3.new(7.5, 5.8, 7.5), Color = Color3.fromRGB(82, 70, 74) },
+			}
+			for idx, puffCfg in ipairs(capPuffs) do
+				local puff = Instance.new("Part")
+				puff.Name = "MushroomCapPuff_" .. tostring(idx)
+				puff.Shape = Enum.PartType.Ball
+				puff.Size = Vector3.new(2.8, 2.4, 2.8)
+				puff.Color = puffCfg.Color
+				puff.Material = Enum.Material.SmoothPlastic
+				puff.Transparency = 0.2
+				puff.CFrame = CFrame.new(blastOrigin + puffCfg.Offset)
+				puff.Anchored = true
+				puff.CanCollide = false
+				puff.Parent = npcModel
+				TweenService:Create(
+					puff,
+					TweenInfo.new(1.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{
+						Size = puffCfg.EndSize,
+						CFrame = CFrame.new(blastOrigin + puffCfg.EndOffset),
+						Transparency = 1,
+					}
+				):Play()
+				Debris:AddItem(puff, 1.4)
+			end
+
+			-- Heavy holiday confetti + fiery ember particle burst
 			local confetti = Instance.new("ParticleEmitter")
 			confetti.Color = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 65, 85)),
-				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 195, 55)),
+				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 205, 55)),
 				ColorSequenceKeypoint.new(0.7, Color3.fromRGB(85, 245, 130)),
 				ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 115, 45)),
 			})
-			confetti.LightEmission = 0.4
-			confetti.Size = NumberSequence.new(1.2, 0)
-			confetti.Lifetime = NumberRange.new(1.0, 1.9)
-			confetti.Speed = NumberRange.new(28, 54)
+			confetti.LightEmission = 0.5
+			confetti.Size = NumberSequence.new(1.3, 0)
+			confetti.Lifetime = NumberRange.new(1.0, 2.0)
+			confetti.Speed = NumberRange.new(30, 58)
 			confetti.SpreadAngle = Vector2.new(180, 180)
 			confetti.Rate = 0
 			confetti.Parent = hrp
-			confetti:Emit(140)
-			Debris:AddItem(confetti, 2.2)
+			confetti:Emit(160)
+			Debris:AddItem(confetti, 2.3)
 
-			-- Candied fruit & icing shrapnel chunks flying outward with gravity
+			-- 16 tumbling candied fruit, frosting & cake shrapnel chunks flying outward with gravity
 			local shrapnelColors = {
 				Color3.fromRGB(235, 45, 55),
 				Color3.fromRGB(55, 215, 95),
@@ -1488,20 +1723,22 @@ local function executePunishmentPhysics(
 				Color3.fromRGB(132, 62, 34),
 				Color3.fromRGB(252, 245, 238),
 			}
-			for i = 1, 10 do
+			for i = 1, 16 do
 				local chunk = Instance.new("Part")
 				chunk.Name = "FruitcakeShrapnel_" .. tostring(i)
-				chunk.Size = Vector3.new(0.55, 0.55, 0.55)
+				chunk.Shape = if i % 3 == 0 then Enum.PartType.Ball else Enum.PartType.Block
+				chunk.Size = Vector3.new(0.6, 0.55, 0.6)
 				chunk.Color = shrapnelColors[((i - 1) % #shrapnelColors) + 1]
 				chunk.Material = Enum.Material.SmoothPlastic
 				chunk.CFrame = CFrame.new(blastOrigin + Vector3.new(0, 0.6, 0))
 				chunk.Anchored = false
 				chunk.CanCollide = false
 				chunk.Parent = npcModel
-				local angle = (i / 10) * math.pi * 2
-				chunk.AssemblyLinearVelocity = Vector3.new(math.cos(angle) * 28, 24 + (i % 3) * 8, math.sin(angle) * 28)
-				chunk.AssemblyAngularVelocity = Vector3.new(16, 22, 18)
-				Debris:AddItem(chunk, 1.5)
+				local angle = (i / 16) * math.pi * 2
+				local horizSpeed = 24 + (i % 4) * 7
+				chunk.AssemblyLinearVelocity = Vector3.new(math.cos(angle) * horizSpeed, 26 + (i % 4) * 8, math.sin(angle) * horizSpeed)
+				chunk.AssemblyAngularVelocity = Vector3.new(18, 24, 20)
+				Debris:AddItem(chunk, 1.65)
 			end
 
 			-- Non-destructive visual explosion flash
@@ -1512,29 +1749,38 @@ local function executePunishmentPhysics(
 			explosion.Position = blastOrigin
 			explosion.Parent = npcModel
 
-			-- Soot-charred head + rising cartoon smoke plume + dizzy stars!
-			head.Color = Color3.fromRGB(48, 44, 46)
+			-- Soot-charred head & limbs + rising cartoon smoke plume + dizzy stars!
+			head.Color = Color3.fromRGB(44, 40, 42)
+			hrp.Color = Color3.fromRGB(48, 44, 46)
+			for _, limbName in ipairs({ "LeftArm", "RightArm" }) do
+				local limb = npcModel:FindFirstChild(limbName)
+				if limb and limb:IsA("BasePart") then
+					limb.Color = Color3.fromRGB(54, 50, 52)
+				end
+			end
+
 			local headSmoke = Instance.new("ParticleEmitter")
 			headSmoke.Name = "CharredHeadSmoke"
-			headSmoke.Color = ColorSequence.new(Color3.fromRGB(55, 52, 56), Color3.fromRGB(140, 140, 148))
-			headSmoke.Size = NumberSequence.new(0.8, 1.9)
-			headSmoke.Transparency = NumberSequence.new(0.25, 1)
-			headSmoke.Lifetime = NumberRange.new(0.7, 1.3)
-			headSmoke.Speed = NumberRange.new(3, 6)
+			headSmoke.Color = ColorSequence.new(Color3.fromRGB(50, 48, 52), Color3.fromRGB(145, 145, 152))
+			headSmoke.Size = NumberSequence.new(0.85, 2.1)
+			headSmoke.Transparency = NumberSequence.new(0.2, 1)
+			headSmoke.Lifetime = NumberRange.new(0.75, 1.4)
+			headSmoke.Speed = NumberRange.new(3, 6.5)
 			headSmoke.SpreadAngle = Vector2.new(25, 25)
-			headSmoke.Rate = 22
+			headSmoke.Rate = 26
 			headSmoke.Parent = head
-			Debris:AddItem(headSmoke, 3.5)
+			Debris:AddItem(headSmoke, 3.8)
 
 			spawnDizzyStars(head, npcModel)
 
-			-- Dramatic explosive ragdoll flight!
+			-- Dramatic high-arc explosive ragdoll flight (smooth client-owned physics)!
 			local launchDir = (-hrp.CFrame.LookVector).Unit
 			launchNPCIntoFlight(
 				npcModel,
 				hrp,
-				launchDir * 92 + Vector3.new(0, 74, 0),
-				Vector3.new(28, 22, 26)
+				launchDir * 98 + Vector3.new(0, 78, 0),
+				Vector3.new(30, 24, 28),
+				actorPlayer
 			)
 		end)
 	end
@@ -1794,6 +2040,33 @@ function NPCService:HandleBeginAction(
 	record.Model:SetAttribute("StagedItemId", itemId)
 	record.StagedProp = spawnStagedActionProp(record.Model, category, itemId)
 
+	-- Play nervous panic pose when the Explosive Fruitcake is armed right at the NPC's feet!
+	if itemId == "ExplosiveFruitcake" then
+		local scale = tonumber(record.Model:GetAttribute("RigScale")) or 1
+		local leftShoulder = npcRoot:FindFirstChild("LeftShoulderWeld") :: Weld?
+		local rightShoulder = npcRoot:FindFirstChild("RightShoulderWeld") :: Weld?
+		local neck = npcRoot:FindFirstChild("NeckWeld") :: Weld?
+		if leftShoulder and rightShoulder then
+			TweenService:Create(
+				leftShoulder,
+				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(-1.55 * scale, 0.72 * scale, -0.25 * scale) * CFrame.Angles(math.rad(135), 0, math.rad(-25)) }
+			):Play()
+			TweenService:Create(
+				rightShoulder,
+				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(1.55 * scale, 0.72 * scale, -0.25 * scale) * CFrame.Angles(math.rad(135), 0, math.rad(25)) }
+			):Play()
+		end
+		if neck then
+			TweenService:Create(
+				neck,
+				TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(0, 1.88 * scale, 0) * CFrame.Angles(math.rad(-22), 0, 0) }
+			):Play()
+		end
+	end
+
 	local startPayload: Types.ActionStartPayload = {
 		NPCId = record.Data.ID,
 		HouseId = record.Data.HouseId,
@@ -1900,7 +2173,7 @@ function NPCService:HandlePlayerAction(
 	if category == "Gift" then
 		spawnGiftPropEffect(record.Model, itemId :: Types.GiftId, quality)
 	else
-		executePunishmentPhysics(record.Model, itemId :: Types.PunishmentId, quality)
+		executePunishmentPhysics(record.Model, itemId :: Types.PunishmentId, quality, player)
 	end
 
 	-- Broadcast comedic reaction to all clients
