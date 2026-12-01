@@ -11,17 +11,20 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local LocalPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 
 local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ScreenTransition = require(UIFolder:WaitForChild("ScreenTransition"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
 
 local UIController = {}
@@ -67,19 +70,68 @@ local toastSeq = 0
 
 local tallyModal: UIComponents.ModalHandle
 local tallyGradeBadge: Frame
+local tallyGradeScale: UIScale
 local tallyGradeValue: TextLabel
 local tallyReasonLabel: TextLabel
 local tallyStatValues: { [string]: TextLabel } = {}
+local tallyTileScales: { UIScale } = {}
 local tallyRewardsLabel: TextLabel
+local tallyRewardScale: UIScale
 local tallyUnlocksLabel: TextLabel
+local tallyUnlocksScale: UIScale
+local tallyAnimSeq = 0
+
+local confirmGui: ScreenGui
+local confirmDialog: UIComponents.ConfirmDialogHandle
 
 local activeMatchId: string? = nil
+local isReturningToLobby = false
 
 local function formatClock(seconds: number): string
 	local clamped = math.max(0, math.floor(seconds))
 	local mins = math.floor(clamped / 60)
 	local secs = clamped % 60
 	return string.format("%02d:%02d", mins, secs)
+end
+
+function UIController:ShowConfirmDialog(opts: UIComponents.ConfirmShowOptions)
+	if not confirmDialog then
+		return
+	end
+	confirmDialog:Open(opts)
+end
+
+function UIController:CloseConfirmDialog(triggerCancel: boolean?)
+	if confirmDialog and confirmDialog:IsOpen() then
+		confirmDialog:Close(triggerCancel)
+	end
+end
+
+local function requestReturnToLobbyWithTransition()
+	if isReturningToLobby then
+		return
+	end
+	isReturningToLobby = true
+
+	UIController:CloseConfirmDialog(false)
+	if tallyModal and tallyModal:IsOpen() then
+		tallyModal:Close()
+	end
+
+	ScreenTransition.CrossFade({
+		Color = Color3.fromRGB(12, 22, 30),
+		FadeInDuration = 0.24,
+		HoldDuration = 0.28,
+		FadeOutDuration = 0.36,
+		Subtitle = "🛷 Returning to North Pole Lobby...",
+		OnCovered = function()
+			Network.FireServer("ReturnToLobby")
+		end,
+	})
+
+	task.delay(0.9, function()
+		isReturningToLobby = false
+	end)
 end
 
 function UIController:ShowToast(message: string, color: Color3?)
@@ -184,6 +236,11 @@ local function createTallyStatTile(parent: Instance, key: string, titleText: str
 	value.TextSize = 22
 	value.Text = "—"
 	value.Parent = tile
+
+	local tileScale = Instance.new("UIScale")
+	tileScale.Scale = 1
+	tileScale.Parent = tile
+	table.insert(tallyTileScales, tileScale)
 
 	tallyStatValues[key] = value
 end
@@ -431,7 +488,19 @@ function UIController:BuildUI()
 	})
 	backToLobbyBtn.Container.Visible = false
 	backToLobbyBtn.Button.Activated:Connect(function()
-		Network.FireServer("ReturnToLobby")
+		self:ShowConfirmDialog({
+			Title = "🏠 LEAVE TO LOBBY?",
+			Message = "Are you sure you want to leave this match and return to the North Pole Lobby?",
+			DetailText = "⚠️ Current round progress will be forfeited.",
+			HeaderStyle = "Red",
+			ConfirmText = "Leave Match",
+			CancelText = "Stay",
+			ConfirmStyle = "Red",
+			CancelStyle = "Slate",
+			OnConfirm = function()
+				requestReturnToLobbyWithTransition()
+			end,
+		})
 	end)
 
 	busTicketsPill = UIComponents.CreatePill({
@@ -476,7 +545,26 @@ function UIController:BuildUI()
 	})
 	noiseResetBoostBtn.Container.Visible = false
 	noiseResetBoostBtn.Button.Activated:Connect(function()
-		Network.FireServer("MonetizationAction", "DevProduct", "SquadNoiseReset")
+		local prodDef = MonetizationConfig.DevProducts.SquadNoiseReset
+		local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+		local priceText = if isUnlimited
+			then "✨ FREE (Unlimited Access)"
+			else string.format("💎 Cost: %d R$", if prodDef then prodDef.PriceRobux else 49)
+		self:ShowConfirmDialog({
+			Title = "🔇 ACTIVATE SQUAD BOOST?",
+			Message = if prodDef
+				then prodDef.Description
+				else "Instantly clears the Noise Meter to 0% and removes 1 Noise Strike for your squad!",
+			DetailText = priceText .. "  •  Applies to your entire squad!",
+			HeaderStyle = "Gold",
+			ConfirmText = "Buy & Activate",
+			CancelText = "Cancel",
+			ConfirmStyle = "Green",
+			CancelStyle = "Slate",
+			OnConfirm = function()
+				Network.FireServer("MonetizationAction", "DevProduct", "SquadNoiseReset")
+			end,
+		})
 	end)
 
 	timeFreezeBoostBtn = UIComponents.CreateButton({
@@ -491,7 +579,26 @@ function UIController:BuildUI()
 	})
 	timeFreezeBoostBtn.Container.Visible = false
 	timeFreezeBoostBtn.Button.Activated:Connect(function()
-		Network.FireServer("MonetizationAction", "DevProduct", "SquadTimeFreeze")
+		local prodDef = MonetizationConfig.DevProducts.SquadTimeFreeze
+		local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+		local priceText = if isUnlimited
+			then "✨ FREE (Unlimited Access)"
+			else string.format("💎 Cost: %d R$", if prodDef then prodDef.PriceRobux else 49)
+		self:ShowConfirmDialog({
+			Title = "⏱️ ACTIVATE MAGIC CLOCK?",
+			Message = if prodDef
+				then prodDef.Description
+				else "Adds +60 seconds to the round timer for your entire squad! (1 per match)",
+			DetailText = priceText .. "  •  Applies to your entire squad!",
+			HeaderStyle = "Gold",
+			ConfirmText = "Buy & Activate",
+			CancelText = "Cancel",
+			ConfirmStyle = "Blue",
+			CancelStyle = "Slate",
+			OnConfirm = function()
+				Network.FireServer("MonetizationAction", "DevProduct", "SquadTimeFreeze")
+			end,
+		})
 	end)
 
 	-- 2f. Bottom-Right Sleigh Dash Skill Pill (stacked cleanly above [Q] Emotes pill)
@@ -581,6 +688,10 @@ function UIController:BuildUI()
 	UIComponents.ApplyCorner(tallyGradeBadge, 16)
 	UIComponents.ApplyStroke(tallyGradeBadge, UITheme.Colors.Gold, 3)
 
+	tallyGradeScale = Instance.new("UIScale")
+	tallyGradeScale.Scale = 1
+	tallyGradeScale.Parent = tallyGradeBadge
+
 	tallyGradeValue = Instance.new("TextLabel")
 	tallyGradeValue.Size = UDim2.fromScale(1, 1)
 	tallyGradeValue.BackgroundTransparency = 1
@@ -630,6 +741,10 @@ function UIController:BuildUI()
 	UIComponents.ApplyCorner(rewardStrip, 12)
 	UIComponents.ApplyStroke(rewardStrip, UITheme.Colors.Gold, 2.5)
 
+	tallyRewardScale = Instance.new("UIScale")
+	tallyRewardScale.Scale = 1
+	tallyRewardScale.Parent = rewardStrip
+
 	tallyRewardsLabel = Instance.new("TextLabel")
 	tallyRewardsLabel.Size = UDim2.fromScale(1, 1)
 	tallyRewardsLabel.BackgroundTransparency = 1
@@ -650,6 +765,10 @@ function UIController:BuildUI()
 	tallyUnlocksLabel.Text = ""
 	tallyUnlocksLabel.Parent = tallyModal.Content
 
+	tallyUnlocksScale = Instance.new("UIScale")
+	tallyUnlocksScale.Scale = 1
+	tallyUnlocksScale.Parent = tallyUnlocksLabel
+
 	local lobbyBtn = UIComponents.CreateButton({
 		Name = "BackToLobbyTallyBtn",
 		Text = "🎄 Back to Lobby",
@@ -661,9 +780,18 @@ function UIController:BuildUI()
 		Parent = tallyModal.Content,
 	})
 	lobbyBtn.Button.Activated:Connect(function()
-		tallyModal:Close()
-		Network.FireServer("ReturnToLobby")
+		requestReturnToLobbyWithTransition()
 	end)
+
+	-- 5. Shared High-Priority Confirm Action Modal (DisplayOrder 50, above HUD/Shop/Cutscene/Curtain)
+	confirmGui = Instance.new("ScreenGui")
+	confirmGui.Name = "SantaSquadConfirmUI"
+	confirmGui.ResetOnSpawn = false
+	confirmGui.IgnoreGuiInset = true
+	confirmGui.DisplayOrder = 50
+	confirmGui.Parent = playerGui
+
+	confirmDialog = UIComponents.CreateConfirmDialog(confirmGui)
 end
 
 function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
@@ -786,6 +914,7 @@ function UIController:ShowEndOfRoundTally(
 	reward: Types.RewardResult,
 	config: Types.MatchConfig
 )
+	self:CloseConfirmDialog(false)
 	activeMatchId = nil
 	matchHudFrame.Visible = false
 	backToLobbyBtn.Container.Visible = false
@@ -815,6 +944,7 @@ function UIController:ShowEndOfRoundTally(
 
 	if isFailed and state.FailureReason and state.FailureReason ~= "" then
 		tallyReasonLabel.Text = "⚠️ " .. state.FailureReason
+		tallyReasonLabel.TextColor3 = UITheme.Colors.NaughtyRed
 		tallyReasonLabel.Visible = true
 	else
 		tallyReasonLabel.Text = string.format("%s Difficulty", config.Difficulty)
@@ -838,7 +968,52 @@ function UIController:ShowEndOfRoundTally(
 	end
 	tallyUnlocksLabel.Text = if #unlocks > 0 then "UNLOCKED: " .. table.concat(unlocks, " • ") else ""
 
+	-- Staggered celebratory reveal for Grade Badge, 4 Stat Tiles, Reward Strip & Unlocks
+	tallyAnimSeq += 1
+	local mySeq = tallyAnimSeq
+
+	if tallyGradeScale then
+		tallyGradeScale.Scale = 0.01
+	end
+	for _, tileScale in ipairs(tallyTileScales) do
+		tileScale.Scale = 0.72
+	end
+	if tallyRewardScale then
+		tallyRewardScale.Scale = 0.75
+	end
+	if tallyUnlocksScale then
+		tallyUnlocksScale.Scale = if #unlocks > 0 then 0.75 else 1
+	end
+
 	tallyModal:Open()
+
+	task.delay(0.06, function()
+		if tallyAnimSeq ~= mySeq or not tallyGradeScale or not tallyGradeScale.Parent then
+			return
+		end
+		TweenService:Create(tallyGradeScale, UITheme.Tweens.TallyPop, { Scale = 1 }):Play()
+	end)
+
+	for idx, tileScale in ipairs(tallyTileScales) do
+		task.delay(0.16 + (idx - 1) * 0.07, function()
+			if tallyAnimSeq ~= mySeq or not tileScale.Parent then
+				return
+			end
+			TweenService:Create(tileScale, UITheme.Tweens.TallyPop, { Scale = 1 }):Play()
+		end)
+	end
+
+	task.delay(0.46, function()
+		if tallyAnimSeq ~= mySeq then
+			return
+		end
+		if tallyRewardScale and tallyRewardScale.Parent then
+			TweenService:Create(tallyRewardScale, UITheme.Tweens.TallyPop, { Scale = 1 }):Play()
+		end
+		if #unlocks > 0 and tallyUnlocksScale and tallyUnlocksScale.Parent then
+			TweenService:Create(tallyUnlocksScale, UITheme.Tweens.TallyPop, { Scale = 1 }):Play()
+		end
+	end)
 end
 
 function UIController:Init()
@@ -858,6 +1033,10 @@ function UIController:Init()
 		self:UpdateMatchHUD(state, config)
 	end)
 
+	CutsceneController:SetOnCutsceneStartCallback(function(_cutsceneType: Types.CutsceneType)
+		self:CloseConfirmDialog(false)
+	end)
+
 	CutsceneController:SetOnOutroFinishedCallback(function(_matchId: string)
 		if pendingTally then
 			local data = pendingTally
@@ -866,9 +1045,19 @@ function UIController:Init()
 		end
 	end)
 
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape and confirmDialog and confirmDialog:IsOpen() then
+			self:CloseConfirmDialog(true)
+		end
+	end)
+
 	Network.OnClientEvent(
 		"MatchEnded",
 		function(state: Types.MatchState, reward: Types.RewardResult, config: Types.MatchConfig)
+			self:CloseConfirmDialog(false)
 			if CutsceneController:IsPlayingOutro() then
 				activeMatchId = nil
 				matchHudFrame.Visible = false

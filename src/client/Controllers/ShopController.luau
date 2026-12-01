@@ -112,6 +112,52 @@ local function setInfoText(text: string)
 	end
 end
 
+local function confirmCandyPurchase(
+	title: string,
+	message: string,
+	cost: number,
+	confirmText: string,
+	confirmStyle: UITheme.ButtonStyleName,
+	onConfirm: () -> ()
+)
+	local remaining = math.max(0, latestProfile.CandyCanes - cost)
+	UIController:ShowConfirmDialog({
+		Title = title,
+		Message = message,
+		DetailText = string.format("🍬 Cost: %d Canes  •  Balance After: 🍬 %d", cost, remaining),
+		HeaderStyle = "Gold",
+		ConfirmText = confirmText,
+		CancelText = "Cancel",
+		ConfirmStyle = confirmStyle,
+		CancelStyle = "Slate",
+		OnConfirm = onConfirm,
+	})
+end
+
+local function confirmRobuxPurchase(
+	icon: string,
+	displayName: string,
+	description: string,
+	priceRobux: number,
+	onConfirm: () -> ()
+)
+	local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+	local priceDetail = if isUnlimited
+		then "✨ FREE (Unlimited Access)"
+		else string.format("💎 Price: %d R$", priceRobux)
+	UIController:ShowConfirmDialog({
+		Title = "💎 CONFIRM PURCHASE",
+		Message = string.format("%s %s\n%s", icon, displayName, description),
+		DetailText = priceDetail,
+		HeaderStyle = "Green",
+		ConfirmText = if isUnlimited then "Claim Free" else "Continue",
+		CancelText = "Cancel",
+		ConfirmStyle = "Green",
+		CancelStyle = "Slate",
+		OnConfirm = onConfirm,
+	})
+end
+
 local function clearScrollItems()
 	for _, child in ipairs(itemsScroll:GetChildren()) do
 		if child:IsA("GuiObject") or child:IsA("UILayout") then
@@ -199,7 +245,15 @@ local function renderRobuxStoreGrid()
 			})
 			if not isOwned then
 				buyBtn.Button.Activated:Connect(function()
-					Network.FireServer("MonetizationAction", "GamePass", passKey)
+					confirmRobuxPurchase(
+						passDef.Icon,
+						passDef.DisplayName,
+						passDef.Description,
+						passDef.PriceRobux,
+						function()
+							Network.FireServer("MonetizationAction", "GamePass", passKey)
+						end
+					)
 				end)
 			end
 
@@ -277,7 +331,15 @@ local function renderRobuxStoreGrid()
 				Parent = card,
 			})
 			buyBtn.Button.Activated:Connect(function()
-				Network.FireServer("MonetizationAction", "DevProduct", prodKey)
+				confirmRobuxPurchase(
+					prodDef.Icon,
+					prodDef.DisplayName,
+					prodDef.Description,
+					prodDef.PriceRobux,
+					function()
+						Network.FireServer("MonetizationAction", "DevProduct", prodKey)
+					end
+				)
 			end)
 
 			card.MouseEnter:Connect(function()
@@ -570,10 +632,30 @@ function ShopController:RenderShopItems()
 					upgText = string.format("🔒 Lv.%d", nextLevelDef.RequiredPlayerLevel)
 					upgStyle = "Slate"
 				else
+					local canAffordUpgrade = latestProfile.CandyCanes >= nextLevelDef.UpgradeCost
 					upgText = string.format("⬆ 🍬%d", nextLevelDef.UpgradeCost)
-					upgStyle = if latestProfile.CandyCanes >= nextLevelDef.UpgradeCost then "Gold" else "Red"
+					upgStyle = if canAffordUpgrade then "Gold" else "Red"
 					onUpgrade = function()
-						Network.FireServer("ShopAction", "Upgrade", "Perk", item.Id)
+						if isUnlimited or not canAffordUpgrade then
+							Network.FireServer("ShopAction", "Upgrade", "Perk", item.Id)
+						else
+							confirmCandyPurchase(
+								"⬆ UPGRADE PERK?",
+								string.format(
+									"%s %s → Lv.%d\n%s",
+									item.Icon,
+									item.DisplayName,
+									nextLevelDef.Level,
+									nextLevelDef.Summary
+								),
+								nextLevelDef.UpgradeCost,
+								"Upgrade",
+								"Gold",
+								function()
+									Network.FireServer("ShopAction", "Upgrade", "Perk", item.Id)
+								end
+							)
+						end
 					end
 				end
 			end
@@ -605,10 +687,20 @@ function ShopController:RenderShopItems()
 						Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
 					end
 				elseif isRobuxOnly and item.DevProductKey then
-					btnText = string.format("💎 %d R$", item.PriceRobux or 39)
+					local devProdKey = item.DevProductKey
+					local robuxPrice = item.PriceRobux or 39
+					btnText = string.format("💎 %d R$", robuxPrice)
 					btnStyle = "Green"
 					onActivate = function()
-						Network.FireServer("MonetizationAction", "DevProduct", item.DevProductKey)
+						confirmRobuxPurchase(
+							item.Icon,
+							item.DisplayName,
+							item.Description,
+							robuxPrice,
+							function()
+								Network.FireServer("MonetizationAction", "DevProduct", devProdKey)
+							end
+						)
 					end
 				elseif not meetsLevel then
 					btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
@@ -617,7 +709,21 @@ function ShopController:RenderShopItems()
 					btnText = string.format("🍬 %d", item.PriceCandyCanes)
 					btnStyle = if canAfford then "Green" else "Red"
 					onActivate = function()
-						Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+						if not canAfford then
+							Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+						else
+							local cat = currentCategory
+							confirmCandyPurchase(
+								"🛒 CONFIRM PURCHASE",
+								string.format("Buy %s %s?\n%s", item.Icon, item.DisplayName, item.Description),
+								item.PriceCandyCanes,
+								"Buy Now",
+								"Green",
+								function()
+									Network.FireServer("ShopAction", "BuyOrEquip", cat, item.Id)
+								end
+							)
+						end
 					end
 				end
 			elseif isEquipped then
@@ -633,10 +739,20 @@ function ShopController:RenderShopItems()
 					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
 				end
 			elseif isRobuxOnly and item.GamePassKey then
-				btnText = string.format("💎 %d R$", item.PriceRobux or 199)
+				local gamePassKey = item.GamePassKey
+				local robuxPrice = item.PriceRobux or 199
+				btnText = string.format("💎 %d R$", robuxPrice)
 				btnStyle = "Green"
 				onActivate = function()
-					Network.FireServer("MonetizationAction", "GamePass", item.GamePassKey)
+					confirmRobuxPurchase(
+						item.Icon,
+						item.DisplayName,
+						item.Description,
+						robuxPrice,
+						function()
+							Network.FireServer("MonetizationAction", "GamePass", gamePassKey)
+						end
+					)
 				end
 			elseif not meetsLevel then
 				btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
@@ -645,7 +761,21 @@ function ShopController:RenderShopItems()
 				btnText = string.format("🍬 %d", item.PriceCandyCanes)
 				btnStyle = if canAfford then "Green" else "Red"
 				onActivate = function()
-					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+					if isUnlimited or not canAfford then
+						Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+					else
+						local cat = currentCategory
+						confirmCandyPurchase(
+							"🛒 CONFIRM PURCHASE",
+							string.format("Buy %s %s?\n%s", item.Icon, item.DisplayName, item.Description),
+							item.PriceCandyCanes,
+							"Buy Now",
+							"Green",
+							function()
+								Network.FireServer("ShopAction", "BuyOrEquip", cat, item.Id)
+							end
+						)
+					end
 				end
 			end
 
@@ -725,6 +855,7 @@ end
 
 function ShopController:SetOpen(isOpen: boolean)
 	if UIController:IsPlayerInActiveMatch() then
+		UIController:CloseConfirmDialog(false)
 		shopModal:Close()
 		return
 	end
@@ -732,6 +863,7 @@ function ShopController:SetOpen(isOpen: boolean)
 		self:RenderShopItems()
 		shopModal:Open()
 	else
+		UIController:CloseConfirmDialog(false)
 		shopModal:Close()
 	end
 end
@@ -870,7 +1002,18 @@ function ShopController:BuildUI()
 		Parent = perkSlotBar,
 	})
 	perkUnlockBtn.Button.Activated:Connect(function()
-		Network.FireServer("MonetizationAction", "GamePass", "DualPerkHarness")
+		local passDef = MonetizationConfig.GamePasses.DualPerkHarness
+		confirmRobuxPurchase(
+			if passDef then passDef.Icon else "🎒",
+			if passDef then passDef.DisplayName else "Dual Perk Harness (2nd Slot)",
+			if passDef
+				then passDef.Description
+				else "Unlocks a 2nd active Perk slot! Combine any two Candy or Robux Perks simultaneously.",
+			if passDef then passDef.PriceRobux else 149,
+			function()
+				Network.FireServer("MonetizationAction", "GamePass", "DualPerkHarness")
+			end
+		)
 	end)
 
 	perkDualBadge = Instance.new("TextLabel")

@@ -111,6 +111,26 @@ export type ProgressBarHandle = {
 	Stroke: UIStroke,
 }
 
+export type ConfirmShowOptions = {
+	Title: string,
+	Message: string,
+	DetailText: string?,
+	HeaderStyle: ("Red" | "Green" | "Gold")?,
+	ConfirmText: string?,
+	CancelText: string?,
+	ConfirmStyle: UITheme.ButtonStyleName?,
+	CancelStyle: UITheme.ButtonStyleName?,
+	OnConfirm: () -> (),
+	OnCancel: (() -> ())?,
+}
+
+export type ConfirmDialogHandle = {
+	Modal: ModalHandle,
+	Open: (self: ConfirmDialogHandle, opts: ConfirmShowOptions) -> (),
+	Close: (self: ConfirmDialogHandle, triggerCancel: boolean?) -> (),
+	IsOpen: (self: ConfirmDialogHandle) -> boolean,
+}
+
 local function darkenColor(color: Color3, factor: number): Color3
 	return Color3.new(
 		math.clamp(color.R * factor, 0, 1),
@@ -539,6 +559,155 @@ function UIComponents.CreateProgressBar(opts: ProgressBarOptions): ProgressBarHa
 		Label = label,
 		Stroke = stroke,
 	}
+end
+
+function UIComponents.CreateConfirmDialog(parent: Instance): ConfirmDialogHandle
+	local modal = UIComponents.CreateModal({
+		Name = "ConfirmActionModal",
+		Title = "⚠️ CONFIRM ACTION",
+		Size = UDim2.fromOffset(436, 256),
+		HeaderStyle = "Gold",
+		ShowBackdrop = true,
+		ShowCloseButton = true,
+		CloseOnBackdropClick = false,
+		Parent = parent,
+	})
+
+	local messageLabel = Instance.new("TextLabel")
+	messageLabel.Name = "MessageLabel"
+	messageLabel.Size = UDim2.new(1, -16, 0, 74)
+	messageLabel.Position = UDim2.fromOffset(8, 6)
+	messageLabel.BackgroundTransparency = 1
+	messageLabel.Font = UITheme.Fonts.Body
+	messageLabel.TextColor3 = UITheme.Colors.TextCream
+	messageLabel.TextSize = 15
+	messageLabel.TextWrapped = true
+	messageLabel.TextYAlignment = Enum.TextYAlignment.Center
+	messageLabel.Text = ""
+	messageLabel.Parent = modal.Content
+
+	local detailFrame = Instance.new("Frame")
+	detailFrame.Name = "DetailPill"
+	detailFrame.Size = UDim2.new(1, -16, 0, 46)
+	detailFrame.Position = UDim2.fromOffset(8, 86)
+	detailFrame.BackgroundColor3 = UITheme.Colors.PanelDark
+	detailFrame.Visible = false
+	detailFrame.Parent = modal.Content
+	UIComponents.ApplyCorner(detailFrame, 12)
+	UIComponents.ApplyStroke(detailFrame, UITheme.Colors.Gold, 2)
+
+	local detailLabel = Instance.new("TextLabel")
+	detailLabel.Name = "DetailLabel"
+	detailLabel.Size = UDim2.new(1, -16, 1, -6)
+	detailLabel.Position = UDim2.fromOffset(8, 3)
+	detailLabel.BackgroundTransparency = 1
+	detailLabel.Font = UITheme.Fonts.Display
+	detailLabel.TextColor3 = UITheme.Colors.GoldLight
+	detailLabel.TextSize = 14
+	detailLabel.TextWrapped = true
+	detailLabel.Text = ""
+	detailLabel.Parent = detailFrame
+	UIComponents.ApplyTextStroke(detailLabel, 1.4, UITheme.Colors.Outline)
+
+	local cancelBtn = UIComponents.CreateButton({
+		Name = "CancelConfirmBtn",
+		Text = "Cancel",
+		Size = UDim2.new(0.47, 0, 0, 46),
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 8, 1, -6),
+		Style = "Slate",
+		TextSize = 16,
+		LipHeight = 4,
+		Parent = modal.Content,
+	})
+
+	local confirmBtn = UIComponents.CreateButton({
+		Name = "ConfirmActionBtn",
+		Text = "Confirm",
+		Size = UDim2.new(0.47, 0, 0, 46),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -8, 1, -6),
+		Style = "Green",
+		TextSize = 16,
+		LipHeight = 4,
+		Parent = modal.Content,
+	})
+
+	local activeOnConfirm: (() -> ())? = nil
+	local activeOnCancel: (() -> ())? = nil
+
+	local handle: ConfirmDialogHandle
+
+	local function dismiss(triggerCancel: boolean?)
+		local cancelCb = activeOnCancel
+		activeOnConfirm = nil
+		activeOnCancel = nil
+		modal:Close()
+		if triggerCancel and cancelCb then
+			cancelCb()
+		end
+	end
+
+	cancelBtn.Button.Activated:Connect(function()
+		dismiss(true)
+	end)
+
+	if modal.CloseButton then
+		modal.CloseButton.Activated:Connect(function()
+			dismiss(true)
+		end)
+	end
+
+	modal.Backdrop.Activated:Connect(function()
+		dismiss(true)
+	end)
+
+	confirmBtn.Button.Activated:Connect(function()
+		local confirmCb = activeOnConfirm
+		activeOnConfirm = nil
+		activeOnCancel = nil
+		modal:Close()
+		if confirmCb then
+			confirmCb()
+		end
+	end)
+
+	handle = {
+		Modal = modal,
+		Open = function(_self: ConfirmDialogHandle, opts: ConfirmShowOptions)
+			activeOnConfirm = opts.OnConfirm
+			activeOnCancel = opts.OnCancel
+
+			modal:SetHeaderStyle(opts.HeaderStyle or "Gold")
+			modal.HeaderTitle.Text = opts.Title
+			messageLabel.Text = opts.Message
+
+			local hasDetail = (opts.DetailText ~= nil and opts.DetailText ~= "")
+			detailFrame.Visible = hasDetail
+			if hasDetail then
+				detailLabel.Text = opts.DetailText :: string
+				messageLabel.Size = UDim2.new(1, -16, 0, 74)
+			else
+				detailLabel.Text = ""
+				messageLabel.Size = UDim2.new(1, -16, 0, 122)
+			end
+
+			confirmBtn:SetText(opts.ConfirmText or "Confirm")
+			confirmBtn:SetStyle(opts.ConfirmStyle or "Green")
+			cancelBtn:SetText(opts.CancelText or "Cancel")
+			cancelBtn:SetStyle(opts.CancelStyle or "Slate")
+
+			modal:Open()
+		end,
+		Close = function(_self: ConfirmDialogHandle, triggerCancel: boolean?)
+			dismiss(triggerCancel)
+		end,
+		IsOpen = function(_self: ConfirmDialogHandle): boolean
+			return modal:IsOpen()
+		end,
+	}
+
+	return handle
 end
 
 return UIComponents

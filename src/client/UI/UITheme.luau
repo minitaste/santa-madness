@@ -122,6 +122,9 @@ UITheme.Tweens = {
 	PopOut = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 	Quick = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 	Press = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	FadeFast = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	FadeMedium = TweenInfo.new(0.38, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+	TallyPop = TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 }
 
 return UITheme

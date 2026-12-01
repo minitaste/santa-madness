@@ -23,6 +23,7 @@ local CutsceneRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("Cut
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ScreenTransition = require(UIFolder:WaitForChild("ScreenTransition"))
 
 local CutsceneController = {}
 
@@ -46,6 +47,10 @@ local skipTactile: UIComponents.TactileButton
 local alarmVignette: Frame
 
 local activeCutscene: ActiveCutsceneState? = nil
+local pendingOutroPayload: Types.CutscenePayload? = nil
+local isTransitioningOut = false
+local pendingStartThread: thread? = nil
+local pendingExitThread: thread? = nil
 local renderConn: RBXScriptConnection? = nil
 local inputConn: RBXScriptConnection? = nil
 local savedWalkSpeed: number? = nil
@@ -65,11 +70,12 @@ function CutsceneController:SetOnOutroFinishedCallback(callback: (matchId: strin
 end
 
 function CutsceneController:IsPlaying(): boolean
-	return activeCutscene ~= nil
+	return activeCutscene ~= nil or pendingOutroPayload ~= nil
 end
 
 function CutsceneController:IsPlayingOutro(): boolean
-	return activeCutscene ~= nil and activeCutscene.Payload.CutsceneType == "Outro"
+	return (activeCutscene ~= nil and activeCutscene.Payload.CutsceneType == "Outro")
+		or pendingOutroPayload ~= nil
 end
 
 local function evalCubicBezier(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number): Vector3
@@ -168,6 +174,49 @@ local function showOverlayUI(title: string, subtitle: string, accentColor: Color
 	):Play()
 end
 
+local function getOutcomeCurtainColor(outcome: Types.CutsceneOutcome?): Color3
+	if outcome == "ChaosEnding" then
+		return Color3.fromRGB(36, 16, 12)
+	elseif outcome == "BustedFailed" then
+		return Color3.fromRGB(42, 10, 14)
+	end
+	return Color3.fromRGB(14, 24, 34)
+end
+
+local function cancelTransitionThreads()
+	local running = coroutine.running()
+	if pendingStartThread and pendingStartThread ~= running then
+		task.cancel(pendingStartThread)
+	end
+	pendingStartThread = nil
+
+	if pendingExitThread and pendingExitThread ~= running then
+		task.cancel(pendingExitThread)
+	end
+	pendingExitThread = nil
+end
+
+local function animateOverlayOut(duration: number)
+	if not screenGui then
+		return
+	end
+	local outInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	TweenService:Create(topLetterbox, outInfo, { Position = UDim2.new(0, 0, 0, -90) }):Play()
+	TweenService:Create(bottomLetterbox, outInfo, { Position = UDim2.new(0, 0, 1, 0) }):Play()
+	TweenService:Create(bannerFrame, outInfo, { Position = UDim2.new(0.5, 0, 1, 40) }):Play()
+
+	if alarmVignette and alarmVignette.Visible then
+		TweenService:Create(alarmVignette, outInfo, { BackgroundTransparency = 1 }):Play()
+	end
+	if localColorCorrection and localColorCorrection.Parent then
+		TweenService:Create(
+			localColorCorrection,
+			outInfo,
+			{ TintColor = Color3.fromRGB(255, 255, 255), Contrast = 0 }
+		):Play()
+	end
+end
+
 local function hideOverlayUI()
 	if not screenGui then
 		return
@@ -176,9 +225,11 @@ local function hideOverlayUI()
 	alarmVignette.Visible = false
 end
 
-function CutsceneController:StopCutscene(notifyOutroFinished: boolean?)
+local function cleanupCutsceneResources(): ActiveCutsceneState?
 	local previous = activeCutscene
 	activeCutscene = nil
+	pendingOutroPayload = nil
+	isTransitioningOut = false
 
 	if renderConn then
 		renderConn:Disconnect()
@@ -198,6 +249,51 @@ function CutsceneController:StopCutscene(notifyOutroFinished: boolean?)
 		camera.CameraType = Enum.CameraType.Custom
 	end
 
+	return previous
+end
+
+local function beginOutroExitTransition()
+	if isTransitioningOut then
+		return
+	end
+	local current = activeCutscene
+	local pending = pendingOutroPayload
+	if not current and not pending then
+		return
+	end
+
+	local matchId = if current then current.Payload.MatchId else (pending :: Types.CutscenePayload).MatchId
+	local outcome = if current then current.Payload.Outcome else (pending :: Types.CutscenePayload).Outcome
+
+	isTransitioningOut = true
+	cancelTransitionThreads()
+
+	local exitDuration = 0.28
+	animateOverlayOut(exitDuration)
+	local curtainSeq = ScreenTransition.FadeTo(getOutcomeCurtainColor(outcome), exitDuration)
+
+	pendingExitThread = task.delay(exitDuration, function()
+		pendingExitThread = nil
+		cleanupCutsceneResources()
+
+		if onOutroFinishedCallback then
+			onOutroFinishedCallback(matchId)
+		end
+
+		ScreenTransition.FadeOut(0.34, curtainSeq)
+	end)
+end
+
+function CutsceneController:StopCutscene(notifyOutroFinished: boolean?)
+	if notifyOutroFinished and self:IsPlayingOutro() then
+		beginOutroExitTransition()
+		return
+	end
+
+	cancelTransitionThreads()
+	ScreenTransition.Cancel()
+
+	local previous = cleanupCutsceneResources()
 	if
 		notifyOutroFinished
 		and previous
@@ -209,6 +305,13 @@ function CutsceneController:StopCutscene(notifyOutroFinished: boolean?)
 end
 
 local function handleSkipRequest()
+	if isTransitioningOut then
+		return
+	end
+	if pendingOutroPayload then
+		beginOutroExitTransition()
+		return
+	end
 	local current = activeCutscene
 	if not current then
 		return
@@ -222,8 +325,8 @@ local function handleSkipRequest()
 			Network.FireServer("CutsceneSkip", current.Payload.MatchId)
 		end
 	else
-		-- Outro skip jumps straight to the End-of-Round Tally Modal
-		CutsceneController:StopCutscene(true)
+		-- Outro skip smoothly transitions into the End-of-Round Tally Modal
+		beginOutroExitTransition()
 	end
 end
 
@@ -263,18 +366,14 @@ local function buildBannerCopy(payload: Types.CutscenePayload): (string, string,
 	end
 end
 
-function CutsceneController:PlayCutscene(payload: Types.CutscenePayload)
-	-- Clean up any previous cutscene cleanly without firing stale outro callbacks
-	if activeCutscene then
-		self:StopCutscene(false)
-	end
-
-	if onCutsceneStartCallback then
-		onCutsceneStartCallback(payload.CutsceneType)
-	end
+local function beginCutsceneFlight(payload: Types.CutscenePayload, revealCurtainSeq: number?)
+	pendingOutroPayload = nil
 
 	local camera = Workspace.CurrentCamera
 	if not camera then
+		if revealCurtainSeq then
+			ScreenTransition.FadeOut(0.25, revealCurtainSeq)
+		end
 		if payload.CutsceneType == "Outro" and onOutroFinishedCallback then
 			onOutroFinishedCallback(payload.MatchId)
 		end
@@ -379,6 +478,10 @@ function CutsceneController:PlayCutscene(payload: Types.CutscenePayload)
 
 	camera.CameraType = Enum.CameraType.Scriptable
 
+	if revealCurtainSeq then
+		ScreenTransition.FadeOut(0.34, revealCurtainSeq)
+	end
+
 	local state: ActiveCutsceneState = {
 		Payload = payload,
 		Rig = rig,
@@ -435,8 +538,8 @@ function CutsceneController:PlayCutscene(payload: Types.CutscenePayload)
 			CutsceneRigBuilder.SpawnChaosDebris(sleighCF, Workspace)
 		end
 
-		-- Flashing alarm vignette on BustedFailed
-		if not isIntro and outcome == "BustedFailed" and alarmVignette then
+		-- Flashing alarm vignette on BustedFailed (stop pulsing once exit fade starts)
+		if not isIntro and outcome == "BustedFailed" and alarmVignette and not isTransitioningOut then
 			local pulse = (math.sin(elapsed * 14) + 1) * 0.5
 			alarmVignette.BackgroundTransparency = 0.72 + pulse * 0.22
 		end
@@ -474,9 +577,42 @@ function CutsceneController:PlayCutscene(payload: Types.CutscenePayload)
 
 		-- Finish automatically when duration completes
 		if rawAlpha >= 1 then
-			self:StopCutscene(true)
+			if isIntro then
+				CutsceneController:StopCutscene(true)
+			elseif not isTransitioningOut then
+				beginOutroExitTransition()
+			end
 		end
 	end)
+end
+
+function CutsceneController:PlayCutscene(payload: Types.CutscenePayload)
+	-- Clean up any previous cutscene cleanly without firing stale outro callbacks
+	if activeCutscene or pendingOutroPayload or isTransitioningOut then
+		self:StopCutscene(false)
+	end
+
+	if onCutsceneStartCallback then
+		onCutsceneStartCallback(payload.CutsceneType)
+	end
+
+	if payload.CutsceneType == "Outro" then
+		-- Outcome-tinted fade from gameplay into the flying sleigh outro shot
+		pendingOutroPayload = payload
+		lockLocalCharacter()
+		local fadeInDur = 0.22
+		local curtainSeq = ScreenTransition.FadeTo(getOutcomeCurtainColor(payload.Outcome), fadeInDur)
+		pendingStartThread = task.delay(fadeInDur, function()
+			pendingStartThread = nil
+			if pendingOutroPayload ~= payload or isTransitioningOut then
+				return
+			end
+			beginCutsceneFlight(payload, curtainSeq)
+		end)
+		return
+	end
+
+	beginCutsceneFlight(payload, nil)
 end
 
 function CutsceneController:BuildUI()
@@ -580,7 +716,7 @@ function CutsceneController:Init()
 	end)
 
 	inputConn = UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed or not activeCutscene then
+		if gameProcessed or not self:IsPlaying() then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return then
@@ -592,7 +728,7 @@ end
 function CutsceneController:Start()
 	-- Ensure character movement lock is re-applied if character respawns mid-cutscene
 	LocalPlayer.CharacterAdded:Connect(function()
-		if activeCutscene then
+		if self:IsPlaying() then
 			task.defer(lockLocalCharacter)
 		end
 	end)

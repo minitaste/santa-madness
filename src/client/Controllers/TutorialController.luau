@@ -389,7 +389,19 @@ function TutorialController:BuildUI()
 		Parent = cardFrame,
 	})
 	skipTactile.Button.Activated:Connect(function()
-		Network.FireServer("TutorialAction", "Skip")
+		UIController:ShowConfirmDialog({
+			Title = "🎓 SKIP TUTORIAL?",
+			Message = "Skip the training mission and head straight to the North Pole Lobby?",
+			DetailText = "💡 You can replay the Tutorial anytime from the Lobby.",
+			HeaderStyle = "Gold",
+			ConfirmText = "Skip Tutorial",
+			CancelText = "Keep Playing",
+			ConfirmStyle = "Red",
+			CancelStyle = "Green",
+			OnConfirm = function()
+				Network.FireServer("TutorialAction", "Skip")
+			end,
+		})
 	end)
 end
 

@@ -351,7 +351,26 @@ function LobbyController:BuildUI()
 		Parent = partyPanel,
 	})
 	leaveTactile.Button.Activated:Connect(function()
-		Network.FireServer("PartyAction", "Leave")
+		local myParty = getLocalParty()
+		local isLeader = myParty ~= nil and myParty.LeaderUserId == LocalPlayer.UserId
+		local hasOtherMembers = myParty ~= nil and #myParty.Members > 1
+		local detailText = if isLeader and hasOtherMembers
+			then "👑 Squad leadership will pass to another member."
+			else "You can rejoin any portal squad anytime."
+
+		UIController:ShowConfirmDialog({
+			Title = "🛷 LEAVE SQUAD?",
+			Message = "Are you sure you want to leave your current portal squad?",
+			DetailText = detailText,
+			HeaderStyle = "Red",
+			ConfirmText = "Leave Squad",
+			CancelText = "Stay",
+			ConfirmStyle = "Red",
+			CancelStyle = "Slate",
+			OnConfirm = function()
+				Network.FireServer("PartyAction", "Leave")
+			end,
+		})
 	end)
 end
 
