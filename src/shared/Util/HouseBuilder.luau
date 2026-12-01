@@ -456,7 +456,7 @@ local function makeDoor(
 		})
 	end
 
-	local isFrontDoor = name == "FrontDoor"
+	local isFrontDoor = doorName == "FrontDoor"
 	doorModel:SetAttribute("IsFrontDoor", isFrontDoor)
 	doorModel:SetAttribute("IsUnlocked", not isFrontDoor)
 
