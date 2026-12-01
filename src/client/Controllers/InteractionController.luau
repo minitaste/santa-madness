@@ -25,6 +25,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
+local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
 local UIController = require(script.Parent:WaitForChild("UIController"))
 
@@ -264,7 +265,12 @@ local function refreshNPCBillboard(record: TrackedNPC)
 		if myRootInst and myRootInst:IsA("BasePart") and npcRoot then
 			local revealDist = GameConfig.DisguiseRevealDistanceStuds
 			if hasEquippedPerk("TruthGoggles") then
-				revealDist *= 2
+				local gogglesLv = tonumber(LocalPlayer:GetAttribute("PerkLevel_TruthGoggles")) or 1
+				local levelData = ShopConfig.GetPerkLevelData("TruthGoggles", math.max(1, gogglesLv))
+				local mult = if levelData and levelData.DisguiseRevealMultiplier
+					then levelData.DisguiseRevealMultiplier
+					else 1.4
+				revealDist *= mult
 			end
 			local offset = myRootInst.Position - npcRoot.Position
 			if

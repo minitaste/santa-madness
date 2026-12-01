@@ -13,13 +13,20 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
-local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local ConfigFolder = Shared:WaitForChild("Config")
+local GameConfig = require(ConfigFolder:WaitForChild("GameConfig"))
+local ShopConfig = require(ConfigFolder:WaitForChild("ShopConfig"))
+local MonetizationConfig = require(ConfigFolder:WaitForChild("MonetizationConfig"))
+local UnlimitedAccessConfig = require(script.Parent.Parent:WaitForChild("Config"):WaitForChild("UnlimitedAccessConfig"))
 
 local DATASTORE_NAME = "SantaSquad_Profiles_v1"
 local MAX_PROCESSED_RECEIPTS = 50
+local UNLIMITED_CANDY_CANES = 999999
+local UNLIMITED_CONSUMABLE_STOCK = 999
 
 local DataService = {}
 local profiles: { [number]: Types.PlayerProfile } = {}
+local baseProfiles: { [number]: Types.PlayerProfile } = {}
 local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local onProfileLoadedCallback: ((player: Player, profile: Types.PlayerProfile) -> ())? = nil
@@ -30,7 +37,7 @@ end
 
 local function createDefaultProfile(): Types.PlayerProfile
 	return {
-		CandyCanes = 250,
+		CandyCanes = 100,
 		XP = 0,
 		Level = 1,
 		RoundsPlayed = 0,
@@ -40,6 +47,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 		EquippedTitle = "Rookie Elf",
 		EquippedSkin = "Classic Red Coat",
 		OwnedPerks = {},
+		PerkLevels = {},
 		EquippedPerk = "",
 		EquippedPerks = {},
 		OwnedToys = {},
@@ -87,6 +95,28 @@ local function reconcileBoolMap(raw: any): { [string]: boolean }
 	return result
 end
 
+local function reconcilePerkLevels(raw: any, ownedPerks: { string }): { [string]: number }
+	local result: { [string]: number } = {}
+	if type(raw) == "table" then
+		for k, v in pairs(raw) do
+			if type(k) == "string" and type(v) == "number" then
+				local perkDef = ShopConfig.Perks[k]
+				if perkDef and perkDef.Levels then
+					local maxLv = perkDef.MaxLevel or #perkDef.Levels
+					result[k] = math.clamp(math.floor(v), 1, maxLv)
+				end
+			end
+		end
+	end
+	for _, perkId in ipairs(ownedPerks) do
+		local perkDef = ShopConfig.Perks[perkId]
+		if perkDef and perkDef.Levels and not result[perkId] then
+			result[perkId] = 1
+		end
+	end
+	return result
+end
+
 local function reconcileProfile(raw: any): Types.PlayerProfile
 	local default = createDefaultProfile()
 	if type(raw) ~= "table" then
@@ -104,6 +134,7 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		table.insert(equippedPerks, legacyEquippedPerk)
 	end
 	local primaryPerk = equippedPerks[1] or ""
+	local ownedPerks = if type(raw.OwnedPerks) == "table" then reconcileStringList(raw.OwnedPerks) else default.OwnedPerks
 
 	return {
 		CandyCanes = if type(raw.CandyCanes) == "number" then raw.CandyCanes else default.CandyCanes,
@@ -117,7 +148,8 @@ local function reconcileProfile(raw: any): Types.PlayerProfile
 		UnlockedSkins = if type(raw.UnlockedSkins) == "table" then raw.UnlockedSkins else default.UnlockedSkins,
 		EquippedTitle = if type(raw.EquippedTitle) == "string" then raw.EquippedTitle else default.EquippedTitle,
 		EquippedSkin = if type(raw.EquippedSkin) == "string" then raw.EquippedSkin else default.EquippedSkin,
-		OwnedPerks = if type(raw.OwnedPerks) == "table" then raw.OwnedPerks else default.OwnedPerks,
+		OwnedPerks = ownedPerks,
+		PerkLevels = reconcilePerkLevels(raw.PerkLevels, ownedPerks),
 		EquippedPerk = primaryPerk,
 		EquippedPerks = equippedPerks,
 		OwnedToys = if type(raw.OwnedToys) == "table" then raw.OwnedToys else default.OwnedToys,
@@ -136,6 +168,69 @@ local function hasEntry(list: { string }, value: string): boolean
 		end
 	end
 	return false
+end
+
+local function ensureEntry(list: { string }, value: string)
+	if not hasEntry(list, value) then
+		table.insert(list, value)
+	end
+end
+
+local function cloneProfile(src: Types.PlayerProfile): Types.PlayerProfile
+	return {
+		CandyCanes = src.CandyCanes,
+		XP = src.XP,
+		Level = src.Level,
+		RoundsPlayed = src.RoundsPlayed,
+		TotalChaosPoints = src.TotalChaosPoints,
+		UnlockedTitles = table.clone(src.UnlockedTitles),
+		UnlockedSkins = table.clone(src.UnlockedSkins),
+		EquippedTitle = src.EquippedTitle,
+		EquippedSkin = src.EquippedSkin,
+		OwnedPerks = table.clone(src.OwnedPerks),
+		PerkLevels = table.clone(src.PerkLevels),
+		EquippedPerk = src.EquippedPerk,
+		EquippedPerks = table.clone(src.EquippedPerks),
+		OwnedToys = table.clone(src.OwnedToys),
+		EquippedToy = src.EquippedToy,
+		Consumables = table.clone(src.Consumables),
+		OwnedGamePasses = table.clone(src.OwnedGamePasses),
+		ProcessedReceipts = table.clone(src.ProcessedReceipts),
+		HasCompletedTutorial = src.HasCompletedTutorial,
+	}
+end
+
+local function applyUnlimitedOverlay(profile: Types.PlayerProfile)
+	for _, passKey in ipairs(MonetizationConfig.GamePassOrder) do
+		profile.OwnedGamePasses[passKey] = true
+	end
+	for _, skinId in ipairs(ShopConfig.SkinOrder) do
+		ensureEntry(profile.UnlockedSkins, skinId)
+	end
+	for _, perkId in ipairs(ShopConfig.PerkOrder) do
+		ensureEntry(profile.OwnedPerks, perkId)
+		local perkDef = ShopConfig.Perks[perkId]
+		if perkDef and perkDef.Levels and #perkDef.Levels > 0 then
+			profile.PerkLevels[perkId] = math.max(profile.PerkLevels[perkId] or 1, #perkDef.Levels)
+		end
+	end
+	for _, toyId in ipairs(ShopConfig.ToyOrder) do
+		ensureEntry(profile.OwnedToys, toyId)
+	end
+	for _, milestone in ipairs(GameConfig.TitleMilestones) do
+		ensureEntry(profile.UnlockedTitles, milestone.Title)
+	end
+	for _, milestone in ipairs(GameConfig.ChaosTitles) do
+		ensureEntry(profile.UnlockedTitles, milestone.Title)
+	end
+
+	profile.CandyCanes = math.max(profile.CandyCanes, UNLIMITED_CANDY_CANES)
+	profile.Consumables.PatrolBusPass = math.max(profile.Consumables.PatrolBusPass or 0, UNLIMITED_CONSUMABLE_STOCK)
+	profile.Consumables.DogBiscuit = math.max(profile.Consumables.DogBiscuit or 0, UNLIMITED_CONSUMABLE_STOCK)
+end
+
+function DataService:IsUnlimitedPlayer(player: Player): boolean
+	return UnlimitedAccessConfig.IsWhitelisted(player)
 end
 
 local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
@@ -173,8 +268,16 @@ local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
 	player:SetAttribute("IsVIP", profile.OwnedGamePasses.VIPNorthPolePass == true)
 	player:SetAttribute("EquippedToy", profile.EquippedToy)
 	player:SetAttribute("HasCompletedTutorial", profile.HasCompletedTutorial)
+	player:SetAttribute("HasUnlimitedItems", UnlimitedAccessConfig.IsWhitelisted(player))
 	player:SetAttribute("Consumable_PatrolBusPass", profile.Consumables.PatrolBusPass or 0)
 	player:SetAttribute("Consumable_DogBiscuit", profile.Consumables.DogBiscuit or 0)
+
+	for perkId, perkDef in pairs(ShopConfig.Perks) do
+		if perkDef.Levels then
+			local lv = if hasEntry(profile.OwnedPerks, perkId) then (profile.PerkLevels[perkId] or 1) else 0
+			player:SetAttribute("PerkLevel_" .. perkId, lv)
+		end
+	end
 end
 
 function DataService:LoadProfile(player: Player): Types.PlayerProfile
@@ -198,6 +301,10 @@ function DataService:LoadProfile(player: Player): Types.PlayerProfile
 
 	local profile = reconcileProfile(loadedData)
 	profile.Level = GameConfig.GetLevelForXP(profile.XP)
+	if self:IsUnlimitedPlayer(player) then
+		baseProfiles[userId] = cloneProfile(profile)
+		applyUnlimitedOverlay(profile)
+	end
 	profiles[userId] = profile
 
 	syncLeaderstats(player, profile)
@@ -243,8 +350,16 @@ function DataService:SaveProfile(player: Player): boolean
 		return true
 	end
 
+	-- Keep whitelisted players' persisted DataStore clean so removing them later restores normal progression
+	local payloadToSave = profile
+	if self:IsUnlimitedPlayer(player) and baseProfiles[userId] then
+		local base = baseProfiles[userId]
+		base.HasCompletedTutorial = profile.HasCompletedTutorial
+		payloadToSave = base
+	end
+
 	local ok, err = pcall(function()
-		(dataStore :: DataStore):SetAsync("Player_" .. tostring(userId), profile)
+		(dataStore :: DataStore):SetAsync("Player_" .. tostring(userId), payloadToSave)
 	end)
 	if not ok then
 		warn(string.format("[DataService] Failed to save profile for %s: %s", player.Name, tostring(err)))
@@ -265,6 +380,14 @@ end
 function DataService:HasEquippedPerk(player: Player, perkId: string): boolean
 	local profile = self:GetProfile(player)
 	return hasEntry(profile.EquippedPerks, perkId)
+end
+
+function DataService:GetPerkLevel(player: Player, perkId: string): number
+	local profile = self:GetProfile(player)
+	if not hasEntry(profile.EquippedPerks, perkId) then
+		return 0
+	end
+	return math.max(1, profile.PerkLevels[perkId] or 1)
 end
 
 function DataService:HasGamePass(player: Player, passKey: string): boolean
@@ -317,6 +440,9 @@ function DataService:GetConsumableCount(player: Player, itemId: string): number
 end
 
 function DataService:ConsumeItem(player: Player, itemId: string): boolean
+	if self:IsUnlimitedPlayer(player) then
+		return true
+	end
 	local profile = self:GetProfile(player)
 	local current = profile.Consumables[itemId] or 0
 	if current <= 0 then
@@ -343,9 +469,12 @@ function DataService:ApplyRoundRewards(
 		xpEarned = math.floor(xpEarned * 1.5)
 	end
 
-	-- Golden Peppermint Charm: +25% Candy Canes (stacks multiplicatively with VIP -> 2.5x)
-	if hasEntry(profile.EquippedPerks, "PeppermintMagnet") then
-		coinsEarned = math.floor(coinsEarned * 1.25)
+	-- Golden Peppermint Charm: level-scaled bonus Candy Canes (+10% to +35%, stacks multiplicatively with VIP)
+	local magnetLevel = self:GetPerkLevel(player, "PeppermintMagnet")
+	if magnetLevel > 0 then
+		local levelData = ShopConfig.GetPerkLevelData("PeppermintMagnet", magnetLevel)
+		local mult = if levelData and levelData.CandyCaneMultiplier then levelData.CandyCaneMultiplier else 1.10
+		coinsEarned = math.floor(coinsEarned * mult)
 	end
 
 	profile.CandyCanes += coinsEarned
@@ -375,15 +504,6 @@ function DataService:ApplyRoundRewards(
 			table.insert(profile.UnlockedTitles, milestone.Title)
 			table.insert(newTitles, milestone.Title)
 			profile.EquippedTitle = milestone.Title
-		end
-	end
-
-	-- Check Level Skin Milestones
-	for _, milestone in ipairs(GameConfig.SkinMilestones) do
-		if profile.Level >= milestone.RequiredLevel and not hasEntry(profile.UnlockedSkins, milestone.Skin) then
-			table.insert(profile.UnlockedSkins, milestone.Skin)
-			table.insert(newSkins, milestone.Skin)
-			profile.EquippedSkin = milestone.Skin
 		end
 	end
 
@@ -418,6 +538,7 @@ function DataService:Start()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		self:SaveProfile(player)
 		profiles[player.UserId] = nil
+		baseProfiles[player.UserId] = nil
 	end)
 
 	game:BindToClose(function()

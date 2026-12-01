@@ -16,6 +16,7 @@ local LocalPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
@@ -674,8 +675,7 @@ function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
 	vipPill.Visible = isVIP
 	levelLabel.Text = string.format("⭐ Lv. %d", profile.Level)
 
-	local xpPerLevel = 250
-	local xpPct = math.clamp((profile.XP % xpPerLevel) / xpPerLevel, 0, 1)
+	local xpPct = GameConfig.GetLevelProgress(profile.XP)
 	TweenService:Create(xpBarFill, UITheme.Tweens.Quick, { Size = UDim2.fromScale(xpPct, 1) }):Play()
 
 	if sleighDashPill then
@@ -692,20 +692,27 @@ function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
 end
 
 local function refreshConsumableBadges()
+	local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
 	if busTicketsPill then
 		local count = tonumber(LocalPlayer:GetAttribute("Consumable_PatrolBusPass")) or 0
 		local isVIP = LocalPlayer:GetAttribute("IsVIP") == true
-		if isVIP and count == 0 then
+		if isUnlimited then
+			busTicketsPill.Label.Text = "🚌 ∞ Bus [E]"
+		elseif isVIP and count == 0 then
 			busTicketsPill.Label.Text = "👑🚌 VIP Bus [E]"
 		else
 			busTicketsPill.Label.Text = string.format("🚌 %d Bus [E]", count)
 		end
-		busTicketsPill.Frame.Visible = (activeMatchId ~= nil) and (count > 0 or isVIP)
+		busTicketsPill.Frame.Visible = (activeMatchId ~= nil) and (isUnlimited or count > 0 or isVIP)
 	end
 	if dogBiscuitsPill then
 		local count = tonumber(LocalPlayer:GetAttribute("Consumable_DogBiscuit")) or 0
-		dogBiscuitsPill.Label.Text = string.format("🦴 %d Biscuit [E]", count)
-		dogBiscuitsPill.Frame.Visible = (activeMatchId ~= nil) and (count > 0)
+		if isUnlimited then
+			dogBiscuitsPill.Label.Text = "🦴 ∞ Biscuit [E]"
+		else
+			dogBiscuitsPill.Label.Text = string.format("🦴 %d Biscuit [E]", count)
+		end
+		dogBiscuitsPill.Frame.Visible = (activeMatchId ~= nil) and (isUnlimited or count > 0)
 	end
 end
 
@@ -845,6 +852,7 @@ function UIController:Init()
 	LocalPlayer:GetAttributeChangedSignal("Consumable_PatrolBusPass"):Connect(refreshConsumableBadges)
 	LocalPlayer:GetAttributeChangedSignal("Consumable_DogBiscuit"):Connect(refreshConsumableBadges)
 	LocalPlayer:GetAttributeChangedSignal("IsVIP"):Connect(refreshConsumableBadges)
+	LocalPlayer:GetAttributeChangedSignal("HasUnlimitedItems"):Connect(refreshConsumableBadges)
 
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState, config: Types.MatchConfig)
 		self:UpdateMatchHUD(state, config)

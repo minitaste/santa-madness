@@ -85,6 +85,54 @@ MonetizationConfig.GamePasses = {
 		BadgeText = "EXCLUSIVE SKIN",
 		GrantsSkinId = "Aurora Crystal Armor",
 	} :: Types.GamePassDefinition,
+
+	CandyCaneMonarchSkin = {
+		Key = "CandyCaneMonarchSkin",
+		AssetId = 0, -- Replace with live GamePass ID
+		DisplayName = "Candy Cane Monarch (Skin)",
+		Icon = "🍬",
+		Description = "Robux-Exclusive peppermint-swirl royal regalia with sugar-glazed shoulder mantles, candy crown & sparkle aura!",
+		PriceRobux = 179,
+		AccentColor = Color3.fromRGB(255, 95, 130),
+		BadgeText = "ROBUX SKIN",
+		GrantsSkinId = "Candy Cane Monarch",
+	} :: Types.GamePassDefinition,
+
+	CyberSantaSkin = {
+		Key = "CyberSantaSkin",
+		AssetId = 0, -- Replace with live GamePass ID
+		DisplayName = "Cyber Santa 2099 (Skin)",
+		Icon = "🤖",
+		Description = "Robux-Exclusive matte-carbon & crimson-neon cyber exosuit with thruster jetpack, holo-visor & digital spark trail!",
+		PriceRobux = 199,
+		AccentColor = Color3.fromRGB(70, 235, 255),
+		BadgeText = "ROBUX SKIN",
+		GrantsSkinId = "Cyber Santa 2099",
+	} :: Types.GamePassDefinition,
+
+	ShadowPhantomSkin = {
+		Key = "ShadowPhantomSkin",
+		AssetId = 0, -- Replace with live GamePass ID
+		DisplayName = "Shadow Grinch Phantom (Skin)",
+		Icon = "👻",
+		Description = "Robux-Exclusive obsidian & toxic-emerald phantom cloak with floating spectral chains & eerie smoke trail!",
+		PriceRobux = 249,
+		AccentColor = Color3.fromRGB(85, 255, 125),
+		BadgeText = "LIMITED STYLE",
+		GrantsSkinId = "Shadow Grinch Phantom",
+	} :: Types.GamePassDefinition,
+
+	InfernoChimneySkin = {
+		Key = "InfernoChimneySkin",
+		AssetId = 0, -- Replace with live GamePass ID
+		DisplayName = "Inferno Chimney Demon (Skin)",
+		Icon = "🔥",
+		Description = "Robux-Exclusive molten-coal forged iron armor with glowing magma cracks, ember cape & rising flame aura!",
+		PriceRobux = 299,
+		AccentColor = Color3.fromRGB(255, 115, 40),
+		BadgeText = "MYTHIC SKIN",
+		GrantsSkinId = "Inferno Chimney Demon",
+	} :: Types.GamePassDefinition,
 }
 
 MonetizationConfig.GamePassOrder = {
@@ -94,6 +142,10 @@ MonetizationConfig.GamePassOrder = {
 	"SantaXRaySpecs",
 	"HyperSleighDash",
 	"AuroraCrystalSkin",
+	"CandyCaneMonarchSkin",
+	"CyberSantaSkin",
+	"ShadowPhantomSkin",
+	"InfernoChimneySkin",
 } :: { Types.GamePassKey }
 
 MonetizationConfig.DevProducts = {

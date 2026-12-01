@@ -36,8 +36,8 @@ ShopConfig.Skins = {
 		Icon = "🥷",
 		Description = "Midnight pine stealth jacket with gold reconnaissance trim for quiet chimney entries.",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 150,
-		RequiredLevel = 1,
+		PriceCandyCanes = 300,
+		RequiredLevel = 2,
 		AccentColor = Color3.fromRGB(55, 195, 115),
 		TorsoColor = Color3.fromRGB(28, 85, 58),
 		TrimColor = Color3.fromRGB(245, 200, 75),
@@ -52,8 +52,8 @@ ShopConfig.Skins = {
 		Icon = "🍪",
 		Description = "Oven-baked spiced cookie armor plating reinforced with royal sugar icing.",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 300,
-		RequiredLevel = 2,
+		PriceCandyCanes = 550,
+		RequiredLevel = 4,
 		AccentColor = Color3.fromRGB(210, 130, 65),
 		TorsoColor = Color3.fromRGB(165, 98, 48),
 		TrimColor = Color3.fromRGB(255, 240, 220),
@@ -68,8 +68,8 @@ ShopConfig.Skins = {
 		Icon = "👑",
 		Description = "Radiant royal gold flight tunic surrounded by a shimmering starlight particle aura!",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 600,
-		RequiredLevel = 3,
+		PriceCandyCanes = 850,
+		RequiredLevel = 7,
 		AccentColor = Color3.fromRGB(255, 215, 65),
 		TorsoColor = Color3.fromRGB(235, 180, 40),
 		TrimColor = Color3.fromRGB(255, 250, 210),
@@ -85,8 +85,8 @@ ShopConfig.Skins = {
 		Icon = "❄️",
 		Description = "Glacial obsidian-ice plate armor wreathed in a swirling sub-zero blizzard aura!",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 950,
-		RequiredLevel = 4,
+		PriceCandyCanes = 1200,
+		RequiredLevel = 10,
 		AccentColor = Color3.fromRGB(95, 215, 255),
 		TorsoColor = Color3.fromRGB(38, 58, 92),
 		TrimColor = Color3.fromRGB(130, 230, 255),
@@ -147,18 +147,26 @@ ShopConfig.SkinOrder = {
 }
 
 ShopConfig.Perks = {
-	-- Candy Cane Earnable Perks
+	-- Candy Cane Earnable Perks (Upgradeable Lv.1 -> Lv.5)
 	TurboElfBoots = {
 		Id = "TurboElfBoots",
 		Category = "Perk",
 		DisplayName = "Turbo Elf Sprint Boots",
 		Icon = "🥾",
-		Description = "Boosts your movement WalkSpeed by +25% (20 studs/s) in both the North Pole Hub and Neighborhood rounds!",
+		Description = "Boosts your movement WalkSpeed in the Hub and Neighborhood rounds! Upgrade up to Lv.5 (+6 WalkSpeed).",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 200,
+		PriceCandyCanes = 250,
 		RequiredLevel = 1,
 		AccentColor = Color3.fromRGB(80, 225, 135),
-		WalkSpeedBonus = 4,
+		WalkSpeedBonus = 2,
+		MaxLevel = 5,
+		Levels = {
+			{ Level = 1, UpgradeCost = 0, RequiredPlayerLevel = 1, Summary = "+2 WalkSpeed (18/s)", WalkSpeedBonus = 2 },
+			{ Level = 2, UpgradeCost = 180, RequiredPlayerLevel = 2, Summary = "+3 WalkSpeed (19/s)", WalkSpeedBonus = 3 },
+			{ Level = 3, UpgradeCost = 280, RequiredPlayerLevel = 5, Summary = "+4 WalkSpeed (20/s)", WalkSpeedBonus = 4 },
+			{ Level = 4, UpgradeCost = 400, RequiredPlayerLevel = 10, Summary = "+5 WalkSpeed (21/s)", WalkSpeedBonus = 5 },
+			{ Level = 5, UpgradeCost = 560, RequiredPlayerLevel = 14, Summary = "+6 WalkSpeed (22/s)", WalkSpeedBonus = 6 },
+		},
 	} :: Types.ShopItemDefinition,
 
 	TruthGoggles = {
@@ -166,12 +174,20 @@ ShopConfig.Perks = {
 		Category = "Perk",
 		DisplayName = "Naughty-or-Nice Truth Goggles",
 		Icon = "🥽",
-		Description = "Doubles your inspection range (28 studs) to see right through Disguised NPCs on Normal & Hard!",
+		Description = "Extends inspection range to see through Disguised NPCs on Normal & Hard! Upgrade up to Lv.5 (3.0x range).",
 		Currency = "CandyCanes",
 		PriceCandyCanes = 350,
-		RequiredLevel = 1,
+		RequiredLevel = 3,
 		AccentColor = Color3.fromRGB(185, 115, 255),
-		DisguiseRevealMultiplier = 2.0,
+		DisguiseRevealMultiplier = 1.4,
+		MaxLevel = 5,
+		Levels = {
+			{ Level = 1, UpgradeCost = 0, RequiredPlayerLevel = 3, Summary = "1.4x Disguise Reveal Range", DisguiseRevealMultiplier = 1.4 },
+			{ Level = 2, UpgradeCost = 200, RequiredPlayerLevel = 4, Summary = "1.7x Disguise Reveal Range", DisguiseRevealMultiplier = 1.7 },
+			{ Level = 3, UpgradeCost = 320, RequiredPlayerLevel = 7, Summary = "2.0x Disguise Reveal Range", DisguiseRevealMultiplier = 2.0 },
+			{ Level = 4, UpgradeCost = 460, RequiredPlayerLevel = 10, Summary = "2.5x Disguise Reveal Range", DisguiseRevealMultiplier = 2.5 },
+			{ Level = 5, UpgradeCost = 640, RequiredPlayerLevel = 14, Summary = "3.0x Disguise Reveal Range", DisguiseRevealMultiplier = 3.0 },
+		},
 	} :: Types.ShopItemDefinition,
 
 	SoftSnowSlippers = {
@@ -179,13 +195,21 @@ ShopConfig.Perks = {
 		Category = "Perk",
 		DisplayName = "Soft Snow Slippers",
 		Icon = "🧦",
-		Description = "Eliminates indoor running & jumping footstep noise AND cuts door & chimney entry noise by 50%!",
+		Description = "Muffles indoor footsteps, doors & chimney drops! Upgrade to Lv.4+ for silent footsteps & up to -85% entry noise.",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 400,
-		RequiredLevel = 2,
+		PriceCandyCanes = 450,
+		RequiredLevel = 5,
 		AccentColor = Color3.fromRGB(145, 225, 255),
-		IndoorFootstepSilent = true,
-		DoorChimneyNoiseMultiplier = 0.5,
+		IndoorFootstepSilent = false,
+		DoorChimneyNoiseMultiplier = 0.75,
+		MaxLevel = 5,
+		Levels = {
+			{ Level = 1, UpgradeCost = 0, RequiredPlayerLevel = 5, Summary = "-25% Door/Chimney, -40% Footsteps", DoorChimneyNoiseMultiplier = 0.75, IndoorFootstepNoiseMultiplier = 0.60, IndoorFootstepSilent = false },
+			{ Level = 2, UpgradeCost = 220, RequiredPlayerLevel = 6, Summary = "-40% Door/Chimney, -60% Footsteps", DoorChimneyNoiseMultiplier = 0.60, IndoorFootstepNoiseMultiplier = 0.40, IndoorFootstepSilent = false },
+			{ Level = 3, UpgradeCost = 350, RequiredPlayerLevel = 8, Summary = "-55% Door/Chimney, -80% Footsteps", DoorChimneyNoiseMultiplier = 0.45, IndoorFootstepNoiseMultiplier = 0.20, IndoorFootstepSilent = false },
+			{ Level = 4, UpgradeCost = 500, RequiredPlayerLevel = 10, Summary = "-70% Door/Chimney, Silent Footsteps", DoorChimneyNoiseMultiplier = 0.30, IndoorFootstepNoiseMultiplier = 0, IndoorFootstepSilent = true },
+			{ Level = 5, UpgradeCost = 700, RequiredPlayerLevel = 14, Summary = "-85% Door/Chimney, Silent Footsteps", DoorChimneyNoiseMultiplier = 0.15, IndoorFootstepNoiseMultiplier = 0, IndoorFootstepSilent = true },
+		},
 	} :: Types.ShopItemDefinition,
 
 	PeppermintMagnet = {
@@ -193,12 +217,20 @@ ShopConfig.Perks = {
 		Category = "Perk",
 		DisplayName = "Golden Peppermint Charm",
 		Icon = "🍬",
-		Description = "Grants +25% bonus Candy Canes at the end of every completed Neighborhood delivery round! (Stacks with VIP)",
+		Description = "Grants bonus Candy Canes at the end of every round! Upgrade up to Lv.5 (+35% Candy Canes, stacks with VIP).",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 500,
-		RequiredLevel = 2,
+		PriceCandyCanes = 550,
+		RequiredLevel = 6,
 		AccentColor = Color3.fromRGB(255, 115, 145),
-		CandyCaneMultiplier = 1.25,
+		CandyCaneMultiplier = 1.10,
+		MaxLevel = 5,
+		Levels = {
+			{ Level = 1, UpgradeCost = 0, RequiredPlayerLevel = 6, Summary = "+10% Round Candy Canes", CandyCaneMultiplier = 1.10 },
+			{ Level = 2, UpgradeCost = 240, RequiredPlayerLevel = 7, Summary = "+15% Round Candy Canes", CandyCaneMultiplier = 1.15 },
+			{ Level = 3, UpgradeCost = 380, RequiredPlayerLevel = 9, Summary = "+20% Round Candy Canes", CandyCaneMultiplier = 1.20 },
+			{ Level = 4, UpgradeCost = 550, RequiredPlayerLevel = 10, Summary = "+25% Round Candy Canes", CandyCaneMultiplier = 1.25 },
+			{ Level = 5, UpgradeCost = 780, RequiredPlayerLevel = 14, Summary = "+35% Round Candy Canes", CandyCaneMultiplier = 1.35 },
+		},
 	} :: Types.ShopItemDefinition,
 
 	BiscuitWhisperer = {
@@ -206,12 +238,20 @@ ShopConfig.Perks = {
 		Category = "Perk",
 		DisplayName = "Biscuit Whisperer",
 		Icon = "🦴",
-		Description = "Cuts Barking Guard Dog detection radius in half (-50%) so you can slip right past front yards!",
+		Description = "Shrinks Barking Guard Dog detection radius so you can slip past front yards! Upgrade up to Lv.5 (-65% radius).",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 550,
-		RequiredLevel = 3,
+		PriceCandyCanes = 650,
+		RequiredLevel = 8,
 		AccentColor = Color3.fromRGB(235, 175, 95),
-		GuardDogRadiusMultiplier = 0.5,
+		GuardDogRadiusMultiplier = 0.80,
+		MaxLevel = 5,
+		Levels = {
+			{ Level = 1, UpgradeCost = 0, RequiredPlayerLevel = 8, Summary = "-20% Guard Dog Radius", GuardDogRadiusMultiplier = 0.80 },
+			{ Level = 2, UpgradeCost = 260, RequiredPlayerLevel = 9, Summary = "-30% Guard Dog Radius", GuardDogRadiusMultiplier = 0.70 },
+			{ Level = 3, UpgradeCost = 420, RequiredPlayerLevel = 10, Summary = "-40% Guard Dog Radius", GuardDogRadiusMultiplier = 0.60 },
+			{ Level = 4, UpgradeCost = 600, RequiredPlayerLevel = 11, Summary = "-50% Guard Dog Radius", GuardDogRadiusMultiplier = 0.50 },
+			{ Level = 5, UpgradeCost = 850, RequiredPlayerLevel = 14, Summary = "-65% Guard Dog Radius", GuardDogRadiusMultiplier = 0.35 },
+		},
 	} :: Types.ShopItemDefinition,
 
 	-- Robux-Only Premium Skills & Perks
@@ -284,7 +324,7 @@ ShopConfig.Toys = {
 		Icon = "⛄",
 		Description = "Equip in the Hub and click to launch physics snowballs that burst into frosty particles!",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 120,
+		PriceCandyCanes = 150,
 		RequiredLevel = 1,
 		AccentColor = Color3.fromRGB(125, 220, 255),
 	} :: Types.ShopItemDefinition,
@@ -296,8 +336,8 @@ ShopConfig.Toys = {
 		Icon = "☕",
 		Description = "Take a warm sip in the Hub for a 6-second Peppermint Sugar Rush speed & jump boost!",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 180,
-		RequiredLevel = 1,
+		PriceCandyCanes = 250,
+		RequiredLevel = 2,
 		AccentColor = Color3.fromRGB(215, 140, 85),
 	} :: Types.ShopItemDefinition,
 
@@ -308,8 +348,8 @@ ShopConfig.Toys = {
 		Icon = "✨",
 		Description = "Wave a dazzling holiday wand that showers golden fireworks and festive sparkles around you!",
 		Currency = "CandyCanes",
-		PriceCandyCanes = 260,
-		RequiredLevel = 1,
+		PriceCandyCanes = 350,
+		RequiredLevel = 4,
 		AccentColor = Color3.fromRGB(255, 215, 75),
 	} :: Types.ShopItemDefinition,
 }
@@ -367,6 +407,15 @@ function ShopConfig.GetItem(category: Types.ShopCategory, itemId: string): Types
 		return ShopConfig.Consumables[itemId]
 	end
 	return nil
+end
+
+function ShopConfig.GetPerkLevelData(perkId: string, level: number): Types.PerkLevelDefinition?
+	local perkDef = ShopConfig.Perks[perkId]
+	if not perkDef or not perkDef.Levels or #perkDef.Levels == 0 then
+		return nil
+	end
+	local clamped = math.clamp(math.floor(level), 1, #perkDef.Levels)
+	return perkDef.Levels[clamped]
 end
 
 return ShopConfig

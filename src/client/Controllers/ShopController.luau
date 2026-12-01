@@ -30,7 +30,7 @@ local ShopController = {}
 
 local currentCategory: Types.ShopCategory = "Skin"
 local latestProfile: Types.PlayerProfile = {
-	CandyCanes = 250,
+	CandyCanes = 100,
 	XP = 0,
 	Level = 1,
 	RoundsPlayed = 0,
@@ -40,6 +40,7 @@ local latestProfile: Types.PlayerProfile = {
 	EquippedTitle = "Rookie Elf",
 	EquippedSkin = "Classic Red Coat",
 	OwnedPerks = {},
+	PerkLevels = {},
 	EquippedPerk = "",
 	EquippedPerks = {},
 	OwnedToys = {},
@@ -263,13 +264,14 @@ local function renderRobuxStoreGrid()
 			badgeLbl.Text = prodDef.BadgeText or "Consumable Pack"
 			badgeLbl.Parent = card
 
+			local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
 			local buyBtn = UIComponents.CreateButton({
 				Name = "BuyProdBtn",
-				Text = string.format("💎 %d R$", prodDef.PriceRobux),
+				Text = if isUnlimited then "✨ FREE" else string.format("💎 %d R$", prodDef.PriceRobux),
 				Size = UDim2.new(1, -20, 0, 38),
 				AnchorPoint = Vector2.new(0.5, 1),
 				Position = UDim2.new(0.5, 0, 1, -8),
-				Style = "Gold",
+				Style = if isUnlimited then "Green" else "Gold",
 				TextSize = 15,
 				LipHeight = 4,
 				Parent = card,
@@ -293,8 +295,11 @@ function ShopController:RenderShopItems()
 		return
 	end
 
+	local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
 	local vipTag = if latestProfile.OwnedGamePasses.VIPNorthPolePass then " 👑" else ""
-	balancePillLabel.Text = string.format("🍬 %d%s", latestProfile.CandyCanes, vipTag)
+	balancePillLabel.Text = if isUnlimited
+		then string.format("🍬 ∞%s", vipTag)
+		else string.format("🍬 %d%s", latestProfile.CandyCanes, vipTag)
 
 	for cat, tBtn in pairs(tabButtons) do
 		local isSelected = (cat == currentCategory)
@@ -391,10 +396,18 @@ function ShopController:RenderShopItems()
 		iconLbl.Text = item.Icon
 		iconLbl.Parent = iconStage
 
-		-- Small Corner Tag (Owned count / Level / Robux)
+		local isUpgradeablePerk = (currentCategory == "Perk" and not isRobuxOnly and item.Levels ~= nil and #item.Levels > 0)
+		local perkMaxLevel = if isUpgradeablePerk and item.Levels then (item.MaxLevel or #item.Levels) else 1
+		local perkCurrentLevel = if isUpgradeablePerk and isOwned
+			then math.clamp((latestProfile.PerkLevels and latestProfile.PerkLevels[item.Id]) or 1, 1, perkMaxLevel)
+			else 0
+		local isPerkMaxed = (isUpgradeablePerk and isOwned and perkCurrentLevel >= perkMaxLevel)
+
+		-- Small Corner Tag (Owned count / Perk Level / Required Level / Robux)
 		local tagText = if isConsumableTab
-			then string.format("x%d", consumableCount)
+			then (if isUnlimited then "x∞" else string.format("x%d", consumableCount))
 			elseif isRobuxOnly then "💎"
+			elseif isUpgradeablePerk and isOwned then (if isPerkMaxed then "★ MAX" else string.format("Lv.%d/%d", perkCurrentLevel, perkMaxLevel))
 			elseif item.RequiredLevel > 1 then string.format("Lv.%d", item.RequiredLevel)
 			else ""
 
@@ -404,9 +417,12 @@ function ShopController:RenderShopItems()
 			tag.Size = UDim2.fromOffset(26, 20)
 			tag.AnchorPoint = Vector2.new(1, 0)
 			tag.Position = UDim2.new(1, -4, 0, 4)
-			tag.BackgroundColor3 = if isRobuxOnly then UITheme.Colors.RobuxGreen else UITheme.Colors.Gold
+			tag.BackgroundColor3 = if isRobuxOnly
+				then UITheme.Colors.RobuxGreen
+				elseif isPerkMaxed then UITheme.Colors.HeaderGreen
+				else UITheme.Colors.Gold
 			tag.Font = UITheme.Fonts.Display
-			tag.TextColor3 = if isRobuxOnly then UITheme.Colors.TextLight else UITheme.Colors.TextDark
+			tag.TextColor3 = if (isRobuxOnly or isPerkMaxed) then UITheme.Colors.TextLight else UITheme.Colors.TextDark
 			tag.TextSize = 11
 			tag.Text = tagText
 			tag.ZIndex = 3
@@ -431,17 +447,111 @@ function ShopController:RenderShopItems()
 		nameLbl.Text = item.DisplayName
 		nameLbl.Parent = tile
 
-		-- Bottom Chunky Action Button
-		local btnText = ""
-		local btnStyle: UITheme.ButtonStyleName = "Green"
-		local onActivate: (() -> ())? = nil
+		-- Bottom Chunky Action Button(s)
+		if isUpgradeablePerk and isOwned then
+			-- Split bottom bar: Left = Equip/Unequip, Right = Upgrade / Level Lock / MAX
+			local equipText = if isEquipped then "OFF" else "EQUIP"
+			local equipStyle: UITheme.ButtonStyleName = if isEquipped then "Slate" else "Blue"
+			local equipBtn = UIComponents.CreateButton({
+				Name = "EquipBtn",
+				Text = equipText,
+				Size = UDim2.new(0.46, -6, 0, 36),
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, 8, 1, -8),
+				Style = equipStyle,
+				TextSize = 13,
+				LipHeight = 4,
+				Parent = tile,
+			})
+			equipBtn.Button.Activated:Connect(function()
+				if isEquipped then
+					Network.FireServer("ShopAction", "Unequip", currentCategory, item.Id)
+				else
+					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+				end
+			end)
 
-		if isConsumableTab then
-			if isRobuxOnly and item.DevProductKey then
-				btnText = string.format("💎 %d R$", item.PriceRobux or 39)
+			local nextLevelDef = if item.Levels and not isPerkMaxed then item.Levels[perkCurrentLevel + 1] else nil
+			local upgText = "★ MAX"
+			local upgStyle: UITheme.ButtonStyleName = "Slate"
+			local onUpgrade: (() -> ())? = nil
+			if nextLevelDef then
+				if latestProfile.Level < nextLevelDef.RequiredPlayerLevel then
+					upgText = string.format("🔒 Lv.%d", nextLevelDef.RequiredPlayerLevel)
+					upgStyle = "Slate"
+				else
+					upgText = string.format("⬆ 🍬%d", nextLevelDef.UpgradeCost)
+					upgStyle = if latestProfile.CandyCanes >= nextLevelDef.UpgradeCost then "Gold" else "Red"
+					onUpgrade = function()
+						Network.FireServer("ShopAction", "Upgrade", "Perk", item.Id)
+					end
+				end
+			end
+
+			local upgradeBtn = UIComponents.CreateButton({
+				Name = "UpgradeBtn",
+				Text = upgText,
+				Size = UDim2.new(0.54, -10, 0, 36),
+				AnchorPoint = Vector2.new(1, 1),
+				Position = UDim2.new(1, -8, 1, -8),
+				Style = upgStyle,
+				TextSize = 12,
+				LipHeight = 4,
+				Parent = tile,
+			})
+			if onUpgrade then
+				upgradeBtn.Button.Activated:Connect(onUpgrade)
+			end
+		else
+			local btnText = ""
+			local btnStyle: UITheme.ButtonStyleName = "Green"
+			local onActivate: (() -> ())? = nil
+
+			if isConsumableTab then
+				if isUnlimited then
+					btnText = "∞ UNLIMITED"
+					btnStyle = "Green"
+					onActivate = function()
+						Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+					end
+				elseif isRobuxOnly and item.DevProductKey then
+					btnText = string.format("💎 %d R$", item.PriceRobux or 39)
+					btnStyle = "Green"
+					onActivate = function()
+						Network.FireServer("MonetizationAction", "DevProduct", item.DevProductKey)
+					end
+				elseif not meetsLevel then
+					btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
+					btnStyle = "Slate"
+				else
+					btnText = string.format("🍬 %d", item.PriceCandyCanes)
+					btnStyle = if canAfford then "Green" else "Red"
+					onActivate = function()
+						Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+					end
+				end
+			elseif isEquipped then
+				if currentCategory == "Skin" then
+					btnText = "✅ ON"
+					btnStyle = "Slate"
+				else
+					btnText = "✅ UNEQUIP"
+					btnStyle = "Slate"
+					onActivate = function()
+						Network.FireServer("ShopAction", "Unequip", currentCategory, item.Id)
+					end
+				end
+			elseif isOwned then
+				btnText = "EQUIP"
+				btnStyle = "Blue"
+				onActivate = function()
+					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+				end
+			elseif isRobuxOnly and item.GamePassKey then
+				btnText = string.format("💎 %d R$", item.PriceRobux or 199)
 				btnStyle = "Green"
 				onActivate = function()
-					Network.FireServer("MonetizationAction", "DevProduct", item.DevProductKey)
+					Network.FireServer("MonetizationAction", "GamePass", item.GamePassKey)
 				end
 			elseif not meetsLevel then
 				btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
@@ -453,56 +563,73 @@ function ShopController:RenderShopItems()
 					Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
 				end
 			end
-		elseif isEquipped then
-			if currentCategory == "Skin" then
-				btnText = "✅ ON"
-				btnStyle = "Slate"
-			else
-				btnText = "✅ UNEQUIP"
-				btnStyle = "Slate"
-				onActivate = function()
-					Network.FireServer("ShopAction", "Unequip", currentCategory, item.Id)
-				end
-			end
-		elseif isOwned then
-			btnText = "EQUIP"
-			btnStyle = "Blue"
-			onActivate = function()
-				Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
-			end
-		elseif isRobuxOnly and item.GamePassKey then
-			btnText = string.format("💎 %d R$", item.PriceRobux or 199)
-			btnStyle = "Green"
-			onActivate = function()
-				Network.FireServer("MonetizationAction", "GamePass", item.GamePassKey)
-			end
-		elseif not meetsLevel then
-			btnText = string.format("🔒 Lv.%d", item.RequiredLevel)
-			btnStyle = "Slate"
-		else
-			btnText = string.format("🍬 %d", item.PriceCandyCanes)
-			btnStyle = if canAfford then "Green" else "Red"
-			onActivate = function()
-				Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
-			end
-		end
 
-		local actionBtn = UIComponents.CreateButton({
-			Name = "ActionBtn",
-			Text = btnText,
-			Size = UDim2.new(1, -16, 0, 36),
-			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -8),
-			Style = btnStyle,
-			TextSize = 14,
-			LipHeight = 4,
-			Parent = tile,
-		})
-		if onActivate then
-			actionBtn.Button.Activated:Connect(onActivate)
+			local actionBtn = UIComponents.CreateButton({
+				Name = "ActionBtn",
+				Text = btnText,
+				Size = UDim2.new(1, -16, 0, 36),
+				AnchorPoint = Vector2.new(0.5, 1),
+				Position = UDim2.new(0.5, 0, 1, -8),
+				Style = btnStyle,
+				TextSize = 14,
+				LipHeight = 4,
+				Parent = tile,
+			})
+			if onActivate then
+				actionBtn.Button.Activated:Connect(onActivate)
+			end
 		end
 
 		tile.MouseEnter:Connect(function()
+			if isUpgradeablePerk and item.Levels then
+				if isOwned then
+					local curDef = item.Levels[perkCurrentLevel]
+					local nextDef = if not isPerkMaxed then item.Levels[perkCurrentLevel + 1] else nil
+					if curDef and nextDef then
+						setInfoText(
+							string.format(
+								"%s %s (Lv.%d/%d: %s) → Next Lv.%d: %s (%d 🍬, Req Lv.%d)",
+								item.Icon,
+								item.DisplayName,
+								perkCurrentLevel,
+								perkMaxLevel,
+								curDef.Summary,
+								nextDef.Level,
+								nextDef.Summary,
+								nextDef.UpgradeCost,
+								nextDef.RequiredPlayerLevel
+							)
+						)
+						return
+					elseif curDef then
+						setInfoText(
+							string.format(
+								"%s %s (MAX Lv.%d: %s) — %s",
+								item.Icon,
+								item.DisplayName,
+								perkMaxLevel,
+								curDef.Summary,
+								item.Description
+							)
+						)
+						return
+					end
+				else
+					local lv1 = item.Levels[1]
+					if lv1 then
+						setInfoText(
+							string.format(
+								"%s %s (Lv.1: %s) — %s",
+								item.Icon,
+								item.DisplayName,
+								lv1.Summary,
+								item.Description
+							)
+						)
+						return
+					end
+				end
+			end
 			setInfoText(string.format("%s %s — %s", item.Icon, item.DisplayName, item.Description))
 		end)
 	end

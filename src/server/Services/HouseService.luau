@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 local DataService = require(script.Parent.DataService)
 
 local DOOR_MAX_DISTANCE = 14
@@ -228,8 +229,13 @@ local function toggleDoorState(matchId: string, doorRuntime: DoorRuntime, player
 	if onHouseNoiseCallback then
 		local actionVerb = if nextOpen then "creaked open a door" else "slammed a door shut"
 		local doorNoise = GameConfig.Noise.DoorToggleNoise
-		if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
-			doorNoise = math.max(1, math.floor(doorNoise * 0.5))
+		local slippersLevel = DataService:GetPerkLevel(player, "SoftSnowSlippers")
+		if slippersLevel > 0 then
+			local levelData = ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
+			local mult = if levelData and levelData.DoorChimneyNoiseMultiplier
+				then levelData.DoorChimneyNoiseMultiplier
+				else 0.75
+			doorNoise = math.max(1, math.floor(doorNoise * mult))
 		end
 		onHouseNoiseCallback(
 			matchId,
@@ -417,8 +423,13 @@ local function wireChimneyDrop(matchId: string, runtime: MatchHouseRuntime, hous
 
 		if onHouseNoiseCallback then
 			local chimneyNoise = GameConfig.Noise.ChimneyDropNoise
-			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
-				chimneyNoise = math.max(1, math.floor(chimneyNoise * 0.5))
+			local slippersLevel = DataService:GetPerkLevel(player, "SoftSnowSlippers")
+			if slippersLevel > 0 then
+				local levelData = ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
+				local mult = if levelData and levelData.DoorChimneyNoiseMultiplier
+					then levelData.DoorChimneyNoiseMultiplier
+					else 0.75
+				chimneyNoise = math.max(1, math.floor(chimneyNoise * mult))
 			end
 			onHouseNoiseCallback(
 				matchId,
@@ -480,8 +491,13 @@ local function wireFireplaceEscape(matchId: string, runtime: MatchHouseRuntime, 
 
 		if onHouseNoiseCallback then
 			local escapeNoise = GameConfig.Noise.ChimneyEscapeNoise
-			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
-				escapeNoise = math.max(1, math.floor(escapeNoise * 0.5))
+			local slippersLevel = DataService:GetPerkLevel(player, "SoftSnowSlippers")
+			if slippersLevel > 0 then
+				local levelData = ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
+				local mult = if levelData and levelData.DoorChimneyNoiseMultiplier
+					then levelData.DoorChimneyNoiseMultiplier
+					else 0.75
+				escapeNoise = math.max(1, math.floor(escapeNoise * mult))
 			end
 			onHouseNoiseCallback(
 				matchId,
@@ -584,8 +600,13 @@ function HouseService:Init()
 
 		if onHouseNoiseCallback then
 			local missNoise = GameConfig.Noise.DoorLockpickMissNoise
-			if DataService:HasEquippedPerk(player, "SoftSnowSlippers") then
-				missNoise = math.max(1, math.floor(missNoise * 0.5))
+			local slippersLevel = DataService:GetPerkLevel(player, "SoftSnowSlippers")
+			if slippersLevel > 0 then
+				local levelData = ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
+				local mult = if levelData and levelData.DoorChimneyNoiseMultiplier
+					then levelData.DoorChimneyNoiseMultiplier
+					else 0.75
+				missNoise = math.max(1, math.floor(missNoise * mult))
 			end
 			onHouseNoiseCallback(
 				session.MatchId,

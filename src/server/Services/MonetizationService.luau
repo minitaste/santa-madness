@@ -153,6 +153,8 @@ function MonetizationService:HandleMonetizationAction(player: Player, kind: any,
 		return
 	end
 
+	local isUnlimited = DataService:IsUnlimitedPlayer(player)
+
 	if kind == "GamePass" then
 		local passDef = (MonetizationConfig.GamePasses :: any)[key] :: Types.GamePassDefinition?
 		if not passDef then
@@ -164,7 +166,9 @@ function MonetizationService:HandleMonetizationAction(player: Player, kind: any,
 			return
 		end
 
-		if passDef.AssetId > 0 then
+		if isUnlimited then
+			grantGamePassToPlayer(player, passDef, false)
+		elseif passDef.AssetId > 0 then
 			pcall(function()
 				MarketplaceService:PromptGamePassPurchase(player, passDef.AssetId)
 			end)
@@ -203,7 +207,12 @@ function MonetizationService:HandleMonetizationAction(player: Player, kind: any,
 			end
 		end
 
-		if prodDef.AssetId > 0 then
+		if isUnlimited then
+			local granted = grantDevProductToPlayer(player, prodDef)
+			if not granted then
+				Network.FireClient("MonetizationFeedback", player, false, "Could not apply boost right now.")
+			end
+		elseif prodDef.AssetId > 0 then
 			pcall(function()
 				MarketplaceService:PromptProductPurchase(player, prodDef.AssetId)
 			end)

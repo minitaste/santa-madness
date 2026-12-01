@@ -256,6 +256,23 @@ export type GamePassKey =
 	| "DualPerkHarness"
 	| "VIPNorthPolePass"
 	| "AuroraCrystalSkin"
+	| "CandyCaneMonarchSkin"
+	| "CyberSantaSkin"
+	| "ShadowPhantomSkin"
+	| "InfernoChimneySkin"
+
+export type OutfitStyleId =
+	"ClassicRedCoat"
+	| "TacticalStealthElf"
+	| "GingerbreadCommando"
+	| "GoldenSleighCaptain"
+	| "FrostbiteKrampus"
+	| "AuroraCrystal"
+	| "CandyCaneMonarch"
+	| "CyberSanta2099"
+	| "ShadowGrinchPhantom"
+	| "InfernoChimneyDemon"
+	| "CelestialStarlight"
 
 export type DevProductKey =
 	"CandyPack_Small"
@@ -331,12 +348,18 @@ export type ShopItemDefinition = {
 	MaxLevel: number?,
 	Levels: { PerkLevelDefinition }?,
 	-- Skin 3D visual properties
+	OutfitStyle: OutfitStyleId?,
 	TorsoColor: Color3?,
+	SecondaryColor: Color3?,
 	TrimColor: Color3?,
 	HatColor: Color3?,
+	BootColor: Color3?,
 	HasAura: boolean?,
 	AuraColor: Color3?,
 	IsPrismaticAura: boolean?,
+	HasTrail: boolean?,
+	TrailColor: Color3?,
+	LightColor: Color3?,
 	-- Perk modifiers
 	WalkSpeedBonus: number?,
 	DisguiseRevealMultiplier: number?,

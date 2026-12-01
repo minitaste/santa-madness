@@ -64,7 +64,9 @@ local function getBaseWalkSpeed(profile: Types.PlayerProfile): number
 		bonus += 6
 	end
 	if hasEntry(profile.EquippedPerks, "TurboElfBoots") then
-		bonus += 4
+		local bootsLevel = math.max(1, profile.PerkLevels.TurboElfBoots or 1)
+		local levelData = ShopConfig.GetPerkLevelData("TurboElfBoots", bootsLevel)
+		bonus += if levelData and levelData.WalkSpeedBonus then levelData.WalkSpeedBonus else 2
 	end
 	return math.min(GameConfig.Movement.MaxWalkSpeed, GameConfig.Movement.BaseWalkSpeed + bonus)
 end
@@ -403,6 +405,65 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 		return
 	end
 
+	if action == "Upgrade" then
+		if category ~= "Perk" then
+			return
+		end
+		local itemDef = ShopConfig.GetItem("Perk", itemId)
+		if not itemDef or itemDef.Currency == "Robux" or not itemDef.Levels then
+			return
+		end
+		if not hasEntry(profile.OwnedPerks, itemId) then
+			Network.FireClient("ShopFeedback", player, false, "Unlock this perk before upgrading it!")
+			return
+		end
+
+		local maxLevel = itemDef.MaxLevel or #itemDef.Levels
+		local currentLevel = math.max(1, profile.PerkLevels[itemId] or 1)
+		if currentLevel >= maxLevel then
+			Network.FireClient("ShopFeedback", player, false, "⭐ This perk is already at MAX level!")
+			return
+		end
+
+		local nextLevel = currentLevel + 1
+		local nextLevelDef = itemDef.Levels[nextLevel]
+		if not nextLevelDef then
+			return
+		end
+
+		if profile.Level < nextLevelDef.RequiredPlayerLevel then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				false,
+				string.format("Requires Squad Level %d to upgrade to Lv.%d!", nextLevelDef.RequiredPlayerLevel, nextLevel)
+			)
+			return
+		end
+		if profile.CandyCanes < nextLevelDef.UpgradeCost then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				false,
+				string.format("Need %d 🍬 Candy Canes to upgrade!", nextLevelDef.UpgradeCost)
+			)
+			return
+		end
+
+		profile.CandyCanes -= nextLevelDef.UpgradeCost
+		profile.PerkLevels[itemId] = nextLevel
+		DataService:SyncProfile(player)
+		self:ApplyLoadoutToPlayer(player)
+
+		Network.FireClient(
+			"ShopFeedback",
+			player,
+			true,
+			string.format("⬆️ Upgraded %s %s to Lv.%d/%d! (%s)", itemDef.Icon, itemDef.DisplayName, nextLevel, maxLevel, nextLevelDef.Summary)
+		)
+		return
+	end
+
 	if action ~= "BuyOrEquip" then
 		return
 	end
@@ -416,6 +477,15 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 
 	-- Stackable Consumable purchase flow (can be bought repeatedly with Candy Canes unless Robux-only)
 	if category == "Consumable" then
+		if DataService:IsUnlimitedPlayer(player) then
+			Network.FireClient(
+				"ShopFeedback",
+				player,
+				true,
+				string.format("∞ You already have unlimited %s %s!", itemDef.Icon, itemDef.DisplayName)
+			)
+			return
+		end
 		if isRobuxOnly then
 			Network.FireClient(
 				"ShopFeedback",
@@ -496,6 +566,9 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 
 		profile.CandyCanes -= itemDef.PriceCandyCanes
 		table.insert(ownedList, itemId)
+		if category == "Perk" and itemDef.Levels then
+			profile.PerkLevels[itemId] = math.max(1, profile.PerkLevels[itemId] or 1)
+		end
 	end
 
 	if category == "Skin" then

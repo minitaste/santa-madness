@@ -60,7 +60,7 @@ GameConfig.Difficulties = {
 		DisplayName = "Normal (Jingle Jam)",
 		HouseCountBonus = 2, -- 6 unique houses (16 NPCs)
 		TimeLimitSeconds = 270,
-		RewardMultiplier = 1.35,
+		RewardMultiplier = 1.2,
 		DisguiseChance = 0.2,
 		EnableRoamingParents = true,
 		EnableGuardDogs = true,
@@ -76,7 +76,7 @@ GameConfig.Difficulties = {
 		DisplayName = "Hard (Blizzard Blitz)",
 		HouseCountBonus = 4, -- 8 unique houses (21 NPCs)
 		TimeLimitSeconds = 220,
-		RewardMultiplier = 1.85,
+		RewardMultiplier = 1.4,
 		DisguiseChance = 0.4,
 		EnableRoamingParents = true,
 		EnableGuardDogs = true,
@@ -129,38 +129,46 @@ GameConfig.Scoring = {
 	HouseClearedBonusScore = 100,
 	SpeedBonusPerSecondRemaining = 3,
 
-	-- Conversion to Rewards
-	ScorePerCandyCane = 12,
-	ScorePerXP = 4,
-	BaseCompletionCandyCanes = 50,
-	BaseCompletionXP = 120,
+	-- Conversion to Rewards (tuned for >=20 games to unlock all base content, >=40 games to max all perks)
+	ScorePerCandyCane = 55,
+	ScorePerXP = 40,
+	BaseCompletionCandyCanes = 35,
+	BaseCompletionXP = 40,
 }
 
--- Milestone Titles & Skins
+-- Milestone Titles
 GameConfig.TitleMilestones = {
 	{ Title = "Rookie Elf", RequiredXP = 0 },
-	{ Title = "Chimney Specialist", RequiredXP = 300 },
-	{ Title = "Naughty List Enforcer", RequiredXP = 800 },
-	{ Title = "Chief Elf Officer", RequiredXP = 1600 },
-	{ Title = "Supreme Santa Commander", RequiredXP = 3000 },
+	{ Title = "Chimney Specialist", RequiredXP = 600 },
+	{ Title = "Naughty List Enforcer", RequiredXP = 2100 },
+	{ Title = "Chief Elf Officer", RequiredXP = 4500 },
+	{ Title = "Supreme Santa Commander", RequiredXP = 9100 },
 }
 
 GameConfig.ChaosTitles = {
-	{ Title = "Krampus Apprentice", RequiredChaos = 300 },
-	{ Title = "Fruitcake Demolitionist", RequiredChaos = 900 },
-	{ Title = "Lord of Holiday Anarchy", RequiredChaos = 2000 },
+	{ Title = "Krampus Apprentice", RequiredChaos = 600 },
+	{ Title = "Fruitcake Demolitionist", RequiredChaos = 2000 },
+	{ Title = "Lord of Holiday Anarchy", RequiredChaos = 4500 },
 }
 
-GameConfig.SkinMilestones = {
-	{ Skin = "Classic Red Coat", RequiredLevel = 1 },
-	{ Skin = "Tactical Stealth Elf", RequiredLevel = 2 },
-	{ Skin = "Gingerbread Commando", RequiredLevel = 4 },
-	{ Skin = "Golden Sleigh Captain", RequiredLevel = 6 },
-	{ Skin = "Frostbite Krampus Armor", RequiredLevel = 8 },
-}
+-- Triangular XP Curve: Lv1=0, Lv2=100, Lv3=300, Lv4=600, Lv5=1000, Lv10=4500, Lv14=9100
+function GameConfig.GetXPForLevel(level: number): number
+	local clamped = math.max(1, math.floor(level))
+	return 50 * (clamped - 1) * clamped
+end
 
 function GameConfig.GetLevelForXP(xp: number): number
-	return math.max(1, math.floor(math.sqrt(math.max(0, xp) / 100)) + 1)
+	local safeXP = math.max(0, xp)
+	return math.max(1, math.floor((1 + math.sqrt(1 + (8 * safeXP) / 50)) / 2))
+end
+
+function GameConfig.GetLevelProgress(xp: number): (number, number, number)
+	local level = GameConfig.GetLevelForXP(xp)
+	local currentFloor = GameConfig.GetXPForLevel(level)
+	local nextFloor = GameConfig.GetXPForLevel(level + 1)
+	local span = math.max(1, nextFloor - currentFloor)
+	local intoLevel = math.clamp(xp - currentFloor, 0, span)
+	return intoLevel / span, intoLevel, span
 end
 
 return GameConfig

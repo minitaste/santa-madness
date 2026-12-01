@@ -2,7 +2,7 @@
 --[[
 	LobbyController.luau
 	Festive Roblox Lobby & Squad Matchmaking UI:
-	- Compact Bottom Quick-Join Dock (Portal Alpha, Portal Bravo, Tutorial)
+	- Left-Middle Tutorial Button
 	- Visual 2x2 Squad Slot Chips with Ready pills
 	- Compact Segmented Leader Difficulty Pills + Chunky Ready / Launch / Leave controls
 ]]
@@ -32,7 +32,7 @@ local LobbyController = {}
 local partiesByStation: { [string]: Types.PartyState } = {}
 
 local lobbyGui: ScreenGui
-local quickJoinBar: Frame
+local tutorialTactile: UIComponents.TactileButton
 local partyPanel: Frame
 local stationHeaderLabel: TextLabel
 local levelTagLabel: TextLabel
@@ -63,18 +63,18 @@ end
 function LobbyController:RefreshUI()
 	if UIController:IsPlayerInActiveMatch() then
 		partyPanel.Visible = false
-		quickJoinBar.Visible = false
+		tutorialTactile.Container.Visible = false
 		return
 	end
 
 	local myParty = getLocalParty()
 	if not myParty then
 		partyPanel.Visible = false
-		quickJoinBar.Visible = true
+		tutorialTactile.Container.Visible = true
 		return
 	end
 
-	quickJoinBar.Visible = false
+	tutorialTactile.Container.Visible = false
 	partyPanel.Visible = true
 
 	local isLeader = (myParty.LeaderUserId == LocalPlayer.UserId)
@@ -146,57 +146,19 @@ function LobbyController:BuildUI()
 	lobbyGui.IgnoreGuiInset = true
 	lobbyGui.Parent = playerGui
 
-	-- 1. Compact Festive Quick-Join Bottom Dock
-	quickJoinBar = Instance.new("Frame")
-	quickJoinBar.Name = "QuickJoinBar"
-	quickJoinBar.Size = UDim2.fromOffset(472, 58)
-	quickJoinBar.AnchorPoint = Vector2.new(0.5, 1)
-	quickJoinBar.Position = UDim2.new(0.5, 0, 1, -20)
-	quickJoinBar.BackgroundColor3 = UITheme.Colors.PanelBg
-	quickJoinBar.Parent = lobbyGui
-	UIComponents.ApplyCorner(quickJoinBar, 16)
-	UIComponents.ApplyStroke(quickJoinBar, UITheme.Colors.Gold, 3)
-
-	local alphaBtn = UIComponents.CreateButton({
-		Name = "JoinAlphaBtn",
-		Text = "🛷 Portal Alpha",
-		Size = UDim2.new(0.33, -6, 0, 42),
-		Position = UDim2.fromOffset(8, 8),
-		Style = "Green",
-		TextSize = 15,
-		LipHeight = 4,
-		Parent = quickJoinBar,
-	})
-	alphaBtn.Button.Activated:Connect(function()
-		Network.FireServer("PartyAction", "Join", "Station_1")
-	end)
-
-	local bravoBtn = UIComponents.CreateButton({
-		Name = "JoinBravoBtn",
-		Text = "🛷 Portal Bravo",
-		Size = UDim2.new(0.33, -6, 0, 42),
-		Position = UDim2.new(0.33, 6, 0, 8),
-		Style = "Blue",
-		TextSize = 15,
-		LipHeight = 4,
-		Parent = quickJoinBar,
-	})
-	bravoBtn.Button.Activated:Connect(function()
-		Network.FireServer("PartyAction", "Join", "Station_2")
-	end)
-
-	local tutorialBtn = UIComponents.CreateButton({
+	-- 1. Left-Middle Tutorial Button
+	tutorialTactile = UIComponents.CreateButton({
 		Name = "ReplayTutorialBtn",
 		Text = "🎓 Tutorial",
-		Size = UDim2.new(0.32, -8, 0, 42),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 8),
+		Size = UDim2.fromOffset(144, 46),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 18, 0.5, 0),
 		Style = "Gold",
-		TextSize = 15,
+		TextSize = 16,
 		LipHeight = 4,
-		Parent = quickJoinBar,
+		Parent = lobbyGui,
 	})
-	tutorialBtn.Button.Activated:Connect(function()
+	tutorialTactile.Button.Activated:Connect(function()
 		Network.FireServer("TutorialAction", "Replay")
 	end)
 

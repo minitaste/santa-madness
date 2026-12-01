@@ -109,11 +109,11 @@ function ScoreService:CalculateFinalRewards(
 	local accuracyRatio = correctCount / math.max(1, state.TotalNPCs)
 	local chaosRatio = state.WrongActionsCount / totalResolved
 
-	-- Order Multiplier scales up to 2.0x for 100% accurate Naughty/Nice judgments
-	local orderMultiplier = tonumber(string.format("%.2f", 1.0 + (accuracyRatio * 1.0))) or 1.0
+	-- Order Multiplier scales up to 1.50x for 100% accurate Naughty/Nice judgments
+	local orderMultiplier = tonumber(string.format("%.2f", 1.0 + (accuracyRatio * 0.5))) or 1.0
 
-	-- Chaos Multiplier scales up to 2.25x if the squad commits to pure Holiday Anarchy
-	local chaosBonusFromPoints = math.clamp(state.ChaosPoints / 600, 0, 1.25)
+	-- Chaos Multiplier scales up to 1.60x if the squad commits to pure Holiday Anarchy
+	local chaosBonusFromPoints = math.clamp(state.ChaosPoints / 900, 0, 0.6)
 	local chaosMultiplier = tonumber(string.format("%.2f", 1.0 + chaosBonusFromPoints)) or 1.0
 
 	-- Determine Grade

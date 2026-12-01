@@ -21,6 +21,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
+local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuilder"))
 local BusRemovalRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("BusRemovalRigBuilder"))
 
@@ -939,9 +940,15 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 							if root then
 								local delta = root.Position - dogRoot.Position
 								local horizDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
-								local effectiveRadius = if DataService:HasEquippedPerk(plr, "BiscuitWhisperer")
-									then detectionRadius * 0.5
-									else detectionRadius
+								local effectiveRadius = detectionRadius
+								local whispererLevel = DataService:GetPerkLevel(plr, "BiscuitWhisperer")
+								if whispererLevel > 0 then
+									local levelData = ShopConfig.GetPerkLevelData("BiscuitWhisperer", whispererLevel)
+									local mult = if levelData and levelData.GuardDogRadiusMultiplier
+										then levelData.GuardDogRadiusMultiplier
+										else 0.80
+									effectiveRadius = detectionRadius * mult
+								end
 								if horizDist < effectiveRadius and math.abs(delta.Y) < 7 then
 									if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4.0 then
 										cooldowns[plr.UserId] = now
@@ -1596,9 +1603,15 @@ function MatchService:Start()
 				-- Check for indoor sprinting/jumping noise vs passive quiet decay
 				local diffDef = GameConfig.Difficulties[match.Config.Difficulty] or GameConfig.Difficulties.Normal
 				local noisyRunner: Player? = nil
+				local runnerNoiseAmount = GameConfig.Noise.IndoorRunningNoisePerSecond
 				for _, plr in ipairs(match.Players) do
-					local hasQuietSteps = DataService:HasEquippedPerk(plr, "SoftSnowSlippers")
-						or DataService:HasEquippedPerk(plr, "SilentNightCloak")
+					local hasSilentCloak = DataService:HasEquippedPerk(plr, "SilentNightCloak")
+					local slippersLevel = DataService:GetPerkLevel(plr, "SoftSnowSlippers")
+					local slippersData = if slippersLevel > 0
+						then ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
+						else nil
+					local hasQuietSteps = hasSilentCloak
+						or (slippersData ~= nil and slippersData.IndoorFootstepSilent == true)
 					if not hasQuietSteps then
 						local char = plr.Character
 						local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -1610,6 +1623,10 @@ function MatchService:Start()
 								and isPositionInsideAnyHouse(match, root.Position)
 							then
 								noisyRunner = plr
+								local footMult = if slippersData and slippersData.IndoorFootstepNoiseMultiplier
+									then slippersData.IndoorFootstepNoiseMultiplier
+									else 1.0
+								runnerNoiseAmount = math.max(1, math.floor(GameConfig.Noise.IndoorRunningNoisePerSecond * footMult))
 								break
 							end
 						end
@@ -1620,7 +1637,7 @@ function MatchService:Start()
 					self:AddNoise(
 						matchId,
 						noisyRunner,
-						GameConfig.Noise.IndoorRunningNoisePerSecond,
+						runnerNoiseAmount,
 						"🏃 Heavy indoor footsteps by " .. noisyRunner.DisplayName
 					)
 				elseif match.State.NoiseLevel > 0 then
