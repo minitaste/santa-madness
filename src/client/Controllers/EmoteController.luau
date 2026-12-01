@@ -2,13 +2,13 @@
 --[[
 	EmoteController.luau
 	Manages the free emotions system on the client:
-	- Squid Game-style circular radial emote wheel bound to [Q]
+	- Animated Squid Game-style circular radial emote wheel bound to [Q]
 	  * Tap [Q] to toggle wheel open/closed (click a slice or press 1-8)
 	  * Hold [Q] (>= 0.22s), aim cursor at a slice, release [Q] to trigger
-	  * Clickable bottom-right [Q] Emotes HUD pill for discoverability & mobile
-	- Procedural R15 & R6 Motor6D.Transform character animations (with optional AnimationId override)
-	- Overhead comic emotion BillboardGui (cleanly above SquadNameplate) + festive ParticleEmitter
-	- Auto-cancels looping emotes when the local player walks or jumps
+	  * Animated bottom-right [Q] Emotes HUD pill with active pulse & duration bar
+	- Hybrid R15 & R6 character animations delegated to EmoteAnimator
+	- Animated overhead comic emotion BillboardGui + per-emote festive ParticleEmitter
+	- Auto-cancels looping/full-body emotes smoothly when the local player walks or jumps
 ]]
 
 local Players = game:GetService("Players")
@@ -26,8 +26,10 @@ local EmoteConfig = require(Shared:WaitForChild("Config"):WaitForChild("EmoteCon
 
 local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
+local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local EmoteAnimator = require(UtilFolder:WaitForChild("EmoteAnimator"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
 local InteractionController = require(script.Parent:WaitForChild("InteractionController"))
 
@@ -37,30 +39,29 @@ local HOLD_THRESHOLD_SECONDS = 0.22
 local WHEEL_RADIUS_PX = 142
 local CENTER_DEADZONE_PX = 50
 local SLOT_COUNT = #EmoteConfig.Order
+local BUBBLE_BASE_OFFSET = Vector3.new(0, 4.6, 0)
+
+local TWEEN_BACKDROP_IN = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TWEEN_BACKDROP_OUT = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local TWEEN_SLOT_POP_IN = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local TWEEN_ICON_WIGGLE = TweenInfo.new(0.42, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+local TWEEN_HUB_PULSE = TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local TWEEN_POINTER = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TWEEN_HUD_PULSE = TweenInfo.new(0.65, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 
 type WheelSlotUI = {
 	Index: number,
 	EmoteDef: Types.EmoteDefinition,
+	AngleDeg: number,
+	RestOffsetX: number,
+	RestOffsetY: number,
 	Button: TextButton,
 	Scale: UIScale,
 	Stroke: UIStroke,
 	IconLabel: TextLabel,
+	IconScale: UIScale,
 	NameLabel: TextLabel,
-}
-
-type CharacterJoints = {
-	IsR15: boolean,
-	Root: Motor6D?,
-	Waist: Motor6D?,
-	Neck: Motor6D?,
-	RightShoulder: Motor6D?,
-	LeftShoulder: Motor6D?,
-	RightElbow: Motor6D?,
-	LeftElbow: Motor6D?,
-	RightHip: Motor6D?,
-	LeftHip: Motor6D?,
-	RightKnee: Motor6D?,
-	LeftKnee: Motor6D?,
+	IconWiggleTween: Tween?,
 }
 
 type ActiveEmoteVisual = {
@@ -69,10 +70,9 @@ type ActiveEmoteVisual = {
 	Sequence: number,
 	Character: Model,
 	Humanoid: Humanoid,
-	Joints: CharacterJoints,
 	StartedAt: number,
-	AnimTrack: AnimationTrack?,
 	Billboard: BillboardGui?,
+	BillboardScale: UIScale?,
 	Particles: ParticleEmitter?,
 }
 
@@ -80,17 +80,25 @@ local screenGui: ScreenGui
 local wheelBackdrop: TextButton
 local wheelContainer: Frame
 local wheelScale: UIScale
+local pointerPivot: Frame
+local pointerDot: Frame
 local centerHub: TextButton
+local centerHubScale: UIScale
 local centerHubStroke: UIStroke
 local centerIconLabel: TextLabel
 local centerTitleLabel: TextLabel
 local centerSubLabel: TextLabel
 local hudPillButton: TextButton
+local hudPillScale: UIScale
 local hudPillStroke: UIStroke
 local hudPillLabel: TextLabel
+local hudPillProgressFill: Frame
+local hudPillPulseTween: Tween? = nil
+local hudPillProgressTween: Tween? = nil
 
 local wheelSlots: { WheelSlotUI } = {}
 local isWheelOpen = false
+local wheelAnimGen = 0
 local isQHeld = false
 local qHoldStartClock = 0
 local hoveredSlotIndex: number? = nil
@@ -112,206 +120,10 @@ local NUMBER_KEY_TO_INDEX: { [Enum.KeyCode]: number } = {
 }
 
 --------------------------------------------------------------------------------
--- Character Joint Discovery & Procedural R15 / R6 Pose Evaluation
+-- Overhead Emotion Bubble & Per-Emote Festive Particles
 --------------------------------------------------------------------------------
 
-local function findMotor(character: Model, partName: string, motorName: string): Motor6D?
-	local part = character:FindFirstChild(partName)
-	if not part then
-		return nil
-	end
-	local motor = part:FindFirstChild(motorName)
-	if motor and motor:IsA("Motor6D") then
-		return motor
-	end
-	return nil
-end
-
-local function collectJoints(character: Model, humanoid: Humanoid): CharacterJoints
-	local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
-	if isR15 then
-		return {
-			IsR15 = true,
-			Root = findMotor(character, "LowerTorso", "Root"),
-			Waist = findMotor(character, "UpperTorso", "Waist"),
-			Neck = findMotor(character, "Head", "Neck"),
-			RightShoulder = findMotor(character, "RightUpperArm", "RightShoulder"),
-			LeftShoulder = findMotor(character, "LeftUpperArm", "LeftShoulder"),
-			RightElbow = findMotor(character, "RightLowerArm", "RightElbow"),
-			LeftElbow = findMotor(character, "LeftLowerArm", "LeftElbow"),
-			RightHip = findMotor(character, "RightUpperLeg", "RightHip"),
-			LeftHip = findMotor(character, "LeftUpperLeg", "LeftHip"),
-			RightKnee = findMotor(character, "RightLowerLeg", "RightKnee"),
-			LeftKnee = findMotor(character, "LeftLowerLeg", "LeftKnee"),
-		}
-	else
-		return {
-			IsR15 = false,
-			Root = findMotor(character, "HumanoidRootPart", "RootJoint"),
-			Waist = nil,
-			Neck = findMotor(character, "Torso", "Neck"),
-			RightShoulder = findMotor(character, "Torso", "Right Shoulder"),
-			LeftShoulder = findMotor(character, "Torso", "Left Shoulder"),
-			RightElbow = nil,
-			LeftElbow = nil,
-			RightHip = findMotor(character, "Torso", "Right Hip"),
-			LeftHip = findMotor(character, "Torso", "Left Hip"),
-			RightKnee = nil,
-			LeftKnee = nil,
-		}
-	end
-end
-
-local function setMotor(motor: Motor6D?, cf: CFrame)
-	if motor and motor.Parent then
-		motor.Transform = cf
-	end
-end
-
-local function resetJoints(joints: CharacterJoints)
-	setMotor(joints.Root, CFrame.identity)
-	setMotor(joints.Waist, CFrame.identity)
-	setMotor(joints.Neck, CFrame.identity)
-	setMotor(joints.RightShoulder, CFrame.identity)
-	setMotor(joints.LeftShoulder, CFrame.identity)
-	setMotor(joints.RightElbow, CFrame.identity)
-	setMotor(joints.LeftElbow, CFrame.identity)
-	setMotor(joints.RightHip, CFrame.identity)
-	setMotor(joints.LeftHip, CFrame.identity)
-	setMotor(joints.RightKnee, CFrame.identity)
-	setMotor(joints.LeftKnee, CFrame.identity)
-end
-
-local function applyProceduralPose(visual: ActiveEmoteVisual, elapsed: number)
-	local j = visual.Joints
-	local id = visual.EmoteDef.Id
-	local s = math.sin
-	local c = math.cos
-	local r = math.rad
-
-	if id == "Wave" then
-		local waveSwing = s(elapsed * 9.5) * r(26)
-		if j.IsR15 then
-			setMotor(j.RightShoulder, CFrame.Angles(r(150), 0, r(18) + waveSwing))
-			setMotor(j.RightElbow, CFrame.Angles(r(28), 0, 0))
-			setMotor(j.Neck, CFrame.Angles(r(4), 0, r(-10) + waveSwing * 0.25))
-		else
-			setMotor(j.RightShoulder, CFrame.Angles(0, 0, r(148) + waveSwing))
-			setMotor(j.Neck, CFrame.Angles(0, 0, r(-10) + waveSwing * 0.2))
-		end
-	elseif id == "SantaDance" then
-		local beat = elapsed * 7.2
-		local sway = s(beat)
-		local bounce = math.abs(s(beat)) * 0.32
-		if j.IsR15 then
-			setMotor(j.Root, CFrame.new(0, bounce, 0) * CFrame.Angles(0, sway * r(18), sway * r(6)))
-			setMotor(j.Waist, CFrame.Angles(r(6), -sway * r(20), sway * r(10)))
-			setMotor(j.Neck, CFrame.Angles(s(beat * 2) * r(8), sway * r(12), -sway * r(8)))
-			setMotor(j.RightShoulder, CFrame.Angles(r(85) + sway * r(55), 0, r(24)))
-			setMotor(j.LeftShoulder, CFrame.Angles(r(85) - sway * r(55), 0, r(-24)))
-			setMotor(j.RightElbow, CFrame.Angles(r(52), 0, 0))
-			setMotor(j.LeftElbow, CFrame.Angles(r(52), 0, 0))
-			setMotor(j.RightHip, CFrame.Angles(sway * r(22), 0, r(5)))
-			setMotor(j.LeftHip, CFrame.Angles(-sway * r(22), 0, r(-5)))
-			setMotor(j.RightKnee, CFrame.Angles(-math.max(0, sway) * r(28), 0, 0))
-			setMotor(j.LeftKnee, CFrame.Angles(-math.max(0, -sway) * r(28), 0, 0))
-		else
-			setMotor(j.Root, CFrame.new(0, bounce, 0) * CFrame.Angles(0, 0, sway * r(18)))
-			setMotor(j.RightShoulder, CFrame.Angles(0, 0, r(85) + sway * r(50)))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, 0, r(-85) + sway * r(50)))
-			setMotor(j.RightHip, CFrame.Angles(0, 0, sway * r(22)))
-			setMotor(j.LeftHip, CFrame.Angles(0, 0, sway * r(22)))
-		end
-	elseif id == "Laugh" then
-		local shake = s(elapsed * 16)
-		local lean = r(-14) + shake * r(6)
-		if j.IsR15 then
-			setMotor(j.Waist, CFrame.Angles(lean, 0, shake * r(4)))
-			setMotor(j.Neck, CFrame.Angles(r(-18) + shake * r(8), 0, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(r(42), 0, r(-18)))
-			setMotor(j.LeftShoulder, CFrame.Angles(r(42), 0, r(18)))
-			setMotor(j.RightElbow, CFrame.Angles(r(75), 0, 0))
-			setMotor(j.LeftElbow, CFrame.Angles(r(75), 0, 0))
-		else
-			setMotor(j.Root, CFrame.Angles(lean, 0, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(0, r(25), r(45) + shake * r(8)))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, r(-25), r(-45) - shake * r(8)))
-		end
-	elseif id == "Cry" then
-		local sob = s(elapsed * 10)
-		if j.IsR15 then
-			setMotor(j.Waist, CFrame.Angles(r(16) + sob * r(4), 0, 0))
-			setMotor(j.Neck, CFrame.Angles(r(26), sob * r(6), 0))
-			setMotor(j.RightShoulder, CFrame.Angles(r(112) + sob * r(6), r(-18), r(-16)))
-			setMotor(j.LeftShoulder, CFrame.Angles(r(112) - sob * r(6), r(18), r(16)))
-			setMotor(j.RightElbow, CFrame.Angles(r(95), 0, 0))
-			setMotor(j.LeftElbow, CFrame.Angles(r(95), 0, 0))
-		else
-			setMotor(j.Root, CFrame.Angles(r(14) + sob * r(4), 0, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(r(25), r(20), r(110) + sob * r(6)))
-			setMotor(j.LeftShoulder, CFrame.Angles(r(25), r(-20), r(-110) - sob * r(6)))
-		end
-	elseif id == "Clap" then
-		local clap = math.abs(s(elapsed * 8.5))
-		local inward = r(26) * (1 - clap)
-		if j.IsR15 then
-			setMotor(j.RightShoulder, CFrame.Angles(r(68), r(-14) - inward, r(-12) - inward * 0.6))
-			setMotor(j.LeftShoulder, CFrame.Angles(r(68), r(14) + inward, r(12) + inward * 0.6))
-			setMotor(j.RightElbow, CFrame.Angles(r(62), 0, 0))
-			setMotor(j.LeftElbow, CFrame.Angles(r(62), 0, 0))
-			setMotor(j.Neck, CFrame.Angles(r(5) - clap * r(6), 0, 0))
-		else
-			setMotor(j.RightShoulder, CFrame.Angles(0, r(28) + inward, r(70)))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, r(-28) - inward, r(-70)))
-		end
-	elseif id == "Flex" then
-		local pulse = s(elapsed * 6.5) * r(8)
-		if j.IsR15 then
-			setMotor(j.Waist, CFrame.Angles(r(-10), 0, 0))
-			setMotor(j.Neck, CFrame.Angles(r(-6), 0, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(r(14), 0, r(88) + pulse))
-			setMotor(j.LeftShoulder, CFrame.Angles(r(14), 0, r(-88) - pulse))
-			setMotor(j.RightElbow, CFrame.Angles(r(105) + pulse, 0, 0))
-			setMotor(j.LeftElbow, CFrame.Angles(r(105) + pulse, 0, 0))
-		else
-			setMotor(j.Root, CFrame.Angles(r(-8), 0, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(0, 0, r(115) + pulse))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, 0, r(-115) - pulse))
-		end
-	elseif id == "Salute" then
-		if j.IsR15 then
-			setMotor(j.Waist, CFrame.Angles(r(-4), 0, 0))
-			setMotor(j.Neck, CFrame.Angles(r(-4), 0, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(r(122), r(-20), r(24)))
-			setMotor(j.RightElbow, CFrame.Angles(r(108), 0, 0))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, 0, r(-6)))
-		else
-			setMotor(j.RightShoulder, CFrame.Angles(0, r(25), r(132)))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, 0, r(-5)))
-		end
-	elseif id == "SnowSpin" then
-		local spinAngle = (elapsed * 6.5) % (math.pi * 2)
-		local hover = (1 + c(elapsed * 8)) * 0.16
-		if j.IsR15 then
-			setMotor(j.Root, CFrame.new(0, hover, 0) * CFrame.Angles(0, spinAngle, 0))
-			setMotor(j.RightShoulder, CFrame.Angles(0, 0, r(82)))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, 0, r(-82)))
-			setMotor(j.RightElbow, CFrame.Angles(r(14), 0, 0))
-			setMotor(j.LeftElbow, CFrame.Angles(r(14), 0, 0))
-			setMotor(j.Neck, CFrame.Angles(r(-10), 0, 0))
-		else
-			setMotor(j.Root, CFrame.new(0, hover, 0) * CFrame.Angles(0, 0, spinAngle))
-			setMotor(j.RightShoulder, CFrame.Angles(0, 0, r(85)))
-			setMotor(j.LeftShoulder, CFrame.Angles(0, 0, r(-85)))
-		end
-	end
-end
-
---------------------------------------------------------------------------------
--- Overhead Emotion Bubble & Festive Particles
---------------------------------------------------------------------------------
-
-local function createEmotionBillboard(head: BasePart, emoteDef: Types.EmoteDefinition): BillboardGui
+local function createEmotionBillboard(head: BasePart, emoteDef: Types.EmoteDefinition): (BillboardGui, UIScale)
 	local existing = head:FindFirstChild("SantaEmoteBubble")
 	if existing then
 		existing:Destroy()
@@ -321,7 +133,7 @@ local function createEmotionBillboard(head: BasePart, emoteDef: Types.EmoteDefin
 	bGui.Name = "SantaEmoteBubble"
 	bGui.Adornee = head
 	bGui.Size = UDim2.fromOffset(210, 56)
-	bGui.StudsOffset = Vector3.new(0, 4.6, 0)
+	bGui.StudsOffset = BUBBLE_BASE_OFFSET
 	bGui.MaxDistance = 85
 	bGui.AlwaysOnTop = false
 	bGui.Parent = head
@@ -366,7 +178,7 @@ local function createEmotionBillboard(head: BasePart, emoteDef: Types.EmoteDefin
 	textLbl.Parent = pill
 	UIComponents.ApplyTextStroke(textLbl, 1.8, UITheme.Colors.Outline)
 
-	return bGui
+	return bGui, scale
 end
 
 local function createEmotionParticles(hrp: BasePart, emoteDef: Types.EmoteDefinition): ParticleEmitter
@@ -381,40 +193,148 @@ local function createEmotionParticles(hrp: BasePart, emoteDef: Types.EmoteDefini
 		ColorSequenceKeypoint.new(0, emoteDef.ParticleColor),
 		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
 	})
-	emitter.LightEmission = 0.75
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.42),
-		NumberSequenceKeypoint.new(0.65, 0.24),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	emitter.Lifetime = NumberRange.new(0.65, 1.15)
-	emitter.Speed = NumberRange.new(2.5, 5.5)
-	emitter.SpreadAngle = Vector2.new(140, 140)
-	emitter.Rate = if emoteDef.IsLooping then 14 else 22
-	emitter.Parent = hrp
-	emitter:Emit(14)
+
+	local style = emoteDef.ParticleStyle
+	if style == "Tears" then
+		emitter.LightEmission = 0.45
+		emitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.28),
+			NumberSequenceKeypoint.new(0.7, 0.22),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		emitter.Lifetime = NumberRange.new(0.65, 1.05)
+		emitter.Speed = NumberRange.new(2.0, 3.8)
+		emitter.SpreadAngle = Vector2.new(55, 55)
+		emitter.Acceleration = Vector3.new(0, -14, 0)
+		emitter.Rate = 18
+		emitter.Parent = hrp
+		emitter:Emit(10)
+	elseif style == "Snow" then
+		emitter.LightEmission = 0.85
+		emitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.36),
+			NumberSequenceKeypoint.new(0.6, 0.28),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		emitter.Lifetime = NumberRange.new(1.1, 1.85)
+		emitter.Speed = NumberRange.new(1.8, 4.2)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Acceleration = Vector3.new(0, -1.6, 0)
+		emitter.Drag = 2.4
+		emitter.RotSpeed = NumberRange.new(-120, 120)
+		emitter.Rate = 22
+		emitter.Parent = hrp
+		emitter:Emit(18)
+	elseif style == "Notes" then
+		emitter.LightEmission = 0.8
+		emitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(0.6, 0.30),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		emitter.Lifetime = NumberRange.new(0.8, 1.35)
+		emitter.Speed = NumberRange.new(2.2, 4.5)
+		emitter.SpreadAngle = Vector2.new(120, 120)
+		emitter.Acceleration = Vector3.new(0, 4.2, 0)
+		emitter.RotSpeed = NumberRange.new(-90, 90)
+		emitter.Rate = 16
+		emitter.Parent = hrp
+		emitter:Emit(16)
+	elseif style == "Burst" then
+		emitter.LightEmission = 0.85
+		emitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.48),
+			NumberSequenceKeypoint.new(0.55, 0.28),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		emitter.Lifetime = NumberRange.new(0.55, 0.95)
+		emitter.Speed = NumberRange.new(4.2, 7.6)
+		emitter.SpreadAngle = Vector2.new(160, 160)
+		emitter.Drag = 3.0
+		emitter.Rate = if emoteDef.IsLooping then 16 else 24
+		emitter.Parent = hrp
+		emitter:Emit(20)
+	else
+		-- Default "Sparkle"
+		emitter.LightEmission = 0.8
+		emitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(0.65, 0.24),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		emitter.Lifetime = NumberRange.new(0.65, 1.15)
+		emitter.Speed = NumberRange.new(2.5, 5.2)
+		emitter.SpreadAngle = Vector2.new(140, 140)
+		emitter.Acceleration = Vector3.new(0, 1.8, 0)
+		emitter.Rate = if emoteDef.IsLooping then 14 else 22
+		emitter.Parent = hrp
+		emitter:Emit(14)
+	end
 
 	return emitter
 end
 
 --------------------------------------------------------------------------------
--- Active Emote Lifecycle Management
+-- Active Emote Lifecycle & HUD Pill Feedback
 --------------------------------------------------------------------------------
 
+local function stopHudPillTweens()
+	if hudPillPulseTween then
+		hudPillPulseTween:Cancel()
+		hudPillPulseTween = nil
+	end
+	if hudPillProgressTween then
+		hudPillProgressTween:Cancel()
+		hudPillProgressTween = nil
+	end
+end
+
 local function refreshHudPillState()
-	if not hudPillStroke or not hudPillLabel then
+	if not hudPillStroke or not hudPillLabel or not hudPillProgressFill then
 		return
 	end
+	stopHudPillTweens()
+
 	local localActive = activeVisuals[LocalPlayer.UserId]
 	if localActive then
-		hudPillStroke.Color = localActive.EmoteDef.AccentColor
-		hudPillLabel.Text = string.format("%s %s", localActive.EmoteDef.Icon, localActive.EmoteDef.DisplayName)
-		hudPillLabel.TextColor3 = localActive.EmoteDef.AccentColor
+		local def = localActive.EmoteDef
+		hudPillStroke.Color = def.AccentColor
+		hudPillStroke.Thickness = 2.5
+		hudPillLabel.Text = string.format("%s %s", def.Icon, def.DisplayName)
+		hudPillLabel.TextColor3 = def.AccentColor
+
+		hudPillPulseTween = TweenService:Create(hudPillStroke, TWEEN_HUD_PULSE, { Thickness = 3.6 })
+		hudPillPulseTween:Play()
+
+		hudPillProgressFill.BackgroundColor3 = def.AccentColor
+		hudPillProgressFill.Visible = true
+		hudPillProgressFill.Size = UDim2.fromScale(1, 1)
+
+		if not def.IsLooping and def.DurationSeconds > 0 then
+			local remaining = math.max(0.05, def.DurationSeconds - (os.clock() - localActive.StartedAt))
+			hudPillProgressTween = TweenService:Create(
+				hudPillProgressFill,
+				TweenInfo.new(remaining, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+				{ Size = UDim2.fromScale(0, 1) }
+			)
+			hudPillProgressTween:Play()
+		end
 	else
 		hudPillStroke.Color = UITheme.Colors.Gold
+		hudPillStroke.Thickness = 2.5
 		hudPillLabel.Text = "😄 Emotes"
 		hudPillLabel.TextColor3 = UITheme.Colors.GoldLight
+		hudPillProgressFill.Visible = false
+		hudPillProgressFill.Size = UDim2.fromScale(0, 1)
 	end
+end
+
+local function pulseHudPillKeyPress()
+	if not hudPillScale then
+		return
+	end
+	hudPillScale.Scale = 0.93
+	TweenService:Create(hudPillScale, UITheme.Tweens.Quick, { Scale = 1 }):Play()
 end
 
 local function ensureSteppedLoop()
@@ -423,60 +343,74 @@ local function ensureSteppedLoop()
 	end
 	steppedConn = RunService.Stepped:Connect(function()
 		local now = os.clock()
-		local anyActive = false
+		local anyVisualActive = false
 
 		for userId, visual in pairs(activeVisuals) do
 			if not visual.Character.Parent or not visual.Humanoid.Parent or visual.Humanoid.Health <= 0 then
-				EmoteController:StopVisualForUser(userId)
+				EmoteController:StopVisualForUser(userId, true)
 			else
-				anyActive = true
+				anyVisualActive = true
+				local elapsed = now - visual.StartedAt
+
+				-- Gentle float on overhead emotion bubble
+				if visual.Billboard and visual.Billboard.Parent then
+					local bob = math.sin(elapsed * 3.6) * 0.14
+					visual.Billboard.StudsOffset = BUBBLE_BASE_OFFSET + Vector3.new(0, bob, 0)
+				end
 
 				-- Auto-cancel local player's emote on movement/jump when configured
 				if userId == LocalPlayer.UserId and visual.EmoteDef.CancelOnMove then
 					local moving = visual.Humanoid.MoveDirection.Magnitude > 0.1 or visual.Humanoid.Jump
-					if moving and (now - visual.StartedAt) > 0.2 and (now - lastLocalStopRequestClock) > 0.25 then
+					if moving and elapsed > 0.2 and (now - lastLocalStopRequestClock) > 0.25 then
 						lastLocalStopRequestClock = now
 						Network.FireServer("StopEmote")
 					end
 				end
-
-				-- Apply procedural Motor6D pose if no AnimationTrack is active
-				if not visual.AnimTrack then
-					applyProceduralPose(visual, now - visual.StartedAt)
-				end
 			end
 		end
 
-		if not anyActive and steppedConn then
+		-- Step hybrid character animations (active + smooth blend-out sessions)
+		EmoteAnimator.Step()
+
+		if not anyVisualActive and not EmoteAnimator.HasActiveOrFading() and steppedConn then
 			steppedConn:Disconnect()
 			steppedConn = nil
 		end
 	end)
 end
 
-function EmoteController:StopVisualForUser(userId: number)
+function EmoteController:StopVisualForUser(userId: number, immediate: boolean?)
 	local visual = activeVisuals[userId]
 	if not visual then
+		EmoteAnimator.Stop(userId, immediate)
 		return
 	end
 	activeVisuals[userId] = nil
 
-	if visual.AnimTrack then
-		pcall(function()
-			visual.AnimTrack:Stop(0.18)
-			visual.AnimTrack:Destroy()
-		end)
+	EmoteAnimator.Stop(userId, immediate)
+	if EmoteAnimator.HasActiveOrFading() then
+		ensureSteppedLoop()
 	end
-
-	resetJoints(visual.Joints)
 
 	if visual.Billboard and visual.Billboard.Parent then
-		visual.Billboard:Destroy()
+		local bGui = visual.Billboard
+		local bScale = visual.BillboardScale
+		if not immediate and bScale and bScale.Parent then
+			TweenService:Create(bScale, UITheme.Tweens.PopOut, { Scale = 0.2 }):Play()
+			task.delay(0.15, function()
+				if bGui and bGui.Parent then
+					bGui:Destroy()
+				end
+			end)
+		else
+			bGui:Destroy()
+		end
 	end
+
 	if visual.Particles and visual.Particles.Parent then
 		visual.Particles.Enabled = false
 		local emitter = visual.Particles
-		task.delay(1.2, function()
+		task.delay(1.4, function()
 			if emitter and emitter.Parent then
 				emitter:Destroy()
 			end
@@ -485,6 +419,9 @@ function EmoteController:StopVisualForUser(userId: number)
 
 	if userId == LocalPlayer.UserId then
 		refreshHudPillState()
+		if isWheelOpen then
+			self:RefreshCenterHub()
+		end
 	end
 end
 
@@ -507,27 +444,15 @@ function EmoteController:StartVisualForUser(userId: number, emoteId: Types.Emote
 	end
 
 	-- Clean up any existing emote on this player first
-	self:StopVisualForUser(userId)
+	self:StopVisualForUser(userId, true)
 
-	-- Optional custom AnimationId support with seamless procedural fallback
-	local animTrack: AnimationTrack? = nil
-	if emoteDef.AnimationId and emoteDef.AnimationId ~= "" then
-		local animator = humanoid:FindFirstChildOfClass("Animator")
-		if animator then
-			local ok, track = pcall(function()
-				local anim = Instance.new("Animation")
-				anim.AnimationId = emoteDef.AnimationId :: string
-				local loaded = animator:LoadAnimation(anim)
-				loaded.Priority = Enum.AnimationPriority.Action
-				loaded.Looped = emoteDef.IsLooping
-				loaded:Play(0.15)
-				anim:Destroy()
-				return loaded
-			end)
-			if ok and track then
-				animTrack = track
-			end
-		end
+	local isLocal = userId == LocalPlayer.UserId
+	EmoteAnimator.Start(userId, character, humanoid, emoteDef, isLocal)
+
+	local billboard: BillboardGui? = nil
+	local billboardScale: UIScale? = nil
+	if head then
+		billboard, billboardScale = createEmotionBillboard(head, emoteDef)
 	end
 
 	local visual: ActiveEmoteVisual = {
@@ -536,28 +461,32 @@ function EmoteController:StartVisualForUser(userId: number, emoteId: Types.Emote
 		Sequence = sequence,
 		Character = character,
 		Humanoid = humanoid,
-		Joints = collectJoints(character, humanoid),
 		StartedAt = os.clock(),
-		AnimTrack = animTrack,
-		Billboard = if head then createEmotionBillboard(head, emoteDef) else nil,
+		Billboard = billboard,
+		BillboardScale = billboardScale,
 		Particles = createEmotionParticles(hrp, emoteDef),
 	}
 
 	activeVisuals[userId] = visual
 	ensureSteppedLoop()
 
-	if userId == LocalPlayer.UserId then
+	if isLocal then
 		refreshHudPillState()
 	end
 end
 
 --------------------------------------------------------------------------------
--- Radial Wheel UI & Interaction (Squid Game-Style on Q)
+-- Radial Wheel UI & Animations (Squid Game-Style on Q)
 --------------------------------------------------------------------------------
 
 local function updateCenterHubPreview(slotIndex: number?)
 	if not centerIconLabel or not centerTitleLabel or not centerSubLabel then
 		return
+	end
+
+	if centerHubScale then
+		centerHubScale.Scale = 0.94
+		TweenService:Create(centerHubScale, TWEEN_HUB_PULSE, { Scale = 1 }):Play()
 	end
 
 	if slotIndex and wheelSlots[slotIndex] then
@@ -586,6 +515,19 @@ local function updateCenterHubPreview(slotIndex: number?)
 	end
 end
 
+function EmoteController:RefreshCenterHub()
+	updateCenterHubPreview(hoveredSlotIndex)
+end
+
+local function stopSlotIconWiggle(slot: WheelSlotUI)
+	if slot.IconWiggleTween then
+		slot.IconWiggleTween:Cancel()
+		slot.IconWiggleTween = nil
+	end
+	TweenService:Create(slot.IconLabel, UITheme.Tweens.Quick, { Rotation = 0 }):Play()
+	TweenService:Create(slot.IconScale, UITheme.Tweens.Quick, { Scale = 1 }):Play()
+end
+
 local function setHoveredSlot(newIndex: number?)
 	if hoveredSlotIndex == newIndex then
 		return
@@ -597,16 +539,34 @@ local function setHoveredSlot(newIndex: number?)
 		prev.Button.BackgroundColor3 = UITheme.Colors.PanelBg
 		prev.Stroke.Color = UITheme.Colors.Outline
 		prev.Stroke.Thickness = 2.5
+		stopSlotIconWiggle(prev)
 	end
 
 	hoveredSlotIndex = newIndex
 
 	if newIndex and wheelSlots[newIndex] then
 		local curr = wheelSlots[newIndex]
-		TweenService:Create(curr.Scale, UITheme.Tweens.Quick, { Scale = 1.14 }):Play()
+		TweenService:Create(curr.Scale, UITheme.Tweens.Quick, { Scale = 1.15 }):Play()
 		curr.Button.BackgroundColor3 = UITheme.Colors.PanelBgLight
 		curr.Stroke.Color = curr.EmoteDef.AccentColor
 		curr.Stroke.Thickness = 3.5
+
+		-- Animated icon bounce + gentle tilt wiggle
+		TweenService:Create(curr.IconScale, UITheme.Tweens.PopIn, { Scale = 1.18 }):Play()
+		curr.IconLabel.Rotation = -9
+		curr.IconWiggleTween = TweenService:Create(curr.IconLabel, TWEEN_ICON_WIGGLE, { Rotation = 9 })
+		curr.IconWiggleTween:Play()
+
+		-- Rotate glowing selection pointer toward the hovered slice
+		if pointerPivot and pointerDot then
+			pointerPivot.Visible = true
+			pointerDot.BackgroundColor3 = curr.EmoteDef.AccentColor
+			TweenService:Create(pointerPivot, TWEEN_POINTER, { Rotation = curr.AngleDeg }):Play()
+		end
+	else
+		if pointerPivot then
+			pointerPivot.Visible = false
+		end
 	end
 
 	updateCenterHubPreview(newIndex)
@@ -651,10 +611,45 @@ function EmoteController:OpenWheel()
 	end
 
 	isWheelOpen = true
+	wheelAnimGen += 1
+	local myGen = wheelAnimGen
 	hoveredSlotIndex = nil
+
 	wheelBackdrop.Visible = true
+	wheelBackdrop.BackgroundTransparency = 1
+	TweenService:Create(wheelBackdrop, TWEEN_BACKDROP_IN, { BackgroundTransparency = 0.62 }):Play()
+
 	wheelScale.Scale = 0.78
 	TweenService:Create(wheelScale, UITheme.Tweens.PopIn, { Scale = 1 }):Play()
+
+	if centerHubScale then
+		centerHubScale.Scale = 0.68
+		TweenService:Create(centerHubScale, UITheme.Tweens.PopIn, { Scale = 1 }):Play()
+	end
+	if pointerPivot then
+		pointerPivot.Visible = false
+	end
+
+	-- Staggered radial pop-in for all 8 emotion slots
+	for i, slot in ipairs(wheelSlots) do
+		stopSlotIconWiggle(slot)
+		slot.Button.BackgroundColor3 = UITheme.Colors.PanelBg
+		slot.Stroke.Color = UITheme.Colors.Outline
+		slot.Stroke.Thickness = 2.5
+		slot.Scale.Scale = 0.55
+		slot.Button.Position = UDim2.new(0.5, math.round(slot.RestOffsetX * 0.78), 0.5, math.round(slot.RestOffsetY * 0.78))
+
+		task.delay((i - 1) * 0.015, function()
+			if wheelAnimGen ~= myGen or not isWheelOpen then
+				return
+			end
+			TweenService:Create(slot.Scale, TWEEN_SLOT_POP_IN, { Scale = 1 }):Play()
+			TweenService:Create(slot.Button, TWEEN_SLOT_POP_IN, {
+				Position = UDim2.new(0.5, slot.RestOffsetX, 0.5, slot.RestOffsetY),
+			}):Play()
+		end)
+	end
+
 	updateCenterHubPreview(nil)
 
 	if not renderConn then
@@ -676,6 +671,8 @@ function EmoteController:CloseWheel()
 		return
 	end
 	isWheelOpen = false
+	wheelAnimGen += 1
+	local myGen = wheelAnimGen
 	setHoveredSlot(nil)
 
 	if renderConn then
@@ -683,9 +680,10 @@ function EmoteController:CloseWheel()
 		renderConn = nil
 	end
 
-	TweenService:Create(wheelScale, UITheme.Tweens.PopOut, { Scale = 0.84 }):Play()
-	task.delay(0.14, function()
-		if not isWheelOpen and wheelBackdrop and wheelBackdrop.Parent then
+	TweenService:Create(wheelBackdrop, TWEEN_BACKDROP_OUT, { BackgroundTransparency = 1 }):Play()
+	TweenService:Create(wheelScale, UITheme.Tweens.PopOut, { Scale = 0.82 }):Play()
+	task.delay(0.15, function()
+		if wheelAnimGen == myGen and not isWheelOpen and wheelBackdrop and wheelBackdrop.Parent then
 			wheelBackdrop.Visible = false
 		end
 	end)
@@ -696,8 +694,14 @@ function EmoteController:TriggerEmoteByIndex(index: number)
 	if not slot then
 		return
 	end
-	self:CloseWheel()
+
+	-- Tactile selection confirmation pop before closing
+	slot.Stroke.Color = Color3.fromRGB(255, 255, 255)
+	slot.Stroke.Thickness = 4
+	TweenService:Create(slot.Scale, UITheme.Tweens.Press, { Scale = 1.24 }):Play()
+
 	Network.FireServer("PlayEmote", slot.EmoteDef.Id)
+	self:CloseWheel()
 end
 
 function EmoteController:BuildUI()
@@ -713,11 +717,12 @@ function EmoteController:BuildUI()
 	-- 1. Bottom-Right Always-Visible [Q] Emotes HUD Pill
 	hudPillButton = Instance.new("TextButton")
 	hudPillButton.Name = "EmotesHudPill"
-	hudPillButton.Size = UDim2.fromOffset(156, 38)
+	hudPillButton.Size = UDim2.fromOffset(162, 40)
 	hudPillButton.AnchorPoint = Vector2.new(1, 1)
 	hudPillButton.Position = UDim2.new(1, -18, 1, -20)
 	hudPillButton.BackgroundColor3 = UITheme.Colors.PanelBg
 	hudPillButton.AutoButtonColor = false
+	hudPillButton.ClipsDescendants = true
 	hudPillButton.Text = ""
 	hudPillButton.Parent = screenGui
 	UIComponents.ApplyCorner(hudPillButton, 12)
@@ -725,9 +730,13 @@ function EmoteController:BuildUI()
 	UIComponents.ApplyGloss(hudPillButton, Color3.fromRGB(255, 255, 255))
 	UIComponents.CreateKeyCap(hudPillButton, "Q")
 
+	hudPillScale = Instance.new("UIScale")
+	hudPillScale.Scale = 1
+	hudPillScale.Parent = hudPillButton
+
 	hudPillLabel = Instance.new("TextLabel")
-	hudPillLabel.Size = UDim2.new(1, -38, 1, 0)
-	hudPillLabel.Position = UDim2.fromOffset(34, 0)
+	hudPillLabel.Size = UDim2.new(1, -40, 1, -4)
+	hudPillLabel.Position = UDim2.fromOffset(36, 0)
 	hudPillLabel.BackgroundTransparency = 1
 	hudPillLabel.Font = UITheme.Fonts.Display
 	hudPillLabel.TextColor3 = UITheme.Colors.GoldLight
@@ -737,6 +746,39 @@ function EmoteController:BuildUI()
 	hudPillLabel.Parent = hudPillButton
 	UIComponents.ApplyTextStroke(hudPillLabel, 1.5, UITheme.Colors.Outline)
 
+	-- Bottom progress bar inside [Q] pill for active emote duration / looping glow
+	local progressTrack = Instance.new("Frame")
+	progressTrack.Name = "ProgressTrack"
+	progressTrack.Size = UDim2.new(1, -12, 0, 4)
+	progressTrack.AnchorPoint = Vector2.new(0.5, 1)
+	progressTrack.Position = UDim2.new(0.5, 0, 1, -3)
+	progressTrack.BackgroundColor3 = UITheme.Colors.PanelDark
+	progressTrack.BackgroundTransparency = 0.4
+	progressTrack.BorderSizePixel = 0
+	progressTrack.Parent = hudPillButton
+	UIComponents.ApplyCorner(progressTrack, 999)
+
+	hudPillProgressFill = Instance.new("Frame")
+	hudPillProgressFill.Name = "ProgressFill"
+	hudPillProgressFill.Size = UDim2.fromScale(0, 1)
+	hudPillProgressFill.BackgroundColor3 = UITheme.Colors.Gold
+	hudPillProgressFill.BorderSizePixel = 0
+	hudPillProgressFill.Visible = false
+	hudPillProgressFill.Parent = progressTrack
+	UIComponents.ApplyCorner(hudPillProgressFill, 999)
+
+	hudPillButton.MouseEnter:Connect(function()
+		TweenService:Create(hudPillScale, UITheme.Tweens.Quick, { Scale = 1.06 }):Play()
+	end)
+	hudPillButton.MouseLeave:Connect(function()
+		TweenService:Create(hudPillScale, UITheme.Tweens.Quick, { Scale = 1 }):Play()
+	end)
+	hudPillButton.MouseButton1Down:Connect(function()
+		TweenService:Create(hudPillScale, UITheme.Tweens.Press, { Scale = 0.94 }):Play()
+	end)
+	hudPillButton.MouseButton1Up:Connect(function()
+		TweenService:Create(hudPillScale, UITheme.Tweens.Quick, { Scale = 1.06 }):Play()
+	end)
 	hudPillButton.Activated:Connect(function()
 		if isWheelOpen then
 			self:CloseWheel()
@@ -750,7 +792,7 @@ function EmoteController:BuildUI()
 	wheelBackdrop.Name = "EmoteWheelBackdrop"
 	wheelBackdrop.Size = UDim2.fromScale(1, 1)
 	wheelBackdrop.BackgroundColor3 = UITheme.Colors.Backdrop
-	wheelBackdrop.BackgroundTransparency = 0.62
+	wheelBackdrop.BackgroundTransparency = 1
 	wheelBackdrop.BorderSizePixel = 0
 	wheelBackdrop.AutoButtonColor = false
 	wheelBackdrop.Text = ""
@@ -788,6 +830,29 @@ function EmoteController:BuildUI()
 	local ringStroke = UIComponents.ApplyStroke(innerRing, UITheme.Colors.TextMuted, 1.5)
 	ringStroke.Transparency = 0.65
 
+	-- Animated radial selection pointer orbiting the inner hub
+	pointerPivot = Instance.new("Frame")
+	pointerPivot.Name = "SelectionPointerPivot"
+	pointerPivot.Size = UDim2.fromOffset(176, 176)
+	pointerPivot.AnchorPoint = Vector2.new(0.5, 0.5)
+	pointerPivot.Position = UDim2.fromScale(0.5, 0.5)
+	pointerPivot.BackgroundTransparency = 1
+	pointerPivot.Visible = false
+	pointerPivot.ZIndex = 3
+	pointerPivot.Parent = wheelContainer
+
+	pointerDot = Instance.new("Frame")
+	pointerDot.Name = "PointerDot"
+	pointerDot.Size = UDim2.fromOffset(16, 16)
+	pointerDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	pointerDot.Position = UDim2.new(0.5, 0, 0, 2)
+	pointerDot.BackgroundColor3 = UITheme.Colors.Gold
+	pointerDot.BorderSizePixel = 0
+	pointerDot.ZIndex = 4
+	pointerDot.Parent = pointerPivot
+	UIComponents.ApplyCorner(pointerDot, 999)
+	UIComponents.ApplyStroke(pointerDot, Color3.fromRGB(255, 255, 255), 2)
+
 	-- Center Hub (Preview / Stop Button)
 	centerHub = Instance.new("TextButton")
 	centerHub.Name = "CenterHub"
@@ -802,6 +867,10 @@ function EmoteController:BuildUI()
 	UIComponents.ApplyCorner(centerHub, 999)
 	centerHubStroke = UIComponents.ApplyStroke(centerHub, UITheme.Colors.Gold, 3)
 	UIComponents.ApplyGloss(centerHub, Color3.fromRGB(255, 255, 255))
+
+	centerHubScale = Instance.new("UIScale")
+	centerHubScale.Scale = 1
+	centerHubScale.Parent = centerHub
 
 	centerIconLabel = Instance.new("TextLabel")
 	centerIconLabel.Size = UDim2.new(1, -12, 0, 40)
@@ -847,7 +916,8 @@ function EmoteController:BuildUI()
 	-- 8 Radial Emote Slots positioned clockwise starting from 12 o'clock (-90°)
 	for i, emoteId in ipairs(EmoteConfig.Order) do
 		local emoteDef = EmoteConfig.Emotes[emoteId]
-		local angleRad = -math.pi * 0.5 + ((i - 1) * ((math.pi * 2) / SLOT_COUNT))
+		local angleDeg = (i - 1) * (360 / SLOT_COUNT)
+		local angleRad = -math.pi * 0.5 + math.rad(angleDeg)
 		local offsetX = math.round(math.cos(angleRad) * WHEEL_RADIUS_PX)
 		local offsetY = math.round(math.sin(angleRad) * WHEEL_RADIUS_PX)
 
@@ -872,14 +942,19 @@ function EmoteController:BuildUI()
 		UIComponents.CreateKeyCap(slotBtn, tostring(i), UDim2.fromOffset(6, 6), Vector2.new(0, 0))
 
 		local iconLbl = Instance.new("TextLabel")
-		iconLbl.Size = UDim2.new(1, -8, 0, 42)
-		iconLbl.Position = UDim2.fromOffset(4, 14)
+		iconLbl.Size = UDim2.fromOffset(48, 44)
+		iconLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+		iconLbl.Position = UDim2.new(0.5, 0, 0, 36)
 		iconLbl.BackgroundTransparency = 1
 		iconLbl.Font = UITheme.Fonts.Display
 		iconLbl.TextSize = 32
 		iconLbl.Text = emoteDef.Icon
 		iconLbl.ZIndex = 4
 		iconLbl.Parent = slotBtn
+
+		local iconScale = Instance.new("UIScale")
+		iconScale.Scale = 1
+		iconScale.Parent = iconLbl
 
 		local nameLbl = Instance.new("TextLabel")
 		nameLbl.Size = UDim2.new(1, -10, 0, 20)
@@ -905,11 +980,16 @@ function EmoteController:BuildUI()
 		table.insert(wheelSlots, {
 			Index = slotIndex,
 			EmoteDef = emoteDef,
+			AngleDeg = angleDeg,
+			RestOffsetX = offsetX,
+			RestOffsetY = offsetY,
 			Button = slotBtn,
 			Scale = slotScale,
 			Stroke = slotStroke,
 			IconLabel = iconLbl,
+			IconScale = iconScale,
 			NameLabel = nameLbl,
+			IconWiggleTween = nil,
 		})
 	end
 end
@@ -935,7 +1015,7 @@ local function watchPlayerCharacters(player: Player)
 		end)
 	end)
 	player.CharacterRemoving:Connect(function()
-		EmoteController:StopVisualForUser(player.UserId)
+		EmoteController:StopVisualForUser(player.UserId, true)
 	end)
 	if player.Character then
 		syncCharacterActiveEmote(player, player.Character)
@@ -950,14 +1030,14 @@ function EmoteController:Init()
 			return
 		end
 		if payload.EmoteId == nil then
-			self:StopVisualForUser(payload.UserId)
+			self:StopVisualForUser(payload.UserId, false)
 		else
 			self:StartVisualForUser(payload.UserId, payload.EmoteId, payload.Sequence or 0)
 		end
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
-		self:StopVisualForUser(player.UserId)
+		self:StopVisualForUser(player.UserId, true)
 	end)
 
 	-- Hybrid [Q] Input: tap to toggle, or hold >= 0.22s & release over a slice
@@ -972,6 +1052,7 @@ function EmoteController:Init()
 
 			isQHeld = true
 			qHoldStartClock = os.clock()
+			pulseHudPillKeyPress()
 
 			if isWheelOpen then
 				self:CloseWheel()

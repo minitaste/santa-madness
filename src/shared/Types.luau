@@ -444,6 +444,15 @@ export type EmoteId =
 	| "Salute"
 	| "SnowSpin"
 
+export type EmoteBodyMask = "FullBody" | "UpperBody"
+
+export type EmoteParticleStyle = "Sparkle" | "Snow" | "Tears" | "Burst" | "Notes"
+
+export type EmoteRigAnimationIds = {
+	R15: string?,
+	R6: string?,
+}
+
 export type EmoteDefinition = {
 	Id: EmoteId,
 	DisplayName: string,
@@ -454,7 +463,13 @@ export type EmoteDefinition = {
 	DurationSeconds: number, -- 0 means looping until cancelled or moved
 	IsLooping: boolean,
 	CancelOnMove: boolean,
-	AnimationId: string?, -- Optional custom Roblox AnimationId override
+	BodyMask: EmoteBodyMask,
+	BlendInSeconds: number,
+	BlendOutSeconds: number,
+	AnimationSpeed: number?,
+	ParticleStyle: EmoteParticleStyle,
+	AnimationId: string?, -- Legacy optional single AnimationId override
+	AnimationIds: EmoteRigAnimationIds?, -- Rig-aware R15/R6 Roblox AnimationId overrides
 }
 
 export type EmoteStatePayload = {

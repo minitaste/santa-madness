@@ -31,6 +31,7 @@ local function clearCharacterEmoteAttributes(character: Model?)
 	if character and character.Parent then
 		character:SetAttribute("ActiveEmoteId", nil)
 		character:SetAttribute("ActiveEmoteSeq", nil)
+		character:SetAttribute("ActiveEmoteStartedAt", nil)
 	end
 end
 
@@ -104,6 +105,7 @@ function EmoteService:HandlePlayEmote(player: Player, rawEmoteId: any)
 	-- Mirror onto Character attributes so newly joined / streamed players see active emotes
 	character:SetAttribute("ActiveEmoteId", emoteDef.Id)
 	character:SetAttribute("ActiveEmoteSeq", seq)
+	character:SetAttribute("ActiveEmoteStartedAt", workspace:GetServerTimeNow())
 
 	local payload: Types.EmoteStatePayload = {
 		UserId = userId,
