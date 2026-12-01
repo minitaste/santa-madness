@@ -349,6 +349,73 @@ function ShopController:RenderShopItems()
 		elseif currentCategory == "Toy" then latestProfile.OwnedToys
 		else {}
 
+	-- Optional "Default Avatar (No Skin)" tile at the start of the Skins tab
+	local extraTileCount = 0
+	if currentCategory == "Skin" then
+		extraTileCount = 1
+		local noSkinActive = (latestProfile.EquippedSkin == "")
+
+		local defaultTile = Instance.new("Frame")
+		defaultTile.Name = "ShopTile_DefaultAvatar"
+		defaultTile.LayoutOrder = 0
+		defaultTile.BackgroundColor3 = if noSkinActive then Color3.fromRGB(224, 248, 232) else UITheme.Colors.CardCream
+		defaultTile.Parent = itemsScroll
+		UIComponents.ApplyCorner(defaultTile, 14)
+		UIComponents.ApplyStroke(
+			defaultTile,
+			if noSkinActive then UITheme.Colors.HeaderGreen else UITheme.Colors.Outline,
+			if noSkinActive then 3 else 2.5
+		)
+
+		local defStage = Instance.new("Frame")
+		defStage.Size = UDim2.new(1, -16, 0, 58)
+		defStage.Position = UDim2.fromOffset(8, 8)
+		defStage.BackgroundColor3 = UITheme.Colors.PanelBg
+		defStage.Parent = defaultTile
+		UIComponents.ApplyCorner(defStage, 10)
+		UIComponents.ApplyStroke(defStage, UITheme.Colors.Outline, 2)
+
+		local defIcon = Instance.new("TextLabel")
+		defIcon.Size = UDim2.fromScale(1, 1)
+		defIcon.BackgroundTransparency = 1
+		defIcon.Font = UITheme.Fonts.Display
+		defIcon.TextSize = 34
+		defIcon.Text = "👤"
+		defIcon.Parent = defStage
+
+		local defName = Instance.new("TextLabel")
+		defName.Size = UDim2.new(1, -12, 0, 32)
+		defName.Position = UDim2.fromOffset(6, 70)
+		defName.BackgroundTransparency = 1
+		defName.Font = UITheme.Fonts.Display
+		defName.TextColor3 = UITheme.Colors.TextDark
+		defName.TextSize = 14
+		defName.TextWrapped = true
+		defName.Text = "Default Avatar"
+		defName.Parent = defaultTile
+
+		local defBtn = UIComponents.CreateButton({
+			Name = "ActionBtn",
+			Text = if noSkinActive then "✅ ACTIVE" else "NO SKIN",
+			Size = UDim2.new(1, -16, 0, 36),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -8),
+			Style = if noSkinActive then "Slate" else "Blue",
+			TextSize = 14,
+			LipHeight = 4,
+			Parent = defaultTile,
+		})
+		if not noSkinActive then
+			defBtn.Button.Activated:Connect(function()
+				Network.FireServer("ShopAction", "Unequip", "Skin", "")
+			end)
+		end
+
+		defaultTile.MouseEnter:Connect(function()
+			setInfoText("👤 Default Avatar — Wear your own Roblox avatar with no 3D outfit overlay.")
+		end)
+	end
+
 	for index, item in ipairs(items) do
 		local isRobuxOnly = (item.Currency == "Robux")
 		local consumableCount = if isConsumableTab and latestProfile.Consumables
@@ -375,7 +442,10 @@ function ShopController:RenderShopItems()
 		UIComponents.ApplyCorner(tile, 14)
 		UIComponents.ApplyStroke(
 			tile,
-			if isEquipped then UITheme.Colors.HeaderGreen else UITheme.Colors.Outline,
+			if isEquipped
+				then UITheme.Colors.HeaderGreen
+				elseif isRobuxOnly and currentCategory == "Skin" then UITheme.Colors.RobuxGreen
+				else UITheme.Colors.Outline,
 			if isEquipped then 3 else 2.5
 		)
 
@@ -396,6 +466,26 @@ function ShopController:RenderShopItems()
 		iconLbl.Text = item.Icon
 		iconLbl.Parent = iconStage
 
+		-- 3-Color Outfit Palette Swatches for Skins
+		if currentCategory == "Skin" and item.TorsoColor then
+			local swatchColors = {
+				item.TorsoColor,
+				item.TrimColor or item.AccentColor,
+				item.SecondaryColor or item.HatColor or item.AccentColor,
+			}
+			for sIdx, sColor in ipairs(swatchColors) do
+				local dot = Instance.new("Frame")
+				dot.Name = "Swatch_" .. tostring(sIdx)
+				dot.Size = UDim2.fromOffset(10, 10)
+				dot.Position = UDim2.new(0, 5 + (sIdx - 1) * 13, 1, -15)
+				dot.BackgroundColor3 = sColor
+				dot.ZIndex = 3
+				dot.Parent = iconStage
+				UIComponents.ApplyCorner(dot, 5)
+				UIComponents.ApplyStroke(dot, UITheme.Colors.Outline, 1)
+			end
+		end
+
 		local isUpgradeablePerk = (currentCategory == "Perk" and not isRobuxOnly and item.Levels ~= nil and #item.Levels > 0)
 		local perkMaxLevel = if isUpgradeablePerk and item.Levels then (item.MaxLevel or #item.Levels) else 1
 		local perkCurrentLevel = if isUpgradeablePerk and isOwned
@@ -406,7 +496,7 @@ function ShopController:RenderShopItems()
 		-- Small Corner Tag (Owned count / Perk Level / Required Level / Robux)
 		local tagText = if isConsumableTab
 			then (if isUnlimited then "x∞" else string.format("x%d", consumableCount))
-			elseif isRobuxOnly then "💎"
+			elseif isRobuxOnly then (if currentCategory == "Skin" then "💎 ROBUX" else "💎")
 			elseif isUpgradeablePerk and isOwned then (if isPerkMaxed then "★ MAX" else string.format("Lv.%d/%d", perkCurrentLevel, perkMaxLevel))
 			elseif item.RequiredLevel > 1 then string.format("Lv.%d", item.RequiredLevel)
 			else ""
@@ -531,15 +621,10 @@ function ShopController:RenderShopItems()
 					end
 				end
 			elseif isEquipped then
-				if currentCategory == "Skin" then
-					btnText = "✅ ON"
-					btnStyle = "Slate"
-				else
-					btnText = "✅ UNEQUIP"
-					btnStyle = "Slate"
-					onActivate = function()
-						Network.FireServer("ShopAction", "Unequip", currentCategory, item.Id)
-					end
+				btnText = "✅ UNEQUIP"
+				btnStyle = "Slate"
+				onActivate = function()
+					Network.FireServer("ShopAction", "Unequip", currentCategory, item.Id)
 				end
 			elseif isOwned then
 				btnText = "EQUIP"
@@ -634,7 +719,7 @@ function ShopController:RenderShopItems()
 		end)
 	end
 
-	local rows = math.ceil(#items / 3)
+	local rows = math.ceil((#items + extraTileCount) / 3)
 	itemsScroll.CanvasSize = UDim2.fromOffset(0, rows * 162 + 12)
 end
 

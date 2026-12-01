@@ -18,6 +18,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
+local OutfitBuilder = require(Shared:WaitForChild("Util"):WaitForChild("OutfitBuilder"))
 
 local DataService = require(script.Parent.DataService)
 
@@ -45,17 +46,6 @@ local function removeEntry(list: { string }, value: string): boolean
 		end
 	end
 	return false
-end
-
-local function weldCosmetic(root: BasePart, part: BasePart, offset: CFrame)
-	part.Anchored = false
-	part.CanCollide = false
-	part.Massless = true
-	part.CFrame = root.CFrame * offset
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = root
-	weld.Part1 = part
-	weld.Parent = part
 end
 
 local function getBaseWalkSpeed(profile: Types.PlayerProfile): number
@@ -264,76 +254,12 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 	cosmeticsFolder.Name = "SantaSquadCosmetics"
 	cosmeticsFolder.Parent = character
 
-	local skinDef = ShopConfig.Skins[profile.EquippedSkin] or ShopConfig.Skins["Classic Red Coat"]
-	local torsoTarget = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or hrp) :: BasePart
+	local skinDef: Types.ShopItemDefinition? = if profile.EquippedSkin ~= ""
+		then ShopConfig.Skins[profile.EquippedSkin]
+		else nil
 
-	-- 3D Festive Coat / Tunic
-	local coat = Instance.new("Part")
-	coat.Name = "FestiveCoatOverlay"
-	coat.Size = Vector3.new(2.15, 2.05, 1.18)
-	coat.Color = skinDef.TorsoColor or Color3.fromRGB(200, 35, 45)
-	coat.Material = Enum.Material.SmoothPlastic
-	coat.Parent = cosmeticsFolder
-	weldCosmetic(torsoTarget, coat, CFrame.new(0, 0, 0))
-
-	-- Fur / Gold Trim Belt
-	local belt = Instance.new("Part")
-	belt.Name = "CoatTrimBelt"
-	belt.Size = Vector3.new(2.22, 0.36, 1.24)
-	belt.Color = skinDef.TrimColor or Color3.fromRGB(245, 248, 255)
-	belt.Material = Enum.Material.SmoothPlastic
-	belt.Parent = cosmeticsFolder
-	weldCosmetic(torsoTarget, belt, CFrame.new(0, -0.55, 0))
-
-	-- Festive Santa / Elf Cap on Head
-	local hatBrim = Instance.new("Part")
-	hatBrim.Name = "FestiveHatBrim"
-	hatBrim.Size = Vector3.new(1.95, 0.35, 1.95)
-	hatBrim.Color = skinDef.TrimColor or Color3.fromRGB(245, 248, 255)
-	hatBrim.Material = Enum.Material.SmoothPlastic
-	hatBrim.Parent = cosmeticsFolder
-	weldCosmetic(head, hatBrim, CFrame.new(0, 0.65, 0))
-
-	local hatCrown = Instance.new("Part")
-	hatCrown.Name = "FestiveHatCrown"
-	hatCrown.Size = Vector3.new(1.65, 1.0, 1.65)
-	hatCrown.Color = skinDef.HatColor or Color3.fromRGB(210, 35, 45)
-	hatCrown.Material = Enum.Material.SmoothPlastic
-	hatCrown.Parent = cosmeticsFolder
-	weldCosmetic(head, hatCrown, CFrame.new(0, 1.25, 0))
-
-	local pomPom = Instance.new("Part")
-	pomPom.Name = "HatPomPom"
-	pomPom.Shape = Enum.PartType.Ball
-	pomPom.Size = Vector3.new(0.6, 0.6, 0.6)
-	pomPom.Color = skinDef.TrimColor or Color3.fromRGB(255, 255, 255)
-	pomPom.Material = Enum.Material.Neon
-	pomPom.Parent = cosmeticsFolder
-	weldCosmetic(head, pomPom, CFrame.new(0, 1.85, 0.25))
-
-	-- Optional High-Tier Particle Aura
-	if skinDef.HasAura then
-		local aura = Instance.new("ParticleEmitter")
-		aura.Name = "SkinAuraEmitter"
-		if skinDef.IsPrismaticAura then
-			aura.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, skinDef.AuraColor or Color3.fromRGB(115, 255, 225)),
-				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 220, 95)),
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(195, 130, 255)),
-			})
-			aura.LightEmission = 0.7
-		else
-			aura.Color = ColorSequence.new(skinDef.AuraColor or skinDef.AccentColor)
-		end
-		aura.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.45),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		aura.Lifetime = NumberRange.new(1.0, 1.6)
-		aura.Rate = 24
-		aura.Speed = NumberRange.new(2, 4)
-		aura.SpreadAngle = Vector2.new(180, 180)
-		aura.Parent = coat
+	if skinDef then
+		OutfitBuilder.BuildOutfit(character, cosmeticsFolder, skinDef)
 	end
 
 	-- Overhead Squad Title & Level Nameplate
@@ -341,18 +267,19 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 	nameplate.Name = "SquadNameplate"
 	nameplate.Adornee = head
 	nameplate.Size = UDim2.fromOffset(240, 50)
-	nameplate.StudsOffset = Vector3.new(0, 2.8, 0)
+	nameplate.StudsOffset = if skinDef then Vector3.new(0, 3.2, 0) else Vector3.new(0, 2.4, 0)
 	nameplate.MaxDistance = 75
 	nameplate.Parent = cosmeticsFolder
 
 	local isVIP = profile.OwnedGamePasses.VIPNorthPolePass == true
 	local vipPrefix = if isVIP then "👑 [VIP] " else "🎖️ "
+	local accentColor = if skinDef then skinDef.AccentColor else Color3.fromRGB(240, 248, 255)
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Size = UDim2.fromScale(1, 0.5)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.FredokaOne
-	titleLbl.TextColor3 = if isVIP then Color3.fromRGB(255, 225, 75) else skinDef.AccentColor
+	titleLbl.TextColor3 = if isVIP then Color3.fromRGB(255, 225, 75) else accentColor
 	titleLbl.TextStrokeTransparency = 0.2
 	titleLbl.TextScaled = true
 	titleLbl.Text = string.format("%s%s • Lv.%d", vipPrefix, profile.EquippedTitle, profile.Level)
@@ -366,7 +293,9 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 	nameLbl.TextColor3 = Color3.fromRGB(240, 248, 255)
 	nameLbl.TextStrokeTransparency = 0.25
 	nameLbl.TextScaled = true
-	nameLbl.Text = string.format("%s (%s)", player.DisplayName, skinDef.DisplayName)
+	nameLbl.Text = if skinDef
+		then string.format("%s (%s)", player.DisplayName, skinDef.DisplayName)
+		else player.DisplayName
 	nameLbl.Parent = nameplate
 
 	-- 3. Provision Hub Fun Toy Tool
@@ -393,7 +322,9 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	local profile = DataService:GetProfile(player)
 
 	if action == "Unequip" then
-		if category == "Perk" then
+		if category == "Skin" then
+			profile.EquippedSkin = ""
+		elseif category == "Perk" then
 			removeEntry(profile.EquippedPerks, itemId)
 			profile.EquippedPerk = profile.EquippedPerks[1] or ""
 		elseif category == "Toy" then
@@ -401,7 +332,8 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 		end
 		DataService:SyncProfile(player)
 		self:ApplyLoadoutToPlayer(player)
-		Network.FireClient("ShopFeedback", player, true, "Item unequipped.")
+		local msg = if category == "Skin" then "Skin removed (using default avatar)." else "Item unequipped."
+		Network.FireClient("ShopFeedback", player, true, msg)
 		return
 	end
 
@@ -688,6 +620,11 @@ end
 function ShopService:Start()
 	local function setupPlayer(player: Player)
 		player.CharacterAdded:Connect(function(character: Model)
+			task.defer(function()
+				self:ApplyLoadoutToCharacter(player, character)
+			end)
+		end)
+		player.CharacterAppearanceLoaded:Connect(function(character: Model)
 			task.defer(function()
 				self:ApplyLoadoutToCharacter(player, character)
 			end)
