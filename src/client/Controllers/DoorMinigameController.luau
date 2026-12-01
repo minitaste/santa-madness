@@ -6,6 +6,7 @@
 	encouraging players to climb exterior ladders and drop down chimneys instead.
 ]]
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -22,6 +23,7 @@ local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
 
 local LocalPlayer = Players.LocalPlayer
+local LOCKPICK_SPACE_ACTION = "SantaSquadDoorLockpickSpace"
 
 type ActiveLockpick = {
 	DoorId: string,
@@ -32,6 +34,8 @@ type ActiveLockpick = {
 	BarValue: number,
 	BarDirection: number,
 	SavedWalkSpeed: number,
+	SavedJumpPower: number,
+	SavedJumpHeight: number,
 	HeartbeatConn: RBXScriptConnection?,
 	IsFinished: boolean,
 }
@@ -52,13 +56,15 @@ local cancelButton: UIComponents.TactileButton
 
 local activeSession: ActiveLockpick? = nil
 
-local function restoreWalkSpeed(savedSpeed: number)
+local function restoreMovement(savedSpeed: number, savedJumpPower: number, savedJumpHeight: number)
 	local character = LocalPlayer.Character
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if humanoid then
 		local baseAttr = LocalPlayer:GetAttribute("BaseWalkSpeed")
 		local fallback = if type(baseAttr) == "number" then baseAttr else GameConfig.Movement.BaseWalkSpeed
 		humanoid.WalkSpeed = if savedSpeed > 0 then savedSpeed else fallback
+		humanoid.JumpPower = if savedJumpPower > 0 then savedJumpPower else 50
+		humanoid.JumpHeight = if savedJumpHeight > 0 then savedJumpHeight else 7.2
 	end
 end
 
@@ -69,13 +75,15 @@ local function closeSession(notifyCancel: boolean)
 	end
 	activeSession = nil
 
+	ContextActionService:UnbindAction(LOCKPICK_SPACE_ACTION)
+
 	if session.HeartbeatConn then
 		session.HeartbeatConn:Disconnect()
 		session.HeartbeatConn = nil
 	end
 
 	panelFrame.Visible = false
-	restoreWalkSpeed(session.SavedWalkSpeed)
+	restoreMovement(session.SavedWalkSpeed, session.SavedJumpPower, session.SavedJumpHeight)
 
 	if notifyCancel and not session.IsFinished then
 		Network.FireServer("DoorMinigameComplete", session.DoorId, false)
@@ -174,7 +182,11 @@ local function beginLockpick(payload: Types.DoorMinigamePayload)
 	local baseAttr = LocalPlayer:GetAttribute("BaseWalkSpeed")
 	local fallbackSpeed = if type(baseAttr) == "number" then baseAttr else GameConfig.Movement.BaseWalkSpeed
 	local savedWalkSpeed = if humanoid.WalkSpeed > 0 then humanoid.WalkSpeed else fallbackSpeed
+	local savedJumpPower = if humanoid.JumpPower > 0 then humanoid.JumpPower else 50
+	local savedJumpHeight = if humanoid.JumpHeight > 0 then humanoid.JumpHeight else 7.2
 	humanoid.WalkSpeed = 0
+	humanoid.JumpPower = 0
+	humanoid.JumpHeight = 0
 
 	local session: ActiveLockpick = {
 		DoorId = payload.DoorId,
@@ -185,10 +197,26 @@ local function beginLockpick(payload: Types.DoorMinigamePayload)
 		BarValue = 0.05,
 		BarDirection = 1,
 		SavedWalkSpeed = savedWalkSpeed,
+		SavedJumpPower = savedJumpPower,
+		SavedJumpHeight = savedJumpHeight,
 		HeartbeatConn = nil,
 		IsFinished = false,
 	}
 	activeSession = session
+
+	-- Sink Space at high priority so pressing Space picks a pin without making the character jump
+	ContextActionService:BindActionAtPriority(
+		LOCKPICK_SPACE_ACTION,
+		function(_actionName: string, inputState: Enum.UserInputState, _inputObject: InputObject)
+			if inputState == Enum.UserInputState.Begin then
+				attemptPickPin()
+			end
+			return Enum.ContextActionResult.Sink
+		end,
+		false,
+		Enum.ContextActionPriority.High.Value + 50,
+		Enum.KeyCode.Space
+	)
 
 	statusLabel.Text = "Stop the pick inside the green zone!"
 	statusLabel.TextColor3 = UITheme.Colors.TextLight
@@ -389,11 +417,7 @@ function DoorMinigameController:Init()
 			closeSession(true)
 			return
 		end
-		if
-			input.KeyCode == Enum.KeyCode.Space
-			or input.KeyCode == Enum.KeyCode.Return
-			or input.KeyCode == Enum.KeyCode.E
-		then
+		if input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.E then
 			attemptPickPin()
 		end
 	end)
