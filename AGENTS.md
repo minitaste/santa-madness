@@ -1,4 +1,4 @@
-# AGENTS.md — Naughty or Nice: Santa Squad
+# AGENTS.md — SANTA MADNESS
 
 Guidelines for AI agents and developers working in this Roblox **Rojo 7+ / Luau** codebase.
 
@@ -6,7 +6,7 @@ Guidelines for AI agents and developers working in this Roblox **Rojo 7+ / Luau*
 
 ## 1. Project Overview & Tech Stack
 
-- **Game:** *Naughty or Nice: Santa Squad* (1–4 player comedic co-op Roblox game).
+- **Game:** *SANTA MADNESS* (1–4 player comedic co-op Roblox game).
 - **Workflow:** Code-first using **Rojo 7+** (`default.project.json`) and **strict Luau** (`--!strict`).
 - **Dependencies:** Zero external Wally packages by design. Use native Roblox APIs and lightweight internal modules (`Network.luau`, deterministic `Init`/`Start` bootstrappers).
 - **Studio Playability:** Every feature should remain playable out-of-the-box in Roblox Studio via procedural fallbacks in `WorldBuilder.luau` and in-memory DataStore fallbacks in `DataService.luau`.

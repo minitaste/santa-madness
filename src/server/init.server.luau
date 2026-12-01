@@ -1,7 +1,7 @@
 --!strict
 --[[
 	init.server.luau
-	Server bootstrapper for "Naughty or Nice: Santa Squad".
+	Server bootstrapper for "SANTA MADNESS".
 	Initializes the Network registry and runs all Services in deterministic lifecycle order.
 ]]
 

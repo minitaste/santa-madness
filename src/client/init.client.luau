@@ -1,7 +1,7 @@
 --!strict
 --[[
 	init.client.luau
-	Client bootstrapper for "Naughty or Nice: Santa Squad".
+	Client bootstrapper for "SANTA MADNESS".
 	Initializes the Network registry and runs all Client Controllers in deterministic order.
 ]]
 

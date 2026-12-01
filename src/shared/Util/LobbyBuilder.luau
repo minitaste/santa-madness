@@ -974,7 +974,7 @@ local function buildSantasCommandWorkshop(lobbyModel: Model, origin: Vector3)
 	local titleLabel = Instance.new("TextLabel")
 	titleLabel.Size = UDim2.fromScale(1, 0.6)
 	titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = "🎅 NAUGHTY OR NICE: SANTA SQUAD 🎄"
+	titleLabel.Text = "🎅 SANTA MADNESS 🎄"
 	titleLabel.TextColor3 = Color3.fromRGB(255, 235, 110)
 	titleLabel.Font = Enum.Font.FredokaOne
 	titleLabel.TextScaled = true

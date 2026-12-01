@@ -2,7 +2,7 @@
 --[[
 	HouseBuilder.luau
 	Procedural 3D builder for all 8 handcrafted multi-room, multi-story, and basement
-	festive house archetypes in "Naughty or Nice: Santa Squad".
+	festive house archetypes in "SANTA MADNESS".
 ]]
 
 local Types = require(script.Parent.Parent.Types)

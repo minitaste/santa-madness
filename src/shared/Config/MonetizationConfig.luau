@@ -1,7 +1,7 @@
 --!strict
 --[[
 	MonetizationConfig.luau
-	Central catalog of Roblox GamePasses and Developer Products for "Naughty or Nice: Santa Squad".
+	Central catalog of Roblox GamePasses and Developer Products for "SANTA MADNESS".
 	Replace AssetId = 0 placeholders with live Creator Dashboard IDs before publishing.
 	When AssetId == 0 in Roblox Studio and AllowStudioMockPurchases is true, MonetizationService
 	simulates purchases safely so every Robux perk, pass, and boost is playable out-of-the-box.

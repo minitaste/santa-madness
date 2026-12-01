@@ -1,7 +1,7 @@
 --!strict
 --[[
 	Types.luau
-	Core Luau data models and strict type definitions for "Naughty or Nice: Santa Squad".
+	Core Luau data models and strict type definitions for "SANTA MADNESS".
 ]]
 
 export type NPCType = "Kid" | "Adult"

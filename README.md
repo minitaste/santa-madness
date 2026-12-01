@@ -1,4 +1,4 @@
-# Naughty or Nice: Santa Squad 🎅🎄
+# SANTA MADNESS 🎅🎄
 
 A comedic 1–4 player co-op Roblox game built with a code-first **Rojo 7+** and strict **Luau** (`--!strict`) Service-Controller architecture. Players deploy from the North Pole Lobby as Santa's delivery squad, inspect neighborhood houses, evaluate whether NPCs (Kids and Adults) have been **Nice** or **Naughty**, and choose whether to deliver wholesome **Gifts** or unleash hilarious cartoon **Punishments**—or embrace pure holiday chaos!
 
