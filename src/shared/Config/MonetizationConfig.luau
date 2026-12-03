@@ -17,7 +17,7 @@ MonetizationConfig.AllowStudioMockPurchases = true
 MonetizationConfig.GamePasses = {
 	VIPNorthPolePass = {
 		Key = "VIPNorthPolePass",
-		AssetId = 0, -- Replace with live GamePass ID
+		AssetId = 2108796160,
 		DisplayName = "VIP North Pole Commander",
 		Icon = "👑",
 		Description = "Permanent 2x Candy Canes, 1.5x XP, golden [VIP] tag, Celestial Starlight Santa skin, & 1 FREE Patrol Bus use every match!",
@@ -29,7 +29,7 @@ MonetizationConfig.GamePasses = {
 
 	DualPerkHarness = {
 		Key = "DualPerkHarness",
-		AssetId = 0, -- Replace with live GamePass ID
+		AssetId = 2108286309,
 		DisplayName = "Dual Perk Harness (2nd Slot)",
 		Icon = "🎒",
 		Description = "Unlocks a 2nd active Perk slot! Combine any two Candy or Robux Perks simultaneously.",
@@ -40,7 +40,7 @@ MonetizationConfig.GamePasses = {
 
 	SilentNightCloak = {
 		Key = "SilentNightCloak",
-		AssetId = 0, -- Replace with live GamePass ID
+		AssetId = 2108004365,
 		DisplayName = "Silent Night Cloak (Perk)",
 		Icon = "🧥",
 		Description = "Robux-Exclusive Stealth Perk: Cuts ALL noise you make by 50% AND Awake Parent flashlights ignore you!",
@@ -76,7 +76,7 @@ MonetizationConfig.GamePasses = {
 
 	AuroraCrystalSkin = {
 		Key = "AuroraCrystalSkin",
-		AssetId = 0, -- Replace with live GamePass ID
+		AssetId = 2108664242,
 		DisplayName = "Aurora Crystal Armor (Skin)",
 		Icon = "🌌",
 		Description = "Robux-Exclusive prismatic neon-aurora 3D armor wreathed in a shimmering rainbow snowflake aura!",
@@ -88,7 +88,7 @@ MonetizationConfig.GamePasses = {
 
 	CandyCaneMonarchSkin = {
 		Key = "CandyCaneMonarchSkin",
-		AssetId = 0, -- Replace with live GamePass ID
+		AssetId = 2109401361,
 		DisplayName = "Candy Cane Monarch (Skin)",
 		Icon = "🍬",
 		Description = "Robux-Exclusive peppermint-swirl royal regalia with sugar-glazed shoulder mantles, candy crown & sparkle aura!",
@@ -112,7 +112,7 @@ MonetizationConfig.GamePasses = {
 
 	ShadowPhantomSkin = {
 		Key = "ShadowPhantomSkin",
-		AssetId = 0, -- Replace with live GamePass ID
+		AssetId = 2109599270,
 		DisplayName = "Shadow Grinch Phantom (Skin)",
 		Icon = "👻",
 		Description = "Robux-Exclusive obsidian & toxic-emerald phantom cloak with floating spectral chains & eerie smoke trail!",
@@ -151,7 +151,7 @@ MonetizationConfig.GamePassOrder = {
 MonetizationConfig.DevProducts = {
 	BusPassPack_5 = {
 		Key = "BusPassPack_5",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244030,
 		DisplayName = "Patrol Bus Tickets (5-Pack)",
 		Icon = "🚌",
 		Description = "5 Express Bus Tickets! Press [E] on any Awake Parent patrol to summon the bus crew and haul them away.",
@@ -165,7 +165,7 @@ MonetizationConfig.DevProducts = {
 
 	DogBiscuitPack_5 = {
 		Key = "DogBiscuitPack_5",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244199,
 		DisplayName = "Sleepy Dog Biscuits (5-Pack)",
 		Icon = "🦴",
 		Description = "5 Sleepy Dog Biscuits! Toss to any Barking Guard Dog [E] to put it to sleep for the rest of the round.",
@@ -179,7 +179,7 @@ MonetizationConfig.DevProducts = {
 
 	CandyPack_Small = {
 		Key = "CandyPack_Small",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244282,
 		DisplayName = "Pocket of Candies (+500 🍬)",
 		Icon = "🍬",
 		Description = "Instantly adds 500 Candy Canes to your North Pole balance.",
@@ -191,7 +191,7 @@ MonetizationConfig.DevProducts = {
 
 	CandyPack_Medium = {
 		Key = "CandyPack_Medium",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244418,
 		DisplayName = "Sack of Candies (+1,500 🍬)",
 		Icon = "🍭",
 		Description = "Instantly adds 1,500 Candy Canes (+20% bonus value) to your North Pole balance.",
@@ -204,7 +204,7 @@ MonetizationConfig.DevProducts = {
 
 	CandyPack_Large = {
 		Key = "CandyPack_Large",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244571,
 		DisplayName = "Sleighload of Candies (+4,000 🍬)",
 		Icon = "🎁",
 		Description = "Instantly adds 4,000 Candy Canes (+60% bonus value) to your North Pole balance.",
@@ -217,7 +217,7 @@ MonetizationConfig.DevProducts = {
 
 	CandyPack_Mega = {
 		Key = "CandyPack_Mega",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244712,
 		DisplayName = "North Pole Vault (+10,000 🍬)",
 		Icon = "🏔️",
 		Description = "Instantly adds 10,000 Candy Canes (+100% bonus value) to your North Pole balance!",
@@ -230,7 +230,7 @@ MonetizationConfig.DevProducts = {
 
 	SquadNoiseReset = {
 		Key = "SquadNoiseReset",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244842,
 		DisplayName = "Silent Night Reset",
 		Icon = "🔇",
 		Description = "In-Match Squad Boost: Instantly clears the Noise Meter to 0% and removes 1 Noise Strike!",
@@ -244,7 +244,7 @@ MonetizationConfig.DevProducts = {
 
 	SquadTimeFreeze = {
 		Key = "SquadTimeFreeze",
-		AssetId = 0, -- Replace with live Developer Product ID
+		AssetId = 3739244919,
 		DisplayName = "+60s Magic Clock",
 		Icon = "⏱️",
 		Description = "In-Match Squad Boost: Adds +60 seconds to the round timer for your entire squad! (1 per match)",
@@ -288,6 +288,33 @@ function MonetizationConfig.GetDevProductById(productId: number): Types.DevProdu
 		end
 	end
 	return nil
+end
+
+function MonetizationConfig.GetCandyPacks(): { Types.DevProductDefinition }
+	local packs: { Types.DevProductDefinition } = {}
+	for _, prodKey in ipairs(MonetizationConfig.DevProductOrder) do
+		local def = MonetizationConfig.DevProducts[prodKey]
+		if def and def.RewardType == "CandyCanes" then
+			table.insert(packs, def)
+		end
+	end
+	table.sort(packs, function(a: Types.DevProductDefinition, b: Types.DevProductDefinition): boolean
+		return a.RewardAmount < b.RewardAmount
+	end)
+	return packs
+end
+
+function MonetizationConfig.GetRecommendedCandyPack(shortfall: number): Types.DevProductDefinition?
+	local packs = MonetizationConfig.GetCandyPacks()
+	if #packs == 0 then
+		return nil
+	end
+	for _, pack in ipairs(packs) do
+		if pack.RewardAmount >= shortfall then
+			return pack
+		end
+	end
+	return packs[#packs]
 end
 
 return MonetizationConfig

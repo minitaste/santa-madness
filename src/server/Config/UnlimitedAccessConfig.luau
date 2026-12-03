@@ -9,7 +9,7 @@
 local UnlimitedAccessConfig = {}
 
 -- Master switch to enable/disable unlimited access globally
-UnlimitedAccessConfig.Enabled = true
+UnlimitedAccessConfig.Enabled = false
 
 -- Automatically grant unlimited access to the Roblox user who owns this place
 UnlimitedAccessConfig.AllowGameCreator = true

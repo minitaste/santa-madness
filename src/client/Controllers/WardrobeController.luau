@@ -25,8 +25,10 @@ local OutfitBuilder = require(Shared:WaitForChild("Util"):WaitForChild("OutfitBu
 
 local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
+local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local PriceCache = require(UtilFolder:WaitForChild("PriceCache"))
 local UIController = require(script.Parent.UIController)
 local CutsceneController = require(script.Parent.CutsceneController)
 
@@ -502,14 +504,15 @@ local function updateInfoAndActionPanel()
 		primaryActionBtn.Button.Text = "EQUIP SKIN [ENTER]"
 		primaryActionBtn:SetStyle("Green")
 	elseif isRobux and def then
-		primaryActionBtn.Button.Text = string.format("💎 UNLOCK (%d R$)", def.PriceRobux or 0)
+		local livePrice = PriceCache.GetGamePassPrice(def.GamePassKey, def.PriceRobux or 0)
+		primaryActionBtn.Button.Text = string.format("💎 UNLOCK (%d R$)", livePrice)
 		primaryActionBtn:SetStyle("Green")
 	elseif def and latestProfile.Level < def.RequiredLevel then
 		primaryActionBtn.Button.Text = string.format("🔒 REQUIRES LV.%d", def.RequiredLevel)
 		primaryActionBtn:SetStyle("Slate")
 	elseif def and latestProfile.CandyCanes < def.PriceCandyCanes then
 		primaryActionBtn.Button.Text = string.format("🍬 NEED %d CANDY", def.PriceCandyCanes)
-		primaryActionBtn:SetStyle("Slate")
+		primaryActionBtn:SetStyle("Red")
 	elseif def then
 		primaryActionBtn.Button.Text = string.format("🍬 BUY & EQUIP (%d)", def.PriceCandyCanes)
 		primaryActionBtn:SetStyle("Gold")
@@ -557,8 +560,15 @@ local function executePrimaryAction()
 		return
 	end
 
-	if latestProfile.CandyCanes < def.PriceCandyCanes then
-		UIController:ShowToast(string.format("🍬 Need %d Candy Canes for %s!", def.PriceCandyCanes, def.DisplayName), UITheme.Colors.NaughtyRed)
+	local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+	if not isUnlimited and latestProfile.CandyCanes < def.PriceCandyCanes then
+		UIController:ShowNotEnoughCandiesPrompt({
+			ItemIcon = def.Icon,
+			ItemName = def.DisplayName,
+			ActionVerb = "buy",
+			RequiredCandies = def.PriceCandyCanes,
+			CurrentCandies = latestProfile.CandyCanes,
+		})
 		return
 	end
 
@@ -741,7 +751,8 @@ local function rebuildList(preserveSkinId: string?)
 			badgeBg = Color3.fromRGB(34, 98, 138)
 			badgeFg = Color3.fromRGB(228, 248, 255)
 		elseif isRobux and def then
-			badgeText = string.format("💎 %d", def.PriceRobux or 0)
+			local livePrice = PriceCache.GetGamePassPrice(def.GamePassKey, def.PriceRobux or 0)
+			badgeText = string.format("💎 %d", livePrice)
 			badgeBg = Color3.fromRGB(28, 138, 82)
 			badgeFg = Color3.fromRGB(255, 255, 255)
 		elseif def and latestProfile.Level < def.RequiredLevel then
@@ -880,6 +891,7 @@ function WardrobeController:SetOpen(open: boolean)
 		rebuildList(latestProfile.EquippedSkin)
 	else
 		isOpen = false
+		UIController:CloseNotEnoughCandiesPrompt(false)
 		overlayRoot.Visible = false
 		openWardrobeTopBtn.Container.Visible = not isInMatch
 		setWardrobeWorldVisible(not isInMatch)
@@ -1290,6 +1302,13 @@ function WardrobeController:Init()
 	LocalPlayer.CharacterRemoving:Connect(function()
 		if isOpen then
 			self:SetOpen(false)
+		end
+	end)
+
+	PriceCache.OnPricesUpdated(function()
+		if isOpen then
+			local cur = getSelectedEntry()
+			rebuildList(if cur then cur.Id else latestProfile.EquippedSkin)
 		end
 	end)
 end

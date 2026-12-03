@@ -22,10 +22,20 @@ local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("M
 
 local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
+local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
 local ScreenTransition = require(UIFolder:WaitForChild("ScreenTransition"))
+local PriceCache = require(UtilFolder:WaitForChild("PriceCache"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
+
+export type NotEnoughCandiesOptions = {
+	ItemIcon: string,
+	ItemName: string,
+	ActionVerb: string?,
+	RequiredCandies: number,
+	CurrentCandies: number,
+}
 
 local UIController = {}
 
@@ -83,6 +93,8 @@ local tallyAnimSeq = 0
 
 local confirmGui: ScreenGui
 local confirmDialog: UIComponents.ConfirmDialogHandle
+local candyTopUpDialog: UIComponents.CandyTopUpDialogHandle
+local activeTopUpOpts: NotEnoughCandiesOptions? = nil
 
 local activeMatchId: string? = nil
 local isReturningToLobby = false
@@ -107,6 +119,69 @@ function UIController:CloseConfirmDialog(triggerCancel: boolean?)
 	end
 end
 
+function UIController:CloseNotEnoughCandiesPrompt(triggerCancel: boolean?)
+	activeTopUpOpts = nil
+	if candyTopUpDialog and candyTopUpDialog:IsOpen() then
+		candyTopUpDialog:Close(triggerCancel)
+	end
+end
+
+function UIController:ShowNotEnoughCandiesPrompt(opts: NotEnoughCandiesOptions)
+	if not candyTopUpDialog then
+		return
+	end
+	self:CloseConfirmDialog(false)
+
+	local shortfall = math.max(1, opts.RequiredCandies - opts.CurrentCandies)
+	local candyPacks = MonetizationConfig.GetCandyPacks()
+	if #candyPacks == 0 then
+		self:ShowToast(
+			string.format("🍬 Need %d Candy Canes for %s!", opts.RequiredCandies, opts.ItemName),
+			UITheme.Colors.NaughtyRed
+		)
+		return
+	end
+
+	local recommendedPack = MonetizationConfig.GetRecommendedCandyPack(shortfall)
+	local packOptions: { UIComponents.CandyTopUpPackOption } = {}
+	for _, pack in ipairs(candyPacks) do
+		local shortName = string.gsub(pack.DisplayName, "%s*%b()$", "")
+		table.insert(packOptions, {
+			Key = pack.Key,
+			Icon = pack.Icon,
+			DisplayName = shortName,
+			CandyAmount = pack.RewardAmount,
+			PriceRobux = PriceCache.GetDevProductPrice(pack.Key, pack.PriceRobux),
+			BadgeText = pack.BadgeText,
+			AccentColor = pack.AccentColor,
+			IsRecommended = (recommendedPack ~= nil and recommendedPack.Key == pack.Key),
+		})
+	end
+
+	activeTopUpOpts = {
+		ItemIcon = opts.ItemIcon,
+		ItemName = opts.ItemName,
+		ActionVerb = opts.ActionVerb,
+		RequiredCandies = opts.RequiredCandies,
+		CurrentCandies = opts.CurrentCandies,
+	}
+
+	candyTopUpDialog:Open({
+		ItemIcon = opts.ItemIcon,
+		ItemName = opts.ItemName,
+		ActionVerb = opts.ActionVerb,
+		RequiredCandies = opts.RequiredCandies,
+		CurrentCandies = opts.CurrentCandies,
+		Packs = packOptions,
+		OnSelectPack = function(packKey: string)
+			Network.FireServer("MonetizationAction", "DevProduct", packKey)
+		end,
+		OnCancel = function()
+			activeTopUpOpts = nil
+		end,
+	})
+end
+
 local function requestReturnToLobbyWithTransition()
 	if isReturningToLobby then
 		return
@@ -114,6 +189,7 @@ local function requestReturnToLobbyWithTransition()
 	isReturningToLobby = true
 
 	UIController:CloseConfirmDialog(false)
+	UIController:CloseNotEnoughCandiesPrompt(false)
 	if tallyModal and tallyModal:IsOpen() then
 		tallyModal:Close()
 	end
@@ -536,7 +612,7 @@ function UIController:BuildUI()
 
 	noiseResetBoostBtn = UIComponents.CreateButton({
 		Name = "NoiseResetBoostBtn",
-		Text = "🔇 Clear • 49 R$",
+		Text = string.format("🔇 Clear • %d R$", PriceCache.GetDevProductPrice("SquadNoiseReset", 49)),
 		Size = UDim2.fromOffset(172, 40),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -18, 0, 186),
@@ -548,9 +624,10 @@ function UIController:BuildUI()
 	noiseResetBoostBtn.Button.Activated:Connect(function()
 		local prodDef = MonetizationConfig.DevProducts.SquadNoiseReset
 		local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+		local livePrice = PriceCache.GetDevProductPrice("SquadNoiseReset", if prodDef then prodDef.PriceRobux else 49)
 		local priceText = if isUnlimited
 			then "✨ FREE (Unlimited Access)"
-			else string.format("💎 Cost: %d R$", if prodDef then prodDef.PriceRobux else 49)
+			else string.format("💎 Cost: %d R$", livePrice)
 		self:ShowConfirmDialog({
 			Title = "🔇 ACTIVATE SQUAD BOOST?",
 			Message = if prodDef
@@ -570,7 +647,7 @@ function UIController:BuildUI()
 
 	timeFreezeBoostBtn = UIComponents.CreateButton({
 		Name = "TimeFreezeBoostBtn",
-		Text = "⏱️ +60s • 49 R$",
+		Text = string.format("⏱️ +60s • %d R$", PriceCache.GetDevProductPrice("SquadTimeFreeze", 49)),
 		Size = UDim2.fromOffset(172, 40),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -18, 0, 232),
@@ -582,9 +659,10 @@ function UIController:BuildUI()
 	timeFreezeBoostBtn.Button.Activated:Connect(function()
 		local prodDef = MonetizationConfig.DevProducts.SquadTimeFreeze
 		local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+		local livePrice = PriceCache.GetDevProductPrice("SquadTimeFreeze", if prodDef then prodDef.PriceRobux else 49)
 		local priceText = if isUnlimited
 			then "✨ FREE (Unlimited Access)"
-			else string.format("💎 Cost: %d R$", if prodDef then prodDef.PriceRobux else 49)
+			else string.format("💎 Cost: %d R$", livePrice)
 		self:ShowConfirmDialog({
 			Title = "⏱️ ACTIVATE MAGIC CLOCK?",
 			Message = if prodDef
@@ -793,6 +871,7 @@ function UIController:BuildUI()
 	confirmGui.Parent = playerGui
 
 	confirmDialog = UIComponents.CreateConfirmDialog(confirmGui)
+	candyTopUpDialog = UIComponents.CreateCandyTopUpDialog(confirmGui)
 end
 
 function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
@@ -850,6 +929,7 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 		activeMatchId = state.MatchId
 		matchHudFrame.Visible = false
 		backToLobbyBtn.Container.Visible = false
+		self:CloseNotEnoughCandiesPrompt(false)
 		tallyModal:Close()
 		pendingTally = nil
 		self:SetNoiseHudHighlight(false)
@@ -858,6 +938,7 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 
 	if state.Status == "Active" then
 		activeMatchId = state.MatchId
+		self:CloseNotEnoughCandiesPrompt(false)
 		matchHudFrame.Visible = true
 		backToLobbyBtn.Container.Visible = true
 		refreshConsumableBadges()
@@ -1023,6 +1104,25 @@ function UIController:Init()
 	Network.OnClientEvent("ProfileUpdated", function(profile: Types.PlayerProfile)
 		self:UpdateProfileHUD(profile)
 		refreshConsumableBadges()
+		if candyTopUpDialog and candyTopUpDialog:IsOpen() and activeTopUpOpts then
+			if profile.CandyCanes >= activeTopUpOpts.RequiredCandies then
+				local itemLabel = string.format("%s %s", activeTopUpOpts.ItemIcon, activeTopUpOpts.ItemName)
+				self:CloseNotEnoughCandiesPrompt(false)
+				self:ShowToast(
+					string.format("🍬 Enough Candy Canes for %s! Click again to purchase.", itemLabel),
+					UITheme.Colors.NiceGreen
+				)
+			elseif profile.CandyCanes ~= activeTopUpOpts.CurrentCandies then
+				local updatedOpts: NotEnoughCandiesOptions = {
+					ItemIcon = activeTopUpOpts.ItemIcon,
+					ItemName = activeTopUpOpts.ItemName,
+					ActionVerb = activeTopUpOpts.ActionVerb,
+					RequiredCandies = activeTopUpOpts.RequiredCandies,
+					CurrentCandies = profile.CandyCanes,
+				}
+				self:ShowNotEnoughCandiesPrompt(updatedOpts)
+			end
+		end
 	end)
 
 	LocalPlayer:GetAttributeChangedSignal("Consumable_PatrolBusPass"):Connect(refreshConsumableBadges)
@@ -1036,6 +1136,7 @@ function UIController:Init()
 
 	CutsceneController:SetOnCutsceneStartCallback(function(_cutsceneType: Types.CutsceneType)
 		self:CloseConfirmDialog(false)
+		self:CloseNotEnoughCandiesPrompt(false)
 	end)
 
 	CutsceneController:SetOnOutroFinishedCallback(function(_matchId: string)
@@ -1050,8 +1151,12 @@ function UIController:Init()
 		if gameProcessed then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Escape and confirmDialog and confirmDialog:IsOpen() then
-			self:CloseConfirmDialog(true)
+		if input.KeyCode == Enum.KeyCode.Escape then
+			if candyTopUpDialog and candyTopUpDialog:IsOpen() then
+				self:CloseNotEnoughCandiesPrompt(true)
+			elseif confirmDialog and confirmDialog:IsOpen() then
+				self:CloseConfirmDialog(true)
+			end
 		end
 	end)
 
@@ -1059,6 +1164,7 @@ function UIController:Init()
 		"MatchEnded",
 		function(state: Types.MatchState, reward: Types.RewardResult, config: Types.MatchConfig)
 			self:CloseConfirmDialog(false)
+			self:CloseNotEnoughCandiesPrompt(false)
 			if CutsceneController:IsPlayingOutro() then
 				activeMatchId = nil
 				matchHudFrame.Visible = false
@@ -1127,8 +1233,26 @@ function UIController:Init()
 		end
 		self:ShowToast(message, color)
 	end)
+	PriceCache.OnPricesUpdated(function()
+		if noiseResetBoostBtn and noiseResetBoostBtn.Button.Parent then
+			noiseResetBoostBtn.Button.Text =
+				string.format("🔇 Clear • %d R$", PriceCache.GetDevProductPrice("SquadNoiseReset", 49))
+		end
+		if timeFreezeBoostBtn and timeFreezeBoostBtn.Button.Parent then
+			timeFreezeBoostBtn.Button.Text =
+				string.format("⏱️ +60s • %d R$", PriceCache.GetDevProductPrice("SquadTimeFreeze", 49))
+		end
+		if candyTopUpDialog and candyTopUpDialog:IsOpen() then
+			candyTopUpDialog:RefreshPrices(function(packKey: string): number
+				local def = (MonetizationConfig.DevProducts :: any)[packKey]
+				return PriceCache.GetDevProductPrice(packKey, if def then def.PriceRobux else 0)
+			end)
+		end
+	end)
 end
 
-function UIController:Start() end
+function UIController:Start()
+	PriceCache.StartFetch()
+end
 
 return UIController

@@ -22,8 +22,10 @@ local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("M
 
 local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
+local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local PriceCache = require(UtilFolder:WaitForChild("PriceCache"))
 local UIController = require(script.Parent.UIController)
 
 local ShopController = {}
@@ -243,9 +245,10 @@ local function renderRobuxStoreGrid()
 			badgeLbl.Text = passDef.BadgeText or "Permanent Pass"
 			badgeLbl.Parent = card
 
+			local passPrice = PriceCache.GetGamePassPrice(passKey, passDef.PriceRobux)
 			local buyBtn = UIComponents.CreateButton({
 				Name = "BuyPassBtn",
-				Text = if isOwned then "✅ OWNED" else string.format("💎 %d R$", passDef.PriceRobux),
+				Text = if isOwned then "✅ OWNED" else string.format("💎 %d R$", passPrice),
 				Size = UDim2.new(1, -20, 0, 38),
 				AnchorPoint = Vector2.new(0.5, 1),
 				Position = UDim2.new(0.5, 0, 1, -8),
@@ -260,7 +263,7 @@ local function renderRobuxStoreGrid()
 						passDef.Icon,
 						passDef.DisplayName,
 						passDef.Description,
-						passDef.PriceRobux,
+						PriceCache.GetGamePassPrice(passKey, passDef.PriceRobux),
 						function()
 							Network.FireServer("MonetizationAction", "GamePass", passKey)
 						end
@@ -330,9 +333,10 @@ local function renderRobuxStoreGrid()
 			badgeLbl.Parent = card
 
 			local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+			local prodPrice = PriceCache.GetDevProductPrice(prodKey, prodDef.PriceRobux)
 			local buyBtn = UIComponents.CreateButton({
 				Name = "BuyProdBtn",
-				Text = if isUnlimited then "✨ FREE" else string.format("💎 %d R$", prodDef.PriceRobux),
+				Text = if isUnlimited then "✨ FREE" else string.format("💎 %d R$", prodPrice),
 				Size = UDim2.new(1, -20, 0, 38),
 				AnchorPoint = Vector2.new(0.5, 1),
 				Position = UDim2.new(0.5, 0, 1, -8),
@@ -346,7 +350,7 @@ local function renderRobuxStoreGrid()
 					prodDef.Icon,
 					prodDef.DisplayName,
 					prodDef.Description,
-					prodDef.PriceRobux,
+					PriceCache.GetDevProductPrice(prodKey, prodDef.PriceRobux),
 					function()
 						Network.FireServer("MonetizationAction", "DevProduct", prodKey)
 					end
@@ -652,8 +656,16 @@ function ShopController:RenderShopItems()
 					upgText = string.format("⬆ 🍬%d", nextLevelDef.UpgradeCost)
 					upgStyle = if canAffordUpgrade then "Gold" else "Red"
 					onUpgrade = function()
-						if isUnlimited or not canAffordUpgrade then
+						if isUnlimited then
 							Network.FireServer("ShopAction", "Upgrade", "Perk", item.Id)
+						elseif not canAffordUpgrade then
+							UIController:ShowNotEnoughCandiesPrompt({
+								ItemIcon = item.Icon,
+								ItemName = string.format("%s (Lv.%d)", item.DisplayName, nextLevelDef.Level),
+								ActionVerb = "upgrade",
+								RequiredCandies = nextLevelDef.UpgradeCost,
+								CurrentCandies = latestProfile.CandyCanes,
+							})
 						else
 							confirmCandyPurchase(
 								"⬆ UPGRADE PERK?",
@@ -704,7 +716,7 @@ function ShopController:RenderShopItems()
 					end
 				elseif isRobuxOnly and item.DevProductKey then
 					local devProdKey = item.DevProductKey
-					local robuxPrice = item.PriceRobux or 39
+					local robuxPrice = PriceCache.GetDevProductPrice(devProdKey, item.PriceRobux or 39)
 					btnText = string.format("💎 %d R$", robuxPrice)
 					btnStyle = "Green"
 					onActivate = function()
@@ -726,7 +738,13 @@ function ShopController:RenderShopItems()
 					btnStyle = if canAfford then "Green" else "Red"
 					onActivate = function()
 						if not canAfford then
-							Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+							UIController:ShowNotEnoughCandiesPrompt({
+								ItemIcon = item.Icon,
+								ItemName = item.DisplayName,
+								ActionVerb = "buy",
+								RequiredCandies = item.PriceCandyCanes,
+								CurrentCandies = latestProfile.CandyCanes,
+							})
 						else
 							local cat = currentCategory
 							confirmCandyPurchase(
@@ -756,7 +774,7 @@ function ShopController:RenderShopItems()
 				end
 			elseif isRobuxOnly and item.GamePassKey then
 				local gamePassKey = item.GamePassKey
-				local robuxPrice = item.PriceRobux or 199
+				local robuxPrice = PriceCache.GetGamePassPrice(gamePassKey, item.PriceRobux or 199)
 				btnText = string.format("💎 %d R$", robuxPrice)
 				btnStyle = "Green"
 				onActivate = function()
@@ -777,8 +795,16 @@ function ShopController:RenderShopItems()
 				btnText = string.format("🍬 %d", item.PriceCandyCanes)
 				btnStyle = if canAfford then "Green" else "Red"
 				onActivate = function()
-					if isUnlimited or not canAfford then
+					if isUnlimited then
 						Network.FireServer("ShopAction", "BuyOrEquip", currentCategory, item.Id)
+					elseif not canAfford then
+						UIController:ShowNotEnoughCandiesPrompt({
+							ItemIcon = item.Icon,
+							ItemName = item.DisplayName,
+							ActionVerb = "buy",
+							RequiredCandies = item.PriceCandyCanes,
+							CurrentCandies = latestProfile.CandyCanes,
+						})
 					else
 						local cat = currentCategory
 						confirmCandyPurchase(
@@ -872,6 +898,7 @@ end
 function ShopController:SetOpen(isOpen: boolean)
 	if UIController:IsPlayerInActiveMatch() then
 		UIController:CloseConfirmDialog(false)
+		UIController:CloseNotEnoughCandiesPrompt(false)
 		shopModal:Close()
 		return
 	end
@@ -883,6 +910,7 @@ function ShopController:SetOpen(isOpen: boolean)
 		shopModal:Open()
 	else
 		UIController:CloseConfirmDialog(false)
+		UIController:CloseNotEnoughCandiesPrompt(false)
 		shopModal:Close()
 	end
 end
@@ -1012,7 +1040,7 @@ function ShopController:BuildUI()
 
 	perkUnlockBtn = UIComponents.CreateButton({
 		Name = "Unlock2ndSlotBtn",
-		Text = "🎒 +2nd Slot • 149 R$",
+		Text = string.format("🎒 +2nd Slot • %d R$", PriceCache.GetGamePassPrice("DualPerkHarness", 149)),
 		Size = UDim2.fromOffset(168, 30),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),
@@ -1029,7 +1057,7 @@ function ShopController:BuildUI()
 			if passDef
 				then passDef.Description
 				else "Unlocks a 2nd active Perk slot! Combine any two Candy or Robux Perks simultaneously.",
-			if passDef then passDef.PriceRobux else 149,
+			PriceCache.GetGamePassPrice("DualPerkHarness", if passDef then passDef.PriceRobux else 149),
 			function()
 				Network.FireServer("MonetizationAction", "GamePass", "DualPerkHarness")
 			end
@@ -1182,9 +1210,19 @@ function ShopController:Init()
 			self:SetOpen(not shopModal:IsOpen())
 		end
 	end)
+	PriceCache.OnPricesUpdated(function()
+		if perkUnlockBtn and perkUnlockBtn.Button.Parent then
+			perkUnlockBtn.Button.Text =
+				string.format("🎒 +2nd Slot • %d R$", PriceCache.GetGamePassPrice("DualPerkHarness", 149))
+		end
+		if shopModal and shopModal:IsOpen() then
+			self:RenderShopItems()
+		end
+	end)
 end
 
 function ShopController:Start()
+	PriceCache.StartFetch()
 	self:RenderShopItems()
 	Network.FireServer("ShopAction", "Sync", "Skin", "")
 end
