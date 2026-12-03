@@ -131,6 +131,36 @@ export type ConfirmDialogHandle = {
 	IsOpen: (self: ConfirmDialogHandle) -> boolean,
 }
 
+export type CandyTopUpPackOption = {
+	Key: string,
+	Icon: string,
+	DisplayName: string,
+	CandyAmount: number,
+	PriceRobux: number,
+	BadgeText: string?,
+	AccentColor: Color3,
+	IsRecommended: boolean,
+}
+
+export type CandyTopUpShowOptions = {
+	ItemIcon: string,
+	ItemName: string,
+	ActionVerb: string?,
+	RequiredCandies: number,
+	CurrentCandies: number,
+	Packs: { CandyTopUpPackOption },
+	OnSelectPack: (packKey: string) -> (),
+	OnCancel: (() -> ())?,
+}
+
+export type CandyTopUpDialogHandle = {
+	Modal: ModalHandle,
+	Open: (self: CandyTopUpDialogHandle, opts: CandyTopUpShowOptions) -> (),
+	Close: (self: CandyTopUpDialogHandle, triggerCancel: boolean?) -> (),
+	IsOpen: (self: CandyTopUpDialogHandle) -> boolean,
+	RefreshPrices: (self: CandyTopUpDialogHandle, priceResolver: (packKey: string) -> number) -> (),
+}
+
 local function darkenColor(color: Color3, factor: number): Color3
 	return Color3.new(
 		math.clamp(color.R * factor, 0, 1),
@@ -704,6 +734,293 @@ function UIComponents.CreateConfirmDialog(parent: Instance): ConfirmDialogHandle
 		end,
 		IsOpen = function(_self: ConfirmDialogHandle): boolean
 			return modal:IsOpen()
+		end,
+	}
+
+	return handle
+end
+
+local function formatWithCommas(value: number): string
+	local rounded = math.floor(math.max(0, value))
+	local formatted = tostring(rounded)
+	while true do
+		local nextStr, count = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+		formatted = nextStr
+		if count == 0 then
+			break
+		end
+	end
+	return formatted
+end
+
+function UIComponents.CreateCandyTopUpDialog(parent: Instance): CandyTopUpDialogHandle
+	local modal = UIComponents.CreateModal({
+		Name = "CandyTopUpModal",
+		Title = "🍬 NOT ENOUGH CANDIES!",
+		Size = UDim2.fromOffset(530, 412),
+		HeaderStyle = "Red",
+		ShowBackdrop = true,
+		ShowCloseButton = true,
+		CloseOnBackdropClick = false,
+		Parent = parent,
+	})
+
+	local summaryLabel = Instance.new("TextLabel")
+	summaryLabel.Name = "SummaryLabel"
+	summaryLabel.Size = UDim2.new(1, -16, 0, 36)
+	summaryLabel.Position = UDim2.fromOffset(8, 4)
+	summaryLabel.BackgroundTransparency = 1
+	summaryLabel.Font = UITheme.Fonts.Body
+	summaryLabel.TextColor3 = UITheme.Colors.TextCream
+	summaryLabel.TextSize = 14
+	summaryLabel.TextWrapped = true
+	summaryLabel.TextYAlignment = Enum.TextYAlignment.Center
+	summaryLabel.Text = ""
+	summaryLabel.Parent = modal.Content
+
+	local detailFrame = Instance.new("Frame")
+	detailFrame.Name = "BalanceDetailPill"
+	detailFrame.Size = UDim2.new(1, -16, 0, 32)
+	detailFrame.Position = UDim2.fromOffset(8, 44)
+	detailFrame.BackgroundColor3 = UITheme.Colors.PanelDark
+	detailFrame.Parent = modal.Content
+	UIComponents.ApplyCorner(detailFrame, 10)
+	UIComponents.ApplyStroke(detailFrame, UITheme.Colors.Gold, 2)
+
+	local detailLabel = Instance.new("TextLabel")
+	detailLabel.Name = "DetailLabel"
+	detailLabel.Size = UDim2.new(1, -16, 1, 0)
+	detailLabel.Position = UDim2.fromOffset(8, 0)
+	detailLabel.BackgroundTransparency = 1
+	detailLabel.Font = UITheme.Fonts.Display
+	detailLabel.TextColor3 = UITheme.Colors.GoldLight
+	detailLabel.TextSize = 13
+	detailLabel.Text = ""
+	detailLabel.Parent = detailFrame
+	UIComponents.ApplyTextStroke(detailLabel, 1.4, UITheme.Colors.Outline)
+
+	local subheading = Instance.new("TextLabel")
+	subheading.Name = "Subheading"
+	subheading.Size = UDim2.new(1, -16, 0, 20)
+	subheading.Position = UDim2.fromOffset(8, 82)
+	subheading.BackgroundTransparency = 1
+	subheading.Font = UITheme.Fonts.Display
+	subheading.TextColor3 = UITheme.Colors.NiceGreen
+	subheading.TextSize = 13
+	subheading.TextXAlignment = Enum.TextXAlignment.Left
+	subheading.Text = "💎 Top up Candy Canes with Robux:"
+	subheading.Parent = modal.Content
+	UIComponents.ApplyTextStroke(subheading, 1.2, UITheme.Colors.Outline)
+
+	local packsGrid = Instance.new("Frame")
+	packsGrid.Name = "PacksGrid"
+	packsGrid.Size = UDim2.new(1, -16, 0, 202)
+	packsGrid.Position = UDim2.fromOffset(8, 108)
+	packsGrid.BackgroundTransparency = 1
+	packsGrid.ClipsDescendants = false
+	packsGrid.Parent = modal.Content
+
+	local gridLayout = Instance.new("UIGridLayout")
+	gridLayout.CellSize = UDim2.new(0.5, -5, 0, 95)
+	gridLayout.CellPadding = UDim2.fromOffset(10, 12)
+	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gridLayout.Parent = packsGrid
+
+	local cancelBtn = UIComponents.CreateButton({
+		Name = "CancelTopUpBtn",
+		Text = "Not Now",
+		Size = UDim2.fromOffset(172, 38),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -4),
+		Style = "Slate",
+		TextSize = 15,
+		LipHeight = 3,
+		Parent = modal.Content,
+	})
+
+	local activeOnSelectPack: ((packKey: string) -> ())? = nil
+	local activeOnCancel: (() -> ())? = nil
+	local packButtons: { [string]: TactileButton } = {}
+
+	local function clearPackCards()
+		table.clear(packButtons)
+		for _, child in ipairs(packsGrid:GetChildren()) do
+			if child:IsA("GuiObject") then
+				child:Destroy()
+			end
+		end
+	end
+
+	local function dismiss(triggerCancel: boolean?)
+		local cancelCb = activeOnCancel
+		activeOnSelectPack = nil
+		activeOnCancel = nil
+		modal:Close()
+		if triggerCancel and cancelCb then
+			cancelCb()
+		end
+	end
+
+	cancelBtn.Button.Activated:Connect(function()
+		dismiss(true)
+	end)
+
+	if modal.CloseButton then
+		modal.CloseButton.Activated:Connect(function()
+			dismiss(true)
+		end)
+	end
+
+	modal.Backdrop.Activated:Connect(function()
+		dismiss(true)
+	end)
+
+	local handle: CandyTopUpDialogHandle = {
+		Modal = modal,
+		Open = function(_self: CandyTopUpDialogHandle, opts: CandyTopUpShowOptions)
+			activeOnSelectPack = opts.OnSelectPack
+			activeOnCancel = opts.OnCancel
+
+			local shortfall = math.max(1, opts.RequiredCandies - opts.CurrentCandies)
+			local verb = opts.ActionVerb or "buy"
+			summaryLabel.Text = string.format(
+				"You need %s more 🍬 to %s %s %s!",
+				formatWithCommas(shortfall),
+				verb,
+				opts.ItemIcon,
+				opts.ItemName
+			)
+			detailLabel.Text = string.format(
+				"🍬 Have: %s   •   Cost: %s   •   Short: %s",
+				formatWithCommas(opts.CurrentCandies),
+				formatWithCommas(opts.RequiredCandies),
+				formatWithCommas(shortfall)
+			)
+
+			clearPackCards()
+
+			for index, pack in ipairs(opts.Packs) do
+				local card = Instance.new("Frame")
+				card.Name = "CandyPackCard_" .. pack.Key
+				card.LayoutOrder = index
+				card.BackgroundColor3 = if pack.IsRecommended
+					then Color3.fromRGB(255, 250, 224)
+					else UITheme.Colors.CardCream
+				card.ZIndex = 3
+				card.Parent = packsGrid
+				UIComponents.ApplyCorner(card, 12)
+				UIComponents.ApplyStroke(
+					card,
+					if pack.IsRecommended then UITheme.Colors.Gold else UITheme.Colors.Outline,
+					if pack.IsRecommended then 3 else 2
+				)
+
+				local iconBox = Instance.new("Frame")
+				iconBox.Size = UDim2.fromOffset(38, 38)
+				iconBox.Position = UDim2.fromOffset(8, 8)
+				iconBox.BackgroundColor3 = UITheme.Colors.PanelBg
+				iconBox.ZIndex = 4
+				iconBox.Parent = card
+				UIComponents.ApplyCorner(iconBox, 9)
+				UIComponents.ApplyStroke(iconBox, pack.AccentColor, 2)
+
+				local iconLbl = Instance.new("TextLabel")
+				iconLbl.Size = UDim2.fromScale(1, 1)
+				iconLbl.BackgroundTransparency = 1
+				iconLbl.Font = UITheme.Fonts.Display
+				iconLbl.TextSize = 22
+				iconLbl.Text = pack.Icon
+				iconLbl.ZIndex = 5
+				iconLbl.Parent = iconBox
+
+				local amountLbl = Instance.new("TextLabel")
+				amountLbl.Size = UDim2.new(1, -58, 0, 22)
+				amountLbl.Position = UDim2.fromOffset(52, 7)
+				amountLbl.BackgroundTransparency = 1
+				amountLbl.Font = UITheme.Fonts.Display
+				amountLbl.TextColor3 = UITheme.Colors.TextDark
+				amountLbl.TextSize = 17
+				amountLbl.TextXAlignment = Enum.TextXAlignment.Left
+				amountLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				amountLbl.Text = string.format("+%s 🍬", formatWithCommas(pack.CandyAmount))
+				amountLbl.ZIndex = 4
+				amountLbl.Parent = card
+
+				local subLbl = Instance.new("TextLabel")
+				subLbl.Size = UDim2.new(1, -58, 0, 16)
+				subLbl.Position = UDim2.fromOffset(52, 29)
+				subLbl.BackgroundTransparency = 1
+				subLbl.Font = UITheme.Fonts.Body
+				subLbl.TextColor3 = UITheme.Colors.TextMutedDark
+				subLbl.TextSize = 11
+				subLbl.TextXAlignment = Enum.TextXAlignment.Left
+				subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				subLbl.Text = if pack.IsRecommended and pack.BadgeText
+					then pack.BadgeText
+					else pack.DisplayName
+				subLbl.ZIndex = 4
+				subLbl.Parent = card
+
+				local cornerBadgeText = if pack.IsRecommended then "⭐ BEST FIT" else pack.BadgeText
+				if cornerBadgeText and cornerBadgeText ~= "" then
+					local badge = Instance.new("TextLabel")
+					badge.Name = "CornerBadge"
+					badge.AutomaticSize = Enum.AutomaticSize.X
+					badge.Size = UDim2.fromOffset(20, 18)
+					badge.AnchorPoint = Vector2.new(1, 0)
+					badge.Position = UDim2.new(1, -6, 0, -8)
+					badge.BackgroundColor3 = if pack.IsRecommended then UITheme.Colors.HeaderGreen else UITheme.Colors.Gold
+					badge.Font = UITheme.Fonts.Display
+					badge.TextColor3 = if pack.IsRecommended then UITheme.Colors.TextLight else UITheme.Colors.TextDark
+					badge.TextSize = 10
+					badge.Text = cornerBadgeText
+					badge.ZIndex = 7
+					badge.Parent = card
+					UIComponents.ApplyCorner(badge, 6)
+					UIComponents.ApplyStroke(badge, UITheme.Colors.Outline, 1.5)
+					local bPad = Instance.new("UIPadding")
+					bPad.PaddingLeft = UDim.new(0, 6)
+					bPad.PaddingRight = UDim.new(0, 6)
+					bPad.Parent = badge
+				end
+
+				local packKey = pack.Key
+				local buyBtn = UIComponents.CreateButton({
+					Name = "BuyPackBtn",
+					Text = string.format("💎 %d R$", pack.PriceRobux),
+					Size = UDim2.new(1, -16, 0, 34),
+					AnchorPoint = Vector2.new(0.5, 1),
+					Position = UDim2.new(0.5, 0, 1, -6),
+					Style = if pack.IsRecommended then "Green" else "Gold",
+					TextSize = 14,
+					LipHeight = 3,
+					ZIndex = 5,
+					Parent = card,
+				})
+				packButtons[packKey] = buyBtn
+				buyBtn.Button.Activated:Connect(function()
+					if activeOnSelectPack then
+						activeOnSelectPack(packKey)
+					end
+				end)
+			end
+
+			if not modal:IsOpen() then
+				modal:Open()
+			end
+		end,
+		Close = function(_self: CandyTopUpDialogHandle, triggerCancel: boolean?)
+			dismiss(triggerCancel)
+		end,
+		IsOpen = function(_self: CandyTopUpDialogHandle): boolean
+			return modal:IsOpen()
+		end,
+		RefreshPrices = function(_self: CandyTopUpDialogHandle, priceResolver: (packKey: string) -> number)
+			for packKey, btn in pairs(packButtons) do
+				if btn and btn.Button.Parent then
+					btn:SetText(string.format("💎 %d R$", priceResolver(packKey)))
+				end
+			end
 		end,
 	}
 
