@@ -40,8 +40,10 @@ local slotChips: { SlotChip } = {}
 local countdownBannerLabel: TextLabel
 local diffButtonsFrame: Frame
 local diffButtons: { [Types.Difficulty]: UIComponents.TactileButton } = {}
+local friendsOnlyTactile: UIComponents.TactileButton
 local readyTactile: UIComponents.TactileButton
 local launchTactile: UIComponents.TactileButton
+local isLeaveConfirmOpen = false
 
 local function getLocalParty(): Types.PartyState?
 	local myId = LocalPlayer.UserId
@@ -64,6 +66,10 @@ function LobbyController:RefreshUI()
 	if UIController:IsPlayerInActiveMatch() then
 		partyPanel.Visible = false
 		tutorialTactile.Container.Visible = false
+		if isLeaveConfirmOpen then
+			isLeaveConfirmOpen = false
+			UIController:CloseConfirmDialog(false)
+		end
 		return
 	end
 
@@ -71,6 +77,10 @@ function LobbyController:RefreshUI()
 	if not myParty then
 		partyPanel.Visible = false
 		tutorialTactile.Container.Visible = true
+		if isLeaveConfirmOpen then
+			isLeaveConfirmOpen = false
+			UIController:CloseConfirmDialog(false)
+		end
 		return
 	end
 
@@ -87,7 +97,11 @@ function LobbyController:RefreshUI()
 		else string.upper(myParty.StationId)
 
 	stationHeaderLabel.Text = string.format("🛷 %s  (%d/%d)", stationDisplay, #myParty.Members, GameConfig.MaxPartySize)
-	levelTagLabel.Text = string.format("🗺️ %s • %s", levelDef.DisplayName, myParty.Difficulty)
+	local levelTag = string.format("🗺️ %s • %s", levelDef.DisplayName, myParty.Difficulty)
+	if myParty.FriendsOnly then
+		levelTag ..= " • 🔒 Friends Only"
+	end
+	levelTagLabel.Text = levelTag
 
 	-- Update 2x2 Visual Squad Slot Chips
 	for i = 1, GameConfig.MaxPartySize do
@@ -131,6 +145,9 @@ function LobbyController:RefreshUI()
 	end
 
 	diffButtonsFrame.Visible = isLeader
+	friendsOnlyTactile.Container.Visible = isLeader
+	friendsOnlyTactile:SetText(if myParty.FriendsOnly then "🔒 FRIENDS ONLY: ON" else "🌐 FRIENDS ONLY: OFF")
+	friendsOnlyTactile:SetStyle(if myParty.FriendsOnly then "Green" else "Slate")
 	launchTactile.Container.Visible = isLeader
 
 	readyTactile:SetText(if isReady then "✅ READY!" else "🎄 READY UP")
@@ -165,7 +182,7 @@ function LobbyController:BuildUI()
 	-- 2. Compact Festive Squad Matchmaking Panel
 	partyPanel = Instance.new("Frame")
 	partyPanel.Name = "PartyMatchmakingPanel"
-	partyPanel.Size = UDim2.fromOffset(476, 294)
+	partyPanel.Size = UDim2.fromOffset(476, 334)
 	partyPanel.AnchorPoint = Vector2.new(0.5, 1)
 	partyPanel.Position = UDim2.new(0.5, 0, 1, -18)
 	partyPanel.BackgroundColor3 = UITheme.Colors.PanelBg
@@ -242,11 +259,30 @@ function LobbyController:BuildUI()
 		end)
 	end
 
+	-- Leader Friends Only Toggle
+	friendsOnlyTactile = UIComponents.CreateButton({
+		Name = "FriendsOnlyToggle",
+		Text = "🌐 FRIENDS ONLY: OFF",
+		Size = UDim2.new(1, -28, 0, 32),
+		Position = UDim2.fromOffset(14, 100),
+		Style = "Slate",
+		TextSize = 14,
+		LipHeight = 3,
+		Parent = partyPanel,
+	})
+	friendsOnlyTactile.Button.Activated:Connect(function()
+		local myParty = getLocalParty()
+		if not myParty then
+			return
+		end
+		Network.FireServer("PartyAction", "SetFriendsOnly", not myParty.FriendsOnly)
+	end)
+
 	-- 2x2 Visual Squad Slot Chips
 	local slotsGrid = Instance.new("Frame")
 	slotsGrid.Name = "SquadSlotsGrid"
 	slotsGrid.Size = UDim2.new(1, -28, 0, 96)
-	slotsGrid.Position = UDim2.fromOffset(14, 102)
+	slotsGrid.Position = UDim2.fromOffset(14, 140)
 	slotsGrid.BackgroundTransparency = 1
 	slotsGrid.Parent = partyPanel
 
@@ -301,7 +337,7 @@ function LobbyController:BuildUI()
 
 	countdownBannerLabel = Instance.new("TextLabel")
 	countdownBannerLabel.Size = UDim2.new(1, -24, 0, 24)
-	countdownBannerLabel.Position = UDim2.fromOffset(12, 206)
+	countdownBannerLabel.Position = UDim2.fromOffset(12, 244)
 	countdownBannerLabel.BackgroundTransparency = 1
 	countdownBannerLabel.Font = UITheme.Fonts.Display
 	countdownBannerLabel.TextColor3 = UITheme.Colors.GoldLight
@@ -358,6 +394,7 @@ function LobbyController:BuildUI()
 			then "👑 Squad leadership will pass to another member."
 			else "You can rejoin any portal squad anytime."
 
+		isLeaveConfirmOpen = true
 		UIController:ShowConfirmDialog({
 			Title = "🛷 LEAVE SQUAD?",
 			Message = "Are you sure you want to leave your current portal squad?",
@@ -368,7 +405,11 @@ function LobbyController:BuildUI()
 			ConfirmStyle = "Red",
 			CancelStyle = "Slate",
 			OnConfirm = function()
+				isLeaveConfirmOpen = false
 				Network.FireServer("PartyAction", "Leave")
+			end,
+			OnCancel = function()
+				isLeaveConfirmOpen = false
 			end,
 		})
 	end)

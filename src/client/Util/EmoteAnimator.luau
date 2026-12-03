@@ -8,12 +8,18 @@
 	  blend-in and blend-out (no harsh snapping) across full R15 and R6 rigs.
 ]]
 
+local AnimationClipProvider = game:GetService("AnimationClipProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 
 local EmoteAnimator = {}
+
+-- Cached locally-registered KeyframeSequences for custom procedural emotes (e.g. SixSeven).
+-- Keep references alive in retainedClips so Roblox's AnimationClipProvider cache never invalidates.
+local registeredClipIds: { [string]: string } = {}
+local retainedClips: { [string]: KeyframeSequence } = {}
 
 type JointMap = {
 	IsR15: boolean,
@@ -73,9 +79,6 @@ type AnimatorSession = {
 
 local activeSessions: { [number]: AnimatorSession } = {}
 local fadingSessions: { AnimatorSession } = {}
--- Weak-keyed cache of each Motor6D's true original resting C0 so rapid emote
--- switching or blend-outs never drift from the character's rest pose.
-local baseC0ByMotor: { [Motor6D]: CFrame } = setmetatable({}, { __mode = "k" }) :: any
 
 --------------------------------------------------------------------------------
 -- Math & Easing Helpers
@@ -192,55 +195,17 @@ local function loadAndPlayTrack(humanoid: Humanoid, animId: string, emoteDef: Ty
 	return nil
 end
 
-local function getBaseC0(motor: Motor6D): CFrame
-	local cached = baseC0ByMotor[motor]
-	if cached then
-		return cached
-	end
-	local rest = motor.C0
-	baseC0ByMotor[motor] = rest
-	return rest
-end
-
-local function restoreMotor(motor: Motor6D?)
-	if not motor or not motor.Parent then
-		return
-	end
-	local baseC0 = baseC0ByMotor[motor]
-	if baseC0 then
-		motor.C0 = baseC0
-	end
-end
-
-local function restoreAllJoints(joints: JointMap)
-	restoreMotor(joints.Root)
-	restoreMotor(joints.Waist)
-	restoreMotor(joints.Neck)
-	restoreMotor(joints.RightShoulder)
-	restoreMotor(joints.LeftShoulder)
-	restoreMotor(joints.RightElbow)
-	restoreMotor(joints.LeftElbow)
-	restoreMotor(joints.RightWrist)
-	restoreMotor(joints.LeftWrist)
-	restoreMotor(joints.RightHip)
-	restoreMotor(joints.LeftHip)
-	restoreMotor(joints.RightKnee)
-	restoreMotor(joints.LeftKnee)
-	restoreMotor(joints.RightAnkle)
-	restoreMotor(joints.LeftAnkle)
-end
-
 local function blendMotor(motor: Motor6D?, targetCF: CFrame?, weight: number)
 	if not motor or not motor.Parent then
 		return
 	end
-	local baseC0 = getBaseC0(motor)
 	if not targetCF or weight <= 0.001 then
-		motor.C0 = baseC0
-	elseif weight >= 0.999 then
-		motor.C0 = baseC0 * targetCF
+		return
+	end
+	if weight >= 0.999 then
+		motor.Transform = targetCF
 	else
-		motor.C0 = baseC0 * CFrame.identity:Lerp(targetCF, weight)
+		motor.Transform = motor.Transform:Lerp(targetCF, weight)
 	end
 end
 
@@ -342,28 +307,37 @@ local function evaluatePose(emoteId: Types.EmoteId, isR15: boolean, elapsed: num
 			pose.RightShoulder = CFrame.Angles(0, r(26), r(48) + chuckle * r(9))
 			pose.LeftShoulder = CFrame.Angles(0, r(-26), r(-48) - chuckle * r(9))
 		end
-	elseif emoteId == "Cry" then
-		local sob = s(elapsed * 9.2)
-		local wipe = s(elapsed * 4.6)
+	elseif emoteId == "SixSeven" then
+		-- Iconic "6-7" alternating palms-up scale gesture with rhythmic bounce & swagger
+		local beat = elapsed * 8.5
+		local alt = s(beat)
+		local doubleBounce = math.abs(s(beat))
+		local sway = s(beat * 0.5)
 		if isR15 then
-			pose.Root = CFrame.new(0, -0.10 + math.abs(sob) * 0.03, 0) * CFrame.Angles(r(6), 0, 0)
-			pose.Waist = CFrame.Angles(r(20) + sob * r(4), 0, wipe * r(5))
-			pose.Neck = CFrame.Angles(r(28) + sob * r(4), wipe * r(12), wipe * r(6))
-			pose.RightShoulder = CFrame.Angles(r(116) + wipe * r(10), r(-20), r(-18))
-			pose.LeftShoulder = CFrame.Angles(r(116) - wipe * r(10), r(20), r(18))
-			pose.RightElbow = CFrame.Angles(r(104) + sob * r(6), 0, 0)
-			pose.LeftElbow = CFrame.Angles(r(104) - sob * r(6), 0, 0)
-			pose.RightWrist = CFrame.Angles(r(18), 0, r(-20))
-			pose.LeftWrist = CFrame.Angles(r(18), 0, r(20))
-			pose.RightHip = CFrame.Angles(r(12), r(-6), r(-3))
-			pose.LeftHip = CFrame.Angles(r(12), r(6), r(3))
-			pose.RightKnee = CFrame.Angles(r(-18), 0, 0)
-			pose.LeftKnee = CFrame.Angles(r(-18), 0, 0)
+			pose.Root = CFrame.new(0, -0.08 + doubleBounce * 0.15, 0) * CFrame.Angles(r(4), sway * r(10), alt * r(5))
+			pose.Waist = CFrame.Angles(r(6) - doubleBounce * r(4), -alt * r(12), alt * r(7))
+			pose.Neck = CFrame.Angles(r(4) - doubleBounce * r(8), alt * r(12), -alt * r(11))
+			-- Both arms held forward with elbows bent ~90°, pumping alternately up & down ("6... 7!")
+			pose.RightShoulder = CFrame.Angles(r(35) + alt * r(38), r(-12), r(16) + alt * r(6))
+			pose.LeftShoulder = CFrame.Angles(r(35) - alt * r(38), r(12), r(-16) + alt * r(6))
+			pose.RightElbow = CFrame.Angles(r(82) - alt * r(18), 0, 0)
+			pose.LeftElbow = CFrame.Angles(r(82) + alt * r(18), 0, 0)
+			-- Palms turned open/upward
+			pose.RightWrist = CFrame.Angles(r(-12), r(45), r(15))
+			pose.LeftWrist = CFrame.Angles(r(-12), r(-45), r(-15))
+			pose.RightHip = CFrame.Angles(r(12) + doubleBounce * r(6), r(6), r(6))
+			pose.LeftHip = CFrame.Angles(r(12) + doubleBounce * r(6), r(-6), r(-6))
+			pose.RightKnee = CFrame.Angles(r(-18) - doubleBounce * r(10), 0, 0)
+			pose.LeftKnee = CFrame.Angles(r(-18) - doubleBounce * r(10), 0, 0)
+			pose.RightAnkle = CFrame.Angles(r(8) + doubleBounce * r(4), 0, 0)
+			pose.LeftAnkle = CFrame.Angles(r(8) + doubleBounce * r(4), 0, 0)
 		else
-			pose.Root = CFrame.Angles(r(16) + sob * r(4), 0, 0)
-			pose.Neck = CFrame.Angles(r(22), wipe * r(10), 0)
-			pose.RightShoulder = CFrame.Angles(r(28), r(22), r(114) + wipe * r(8))
-			pose.LeftShoulder = CFrame.Angles(r(28), r(-22), r(-114) - wipe * r(8))
+			pose.Root = CFrame.new(0, -0.06 + doubleBounce * 0.12, 0) * CFrame.Angles(0, 0, alt * r(6))
+			pose.Neck = CFrame.Angles(r(4) - doubleBounce * r(6), 0, -alt * r(10))
+			pose.RightShoulder = CFrame.Angles(0, r(15), r(75) + alt * r(40))
+			pose.LeftShoulder = CFrame.Angles(0, r(-15), r(-75) + alt * r(40))
+			pose.RightHip = CFrame.Angles(0, 0, alt * r(8))
+			pose.LeftHip = CFrame.Angles(0, 0, alt * r(8))
 		end
 	elseif emoteId == "Clap" then
 		-- Sharp clap impact curve: hands meet crisply, then rebound
@@ -466,6 +440,99 @@ local function evaluatePose(emoteId: Types.EmoteId, isR15: boolean, elapsed: num
 end
 
 --------------------------------------------------------------------------------
+-- KeyframeSequence Generator for Native Animator Playback of Custom Emotes
+--------------------------------------------------------------------------------
+
+local function makePose(name: string, cf: CFrame?, parent: Instance): Pose
+	local pose = Instance.new("Pose")
+	pose.Name = name
+	if cf then
+		pose.CFrame = cf
+		pose.Weight = 1
+	else
+		pose.CFrame = CFrame.identity
+		pose.Weight = 0
+	end
+	pose.EasingStyle = Enum.PoseEasingStyle.Linear
+	pose.EasingDirection = Enum.PoseEasingDirection.InOut
+	pose.Parent = parent
+	return pose
+end
+
+local function buildKeyframeFromPose(timeSec: number, isR15: boolean, p: PoseTable): Keyframe
+	local kf = Instance.new("Keyframe")
+	kf.Time = timeSec
+
+	local hrp = makePose("HumanoidRootPart", nil, kf)
+	if isR15 then
+		local lowerTorso = makePose("LowerTorso", p.Root, hrp)
+		local upperTorso = makePose("UpperTorso", p.Waist, lowerTorso)
+		makePose("Head", p.Neck, upperTorso)
+
+		local rUpperArm = makePose("RightUpperArm", p.RightShoulder, upperTorso)
+		local rLowerArm = makePose("RightLowerArm", p.RightElbow, rUpperArm)
+		makePose("RightHand", p.RightWrist, rLowerArm)
+
+		local lUpperArm = makePose("LeftUpperArm", p.LeftShoulder, upperTorso)
+		local lLowerArm = makePose("LeftLowerArm", p.LeftElbow, lUpperArm)
+		makePose("LeftHand", p.LeftWrist, lLowerArm)
+
+		local rUpperLeg = makePose("RightUpperLeg", p.RightHip, lowerTorso)
+		local rLowerLeg = makePose("RightLowerLeg", p.RightKnee, rUpperLeg)
+		makePose("RightFoot", p.RightAnkle, rLowerLeg)
+
+		local lUpperLeg = makePose("LeftUpperLeg", p.LeftHip, lowerTorso)
+		local lLowerLeg = makePose("LeftLowerLeg", p.LeftKnee, lUpperLeg)
+		makePose("LeftFoot", p.LeftAnkle, lLowerLeg)
+	else
+		local torso = makePose("Torso", p.Root, hrp)
+		makePose("Head", p.Neck, torso)
+		makePose("Right Arm", p.RightShoulder, torso)
+		makePose("Left Arm", p.LeftShoulder, torso)
+		makePose("Right Leg", p.RightHip, torso)
+		makePose("Left Leg", p.LeftHip, torso)
+	end
+
+	return kf
+end
+
+local function getOrRegisterProceduralClip(emoteId: Types.EmoteId, isR15: boolean): string?
+	local cacheKey = emoteId .. "_" .. (if isR15 then "R15" else "R6")
+	local existing = registeredClipIds[cacheKey]
+	if existing then
+		return existing
+	end
+
+	-- One full "6-7" cycle matches beat = elapsed * 8.5 -> 2 full beats = 4*pi / 8.5 ≈ 1.478s
+	local cycleDuration = (math.pi * 4) / 8.5
+	local sampleCount = 16
+
+	local kfs = Instance.new("KeyframeSequence")
+	kfs.Name = "Procedural_" .. cacheKey
+	kfs.Loop = true
+	kfs.Priority = Enum.AnimationPriority.Action2
+
+	for i = 0, sampleCount do
+		local t = (i / sampleCount) * cycleDuration
+		local pose = evaluatePose(emoteId, isR15, t)
+		local kf = buildKeyframeFromPose(t, isR15, pose)
+		kf.Parent = kfs
+	end
+
+	local ok, contentId = pcall(function()
+		return AnimationClipProvider:RegisterAnimationClip(kfs)
+	end)
+	if ok and type(contentId) == "string" and contentId ~= "" then
+		retainedClips[cacheKey] = kfs
+		registeredClipIds[cacheKey] = contentId
+		return contentId
+	end
+
+	kfs:Destroy()
+	return nil
+end
+
+--------------------------------------------------------------------------------
 -- Public API
 --------------------------------------------------------------------------------
 
@@ -480,7 +547,6 @@ function EmoteAnimator.Start(
 	EmoteAnimator.Stop(userId, true)
 	for i = #fadingSessions, 1, -1 do
 		if fadingSessions[i].UserId == userId then
-			restoreAllJoints(fadingSessions[i].Joints)
 			table.remove(fadingSessions, i)
 		end
 	end
@@ -502,6 +568,17 @@ function EmoteAnimator.Start(
 			-- Roblox replicates AnimationTracks played by the owning player's Animator.
 			-- Avoid double-playing on remote clients; fall back to procedural if none arrives.
 			mode = "ReplicatedTrack"
+		end
+	else
+		-- Custom procedural emote: register a native KeyframeSequence clip locally on each client
+		-- so it plays directly through Roblox's Animator (Action2 priority, clean override of Idle).
+		local localClipId = getOrRegisterProceduralClip(emoteDef.Id, joints.IsR15)
+		if localClipId then
+			local track = loadAndPlayTrack(humanoid, localClipId, emoteDef)
+			if track then
+				animTrack = track
+				mode = "LocalTrack"
+			end
 		end
 	end
 
@@ -604,8 +681,6 @@ function EmoteAnimator.Stop(userId: number, immediate: boolean?)
 		session.StopClock = os.clock()
 		session.StopWeight = session.Weight
 		table.insert(fadingSessions, session)
-	elseif session.Mode == "Procedural" then
-		restoreAllJoints(session.Joints)
 	end
 end
 
@@ -638,13 +713,11 @@ function EmoteAnimator.Step()
 	for i = #fadingSessions, 1, -1 do
 		local session = fadingSessions[i]
 		if not session.Character.Parent or not session.Humanoid.Parent or session.Humanoid.Health <= 0 then
-			restoreAllJoints(session.Joints)
 			table.remove(fadingSessions, i)
 		else
 			local blendOut = math.max(0.01, session.EmoteDef.BlendOutSeconds)
 			local t = (now - session.StopClock) / blendOut
 			if t >= 1 then
-				restoreAllJoints(session.Joints)
 				table.remove(fadingSessions, i)
 			else
 				local weight = session.StopWeight * (1 - smoothstep(t))

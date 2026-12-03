@@ -3,7 +3,7 @@
 	WardrobeController.luau
 	GTA-style 3D Skin Wardrobe & Showcase for "SANTA MADNESS":
 	- Opens via the 3D Fitting Booth ProximityPrompt ("WardrobeOpenPrompt"), Top-Right "🧥 SKINS [C]" button, or KeyCode.C
-	- Frames the local player's 3D character off-center to the right with smooth 360° orbit & zoom camera
+	- Teleports the local player onto the 3D Skin Wardrobe pedestal and frames them with a fixed studio camera angle
 	- Renders instant zero-latency local 3D skin previews via OutfitBuilder.BuildOutfit (including auras, trails, glow)
 	- Sleek GTA-style left-side vertical list with ALL / OWNED / CANDY / ROBUX filters and direct Equip / Buy / Unlock actions
 ]]
@@ -47,9 +47,9 @@ type ZoomPreset = {
 }
 
 local ZOOM_PRESETS: { ZoomPreset } = {
-	{ Name = "FULL", Distance = 9.6, HeightOffset = 0.25 },
-	{ Name = "UPPER", Distance = 6.6, HeightOffset = 1.25 },
-	{ Name = "FACE", Distance = 4.9, HeightOffset = 1.85 },
+	{ Name = "FULL", Distance = 9.2, HeightOffset = 0.25 },
+	{ Name = "UPPER", Distance = 6.4, HeightOffset = 1.25 },
+	{ Name = "FACE", Distance = 4.8, HeightOffset = 1.85 },
 }
 
 local WardrobeController = {}
@@ -90,18 +90,14 @@ local humanoidDiedConn: RBXScriptConnection? = nil
 local savedWalkSpeed: number? = nil
 local savedJumpPower: number? = nil
 local savedAutoRotate: boolean? = nil
+local savedReturnCFrame: CFrame? = nil
+local savedAnchored: boolean? = nil
 
-local currentYaw = 0
-local targetYaw = 0
 local currentDistance = ZOOM_PRESETS[1].Distance
 local targetDistance = ZOOM_PRESETS[1].Distance
 local currentHeightOffset = ZOOM_PRESETS[1].HeightOffset
 local targetHeightOffset = ZOOM_PRESETS[1].HeightOffset
 local zoomPresetIndex = 1
-
-local isDragging = false
-local lastPointerX = 0
-local rotateButtonDir = 0 -- -1 left, +1 right, 0 idle
 
 -- Suppressed server cosmetics tracking
 local suppressedParts: { [BasePart]: number } = {}
@@ -272,6 +268,11 @@ local function lockCharacter()
 
 	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if hrp then
+		if savedAnchored == nil then
+			savedAnchored = hrp.Anchored
+		end
+		hrp.Anchored = true
+
 		if studioLight then
 			studioLight:Destroy()
 			studioLight = nil
@@ -294,6 +295,12 @@ local function unlockCharacter()
 	end
 
 	local character = LocalPlayer.Character
+	local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if hrp then
+		hrp.Anchored = if savedAnchored ~= nil then savedAnchored else false
+	end
+	savedAnchored = nil
+
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if humanoid then
 		local fallbackSpeed = (LocalPlayer:GetAttribute("BaseWalkSpeed") :: number?) or 16
@@ -320,11 +327,11 @@ local function startCameraLoop()
 		return
 	end
 
-	-- Start camera facing the front of the character
-	local look = hrp.CFrame.LookVector
-	local frontAngle = math.atan2(look.X, look.Z)
-	currentYaw = frontAngle
-	targetYaw = frontAngle
+	-- Use the 3D Wardrobe stand point as the fixed studio reference frame (fallback to HRP if missing)
+	local standPoint = Workspace:FindFirstChild("WardrobeStandPoint", true)
+	local refCF = if standPoint and standPoint:IsA("BasePart") then standPoint.CFrame else hrp.CFrame
+	local lookVec = Vector3.new(refCF.LookVector.X, 0, refCF.LookVector.Z)
+	local forwardDir = if lookVec.Magnitude > 0.001 then lookVec.Unit else Vector3.new(0, 0, -1)
 
 	zoomPresetIndex = 1
 	currentDistance = ZOOM_PRESETS[1].Distance
@@ -349,29 +356,16 @@ local function startCameraLoop()
 			return
 		end
 
-		-- Keyboard / button smooth rotation
-		local keySpin = rotateButtonDir
-		if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
-			keySpin -= 1
-		end
-		if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
-			keySpin += 1
-		end
-		if keySpin ~= 0 then
-			targetYaw += keySpin * 2.15 * dt
-		end
-
 		local alpha = 1 - math.exp(-11 * dt)
-		currentYaw += (targetYaw - currentYaw) * alpha
 		currentDistance += (targetDistance - currentDistance) * alpha
 		currentHeightOffset += (targetHeightOffset - currentHeightOffset) * alpha
 
 		local rootPos = root.Position
 		local focusCenter = rootPos + Vector3.new(0, currentHeightOffset, 0)
 
-		local camDir = Vector3.new(math.sin(currentYaw), 0, math.cos(currentYaw))
+		-- Fixed studio angle straight in front of the player at the wardrobe booth
 		local camElev = 0.55 + (currentDistance - 5) * 0.14
-		local camPos = focusCenter + camDir * currentDistance + Vector3.new(0, camElev, 0)
+		local camPos = focusCenter + forwardDir * currentDistance + Vector3.new(0, camElev, 0)
 
 		-- Frame character slightly to the right so the left GTA menu never overlaps the avatar
 		local baseCF = CFrame.lookAt(camPos, focusCenter)
@@ -825,6 +819,23 @@ function WardrobeController:SetOpen(open: boolean)
 		isOpen = true
 		overlayRoot.Visible = true
 		openWardrobeTopBtn.Container.Visible = false
+		setWardrobeWorldVisible(false)
+
+		-- Teleport player onto the 3D Skin Wardrobe fitting pedestal
+		local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hrp then
+			savedReturnCFrame = hrp.CFrame
+			local standPoint = Workspace:FindFirstChild("WardrobeStandPoint", true)
+			if standPoint and standPoint:IsA("BasePart") then
+				local standHeightOffset = if humanoid.RigType == Enum.HumanoidRigType.R6
+					then 3.0
+					else math.max(2.2, humanoid.HipHeight + hrp.Size.Y * 0.5)
+				local targetCF = standPoint.CFrame * CFrame.new(0, standHeightOffset, 0)
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				character:PivotTo(targetCF)
+			end
+		end
 
 		ContextActionService:BindActionAtPriority(
 			"WardrobeBlockMouseWheel",
@@ -869,10 +880,9 @@ function WardrobeController:SetOpen(open: boolean)
 		rebuildList(latestProfile.EquippedSkin)
 	else
 		isOpen = false
-		isDragging = false
-		rotateButtonDir = 0
 		overlayRoot.Visible = false
 		openWardrobeTopBtn.Container.Visible = not isInMatch
+		setWardrobeWorldVisible(not isInMatch)
 
 		ContextActionService:UnbindAction("WardrobeBlockMouseWheel")
 
@@ -888,6 +898,21 @@ function WardrobeController:SetOpen(open: boolean)
 		stopCameraLoop()
 		clearPreviewCosmetics()
 		restoreServerCosmetics()
+
+		-- Return player to their previous lobby position if still alive and not in a match
+		local returnCF = savedReturnCFrame
+		savedReturnCFrame = nil
+		if returnCF and not isInMatch then
+			local character = LocalPlayer.Character
+			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if character and hrp and humanoid and humanoid.Health > 0 then
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				character:PivotTo(returnCF)
+			end
+		end
+
 		unlockCharacter()
 	end
 end
@@ -928,34 +953,13 @@ function WardrobeController:BuildUI()
 		self:SetOpen(not isOpen)
 	end)
 
-	-- Full-screen transparent root when Wardrobe is open (captures drag-to-rotate on open right area)
+	-- Full-screen transparent root when Wardrobe is open
 	overlayRoot = Instance.new("Frame")
 	overlayRoot.Name = "WardrobeOverlay"
 	overlayRoot.Size = UDim2.fromScale(1, 1)
 	overlayRoot.BackgroundTransparency = 1
 	overlayRoot.Visible = false
 	overlayRoot.Parent = wardrobeGui
-
-	-- Invisible drag-to-rotate capture surface covering the right 3D showcase area
-	local dragArea = Instance.new("TextButton")
-	dragArea.Name = "ShowcaseDragArea"
-	dragArea.Size = UDim2.new(1, -372, 1, 0)
-	dragArea.Position = UDim2.fromOffset(372, 0)
-	dragArea.BackgroundTransparency = 1
-	dragArea.Text = ""
-	dragArea.AutoButtonColor = false
-	dragArea.Parent = overlayRoot
-
-	dragArea.InputBegan:Connect(function(input: InputObject)
-		if
-			input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.MouseButton2
-			or input.UserInputType == Enum.UserInputType.Touch
-		then
-			isDragging = true
-			lastPointerX = input.Position.X
-		end
-	end)
 
 	-- GTA-Style Left-Side Vertical Menu Panel
 	leftPanel = Instance.new("Frame")
@@ -1179,10 +1183,10 @@ function WardrobeController:BuildUI()
 		self:SetOpen(false)
 	end)
 
-	-- Bottom-Right GTA Camera Controls & Key Legend Bar
+	-- Bottom-Right GTA Camera Zoom & Key Legend Bar
 	local controlsBar = Instance.new("Frame")
 	controlsBar.Name = "GTAControlsBar"
-	controlsBar.Size = UDim2.fromOffset(510, 46)
+	controlsBar.Size = UDim2.fromOffset(424, 46)
 	controlsBar.AnchorPoint = Vector2.new(1, 1)
 	controlsBar.Position = UDim2.new(1, -22, 1, -24)
 	controlsBar.BackgroundColor3 = Color3.fromRGB(12, 17, 26)
@@ -1191,49 +1195,9 @@ function WardrobeController:BuildUI()
 	UIComponents.ApplyCorner(controlsBar, 12)
 	UIComponents.ApplyStroke(controlsBar, Color3.fromRGB(64, 84, 114), 1.6)
 
-	local rotLeftBtn = Instance.new("TextButton")
-	rotLeftBtn.Size = UDim2.fromOffset(34, 30)
-	rotLeftBtn.Position = UDim2.fromOffset(8, 8)
-	rotLeftBtn.BackgroundColor3 = Color3.fromRGB(30, 42, 62)
-	rotLeftBtn.Font = UITheme.Fonts.Body
-	rotLeftBtn.TextSize = 14
-	rotLeftBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	rotLeftBtn.Text = "◀"
-	rotLeftBtn.Parent = controlsBar
-	UIComponents.ApplyCorner(rotLeftBtn, 8)
-	rotLeftBtn.MouseButton1Down:Connect(function()
-		rotateButtonDir = -1
-	end)
-	rotLeftBtn.MouseButton1Up:Connect(function()
-		rotateButtonDir = 0
-	end)
-	rotLeftBtn.MouseLeave:Connect(function()
-		rotateButtonDir = 0
-	end)
-
-	local rotRightBtn = Instance.new("TextButton")
-	rotRightBtn.Size = UDim2.fromOffset(34, 30)
-	rotRightBtn.Position = UDim2.fromOffset(46, 8)
-	rotRightBtn.BackgroundColor3 = Color3.fromRGB(30, 42, 62)
-	rotRightBtn.Font = UITheme.Fonts.Body
-	rotRightBtn.TextSize = 14
-	rotRightBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	rotRightBtn.Text = "▶"
-	rotRightBtn.Parent = controlsBar
-	UIComponents.ApplyCorner(rotRightBtn, 8)
-	rotRightBtn.MouseButton1Down:Connect(function()
-		rotateButtonDir = 1
-	end)
-	rotRightBtn.MouseButton1Up:Connect(function()
-		rotateButtonDir = 0
-	end)
-	rotRightBtn.MouseLeave:Connect(function()
-		rotateButtonDir = 0
-	end)
-
 	local zoomBtn = Instance.new("TextButton")
 	zoomBtn.Size = UDim2.fromOffset(82, 30)
-	zoomBtn.Position = UDim2.fromOffset(86, 8)
+	zoomBtn.Position = UDim2.fromOffset(8, 8)
 	zoomBtn.BackgroundColor3 = Color3.fromRGB(34, 52, 78)
 	zoomBtn.Font = UITheme.Fonts.Body
 	zoomBtn.TextSize = 11
@@ -1252,14 +1216,14 @@ function WardrobeController:BuildUI()
 	end)
 
 	local legend = Instance.new("TextLabel")
-	legend.Size = UDim2.new(1, -182, 1, 0)
-	legend.Position = UDim2.fromOffset(176, 0)
+	legend.Size = UDim2.new(1, -108, 1, 0)
+	legend.Position = UDim2.fromOffset(100, 0)
 	legend.BackgroundTransparency = 1
 	legend.Font = UITheme.Fonts.Body
 	legend.TextSize = 11
 	legend.TextXAlignment = Enum.TextXAlignment.Left
 	legend.TextColor3 = Color3.fromRGB(205, 220, 238)
-	legend.Text = "↑↓ Browse • Drag / A-D Rotate • Enter Equip • Esc Exit"
+	legend.Text = "↑↓ / W-S Browse • Enter Equip • Esc / C Exit"
 	legend.Parent = controlsBar
 end
 
@@ -1320,30 +1284,6 @@ function WardrobeController:Init()
 			if not gameProcessed then
 				executePrimaryAction()
 			end
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input: InputObject)
-		if not isOpen then
-			return
-		end
-		if
-			isDragging
-			and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch)
-		then
-			local deltaX = input.Position.X - lastPointerX
-			lastPointerX = input.Position.X
-			targetYaw -= deltaX * 0.012
-		end
-	end)
-
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if
-			input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.MouseButton2
-			or input.UserInputType == Enum.UserInputType.Touch
-		then
-			isDragging = false
 		end
 	end)
 

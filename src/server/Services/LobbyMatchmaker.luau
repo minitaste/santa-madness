@@ -27,6 +27,7 @@ type StationRecord = {
 local LobbyMatchmaker = {}
 local stationsById: { [string]: StationRecord } = {}
 local playerStationMap: { [number]: string } = {}
+local friendsOnlyFeedbackDebounce: { [number]: number } = {}
 
 local function getReadyCount(party: Types.PartyState): number
 	local count = 0
@@ -66,7 +67,11 @@ local function updateStationVisuals(record: StationRecord)
 		record.Built.PadPart.Color = Color3.fromRGB(55, 175, 215)
 	end
 
-	record.Built.SubStatusLabel.Text = string.format("%s • %s", levelDef.DisplayName, diffDef.DisplayName)
+	local subText = string.format("%s • %s", levelDef.DisplayName, diffDef.DisplayName)
+	if party.FriendsOnly then
+		subText ..= " • 🔒 Friends Only"
+	end
+	record.Built.SubStatusLabel.Text = subText
 end
 
 local function broadcastPartyState(record: StationRecord)
@@ -168,6 +173,7 @@ function LobbyMatchmaker:LaunchParty(record: StationRecord)
 	party.LeaderUserId = nil
 	party.Members = {}
 	party.ReadyMembers = {}
+	party.FriendsOnly = false
 	party.CountdownRemaining = nil
 	party.IsLaunching = false
 	broadcastPartyState(record)
@@ -190,13 +196,44 @@ function LobbyMatchmaker:JoinStation(player: Player, stationId: string)
 	local currentStationId = playerStationMap[player.UserId]
 	if currentStationId == stationId then
 		return
-	elseif currentStationId then
-		self:LeaveStation(player)
 	end
 
 	local party = record.Party
 	if #party.Members >= GameConfig.MaxPartySize then
 		return
+	end
+
+	if party.FriendsOnly and party.LeaderUserId ~= nil and player.UserId ~= party.LeaderUserId then
+		local leaderUserId = party.LeaderUserId :: number
+		local ok, isFriend = pcall(function()
+			return player:IsFriendsWith(leaderUserId)
+		end)
+		if not (ok and isFriend == true) then
+			local now = os.clock()
+			if
+				not friendsOnlyFeedbackDebounce[player.UserId]
+				or now - friendsOnlyFeedbackDebounce[player.UserId] >= 2.5
+			then
+				friendsOnlyFeedbackDebounce[player.UserId] = now
+				Network.FireClient("LobbyFeedback", player, "🔒 This squad is Friends Only!", "Warn")
+			end
+			return
+		end
+
+		-- Re-validate after yielding IsFriendsWith call
+		if
+			not player.Parent
+			or MatchService:IsPlayerInMatch(player)
+			or party.IsLaunching
+			or #party.Members >= GameConfig.MaxPartySize
+			or playerStationMap[player.UserId] == stationId
+		then
+			return
+		end
+	end
+
+	if currentStationId then
+		self:LeaveStation(player)
 	end
 
 	table.insert(party.Members, player.UserId)
@@ -235,6 +272,9 @@ function LobbyMatchmaker:LeaveStation(player: Player)
 	if party.LeaderUserId == player.UserId then
 		party.LeaderUserId = party.Members[1]
 	end
+	if #party.Members == 0 then
+		party.FriendsOnly = false
+	end
 
 	evaluatePartyCountdown(record)
 	broadcastPartyState(record)
@@ -258,6 +298,21 @@ function LobbyMatchmaker:SetConfig(player: Player, levelId: string, difficulty: 
 		record.Party.Difficulty = difficulty
 	end
 
+	broadcastPartyState(record)
+end
+
+function LobbyMatchmaker:SetFriendsOnly(player: Player, friendsOnly: boolean)
+	local stationId = playerStationMap[player.UserId]
+	if not stationId then
+		return
+	end
+
+	local record = stationsById[stationId]
+	if not record or record.Party.LeaderUserId ~= player.UserId then
+		return
+	end
+
+	record.Party.FriendsOnly = friendsOnly
 	broadcastPartyState(record)
 end
 
@@ -292,6 +347,7 @@ function LobbyMatchmaker:Init()
 			ReadyMembers = {},
 			LevelId = "SuburbanSnowdrift",
 			Difficulty = "Normal",
+			FriendsOnly = false,
 			CountdownRemaining = nil,
 			IsLaunching = false,
 		}
@@ -337,6 +393,8 @@ function LobbyMatchmaker:Init()
 			self:LeaveStation(player)
 		elseif action == "SetConfig" and type(arg1) == "string" and type(arg2) == "string" then
 			self:SetConfig(player, arg1, arg2 :: Types.Difficulty)
+		elseif action == "SetFriendsOnly" and type(arg1) == "boolean" then
+			self:SetFriendsOnly(player, arg1)
 		elseif action == "ToggleReady" then
 			self:ToggleReady(player)
 		elseif action == "ForceStart" then
@@ -364,7 +422,46 @@ function LobbyMatchmaker:Start()
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
+		friendsOnlyFeedbackDebounce[player.UserId] = nil
 		self:LeaveStation(player)
+	end)
+
+	-- Auto-leave station when a player steps off the portal square
+	task.spawn(function()
+		while true do
+			task.wait(0.2)
+			local leavers: { { Player: Player, Record: StationRecord } } = {}
+			for userId, stationId in pairs(playerStationMap) do
+				local player = Players:GetPlayerByUserId(userId)
+				local record = stationsById[stationId]
+				if player and record and not record.Party.IsLaunching and not MatchService:IsPlayerInMatch(player) then
+					local isInside = false
+					local character = player.Character
+					local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					local pad = record.Built.PadPart
+					if hrp and pad and pad.Parent then
+						local rel = pad.CFrame:PointToObjectSpace(hrp.Position)
+						local halfX = pad.Size.X * 0.5 + 1.8
+						local halfZ = pad.Size.Z * 0.5 + 1.8
+						if math.abs(rel.X) <= halfX and math.abs(rel.Z) <= halfZ and rel.Y >= -4 and rel.Y <= 22 then
+							isInside = true
+						end
+					end
+
+					if not isInside then
+						table.insert(leavers, {
+							Player = player,
+							Record = record,
+						})
+					end
+				end
+			end
+
+			for _, entry in ipairs(leavers) do
+				entry.Record.TouchDebounce[entry.Player.UserId] = os.clock()
+				self:LeaveStation(entry.Player)
+			end
+		end
 	end)
 end
 

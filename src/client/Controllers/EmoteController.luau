@@ -341,7 +341,7 @@ local function ensureSteppedLoop()
 	if steppedConn then
 		return
 	end
-	steppedConn = RunService.Stepped:Connect(function()
+	steppedConn = RunService.PreSimulation:Connect(function()
 		local now = os.clock()
 		local anyVisualActive = false
 

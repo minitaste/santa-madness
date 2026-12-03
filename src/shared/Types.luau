@@ -11,6 +11,7 @@ export type MatchStatus = "Waiting" | "Countdown" | "IntroCutscene" | "Active" |
 export type ActionCategory = "Gift" | "Punishment"
 export type Grade = "S" | "A" | "B" | "C" | "D" | "F" | "CHAOS"
 export type ReactionAnimationType = "Cheer" | "Cry" | "EvilLaugh" | "CartoonShock"
+export type NPCFaceState = "Idle" | "Happy" | "Shocked" | "EvilGrin" | "Crying" | "Nervous" | "Excited"
 export type InteractionPromptType = "PressButton" | "TimingBar" | "HoldCharge" | "MashFill" | "RhythmSequence"
 export type MinigameQuality = "Normal" | "Great" | "Perfect"
 export type CutsceneType = "Intro" | "Outro"
@@ -198,6 +199,7 @@ export type PartyState = {
 	ReadyMembers: { [number]: boolean },
 	LevelId: string,
 	Difficulty: Difficulty,
+	FriendsOnly: boolean,
 	CountdownRemaining: number?,
 	IsLaunching: boolean,
 }
@@ -438,7 +440,7 @@ export type EmoteId =
 	"Wave"
 	| "SantaDance"
 	| "Laugh"
-	| "Cry"
+	| "SixSeven"
 	| "Clap"
 	| "Flex"
 	| "Salute"

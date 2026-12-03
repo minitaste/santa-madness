@@ -64,8 +64,10 @@ local function clearStagedState(record: ActiveNPCRecord)
 	record.StagedItemId = nil
 	if record.Model and record.Model.Parent then
 		record.Model:SetAttribute("InActionBy", nil)
+		record.Model:SetAttribute("StagedCategory", nil)
 		record.Model:SetAttribute("StagedItemId", nil)
 		if not record.Data.IsResolved then
+			record.Model:SetAttribute("FaceState", "Idle")
 			local hrp = record.Model.PrimaryPart
 			local scale = tonumber(record.Model:GetAttribute("RigScale")) or 1
 			if hrp then
@@ -315,40 +317,42 @@ local function spawnStagedActionProp(
 		):Play()
 
 	elseif itemId == "ClassicToyBox" then
-		-- Open festive gift box with peeking mini star toy
-		local box = Instance.new("Part")
-		box.Name = "StagedToyBox"
-		box.Size = Vector3.new(2.6, 2.0, 2.6)
-		box.Color = Color3.fromRGB(55, 185, 90)
-		box.Material = Enum.Material.SmoothPlastic
-		box.CFrame = hrp.CFrame * CFrame.new(0, -1.0, -3.0)
-		box.Anchored = true
-		box.CanCollide = false
-		box.Parent = container
-
-		local starToy = Instance.new("Part")
-		starToy.Name = "PeekingToy"
-		starToy.Shape = Enum.PartType.Ball
-		starToy.Size = Vector3.new(1.1, 1.1, 1.1)
-		starToy.Color = Color3.fromRGB(255, 215, 65)
-		starToy.Material = Enum.Material.SmoothPlastic
-		starToy.CFrame = box.CFrame * CFrame.new(0, 1.25, 0)
-		starToy.Anchored = true
-		starToy.CanCollide = false
-		starToy.Parent = container
+		-- Glowing festive green floor halo under the NPC while player prepares the Toy Box
+		local toyRing = Instance.new("Part")
+		toyRing.Name = "ToyBoxStageHalo"
+		toyRing.Shape = Enum.PartType.Cylinder
+		toyRing.Size = Vector3.new(0.16, 4.4, 4.4)
+		toyRing.Color = Color3.fromRGB(55, 195, 95)
+		toyRing.Material = Enum.Material.Neon
+		toyRing.Transparency = 0.35
+		toyRing.CFrame = (hrp.CFrame * CFrame.new(0, -2.55, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		toyRing.Anchored = true
+		toyRing.CanCollide = false
+		toyRing.Parent = container
+		TweenService:Create(
+			toyRing,
+			TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Size = Vector3.new(0.16, 5.0, 5.0), Transparency = 0.15 }
+		):Play()
 
 	elseif itemId == "OversizedTeddy" then
-		-- Compact teddy plushie ready to inflate
-		local miniBear = Instance.new("Part")
-		miniBear.Name = "StagedMiniTeddy"
-		miniBear.Shape = Enum.PartType.Ball
-		miniBear.Size = Vector3.new(1.8, 2.0, 1.6)
-		miniBear.Color = Color3.fromRGB(185, 118, 65)
-		miniBear.Material = Enum.Material.Fabric
-		miniBear.CFrame = hrp.CFrame * CFrame.new(0, -1.0, -3.2)
-		miniBear.Anchored = true
-		miniBear.CanCollide = false
-		miniBear.Parent = container
+		-- Glowing warm amber floor halo under the NPC while player inflates the Teddy Plushie
+		local teddyRing = Instance.new("Part")
+		teddyRing.Name = "TeddyStageHalo"
+		teddyRing.Shape = Enum.PartType.Cylinder
+		teddyRing.Size = Vector3.new(0.16, 4.4, 4.4)
+		teddyRing.Color = Color3.fromRGB(225, 155, 80)
+		teddyRing.Material = Enum.Material.Neon
+		teddyRing.Transparency = 0.35
+		teddyRing.CFrame = (hrp.CFrame * CFrame.new(0, -2.55, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		teddyRing.Anchored = true
+		teddyRing.CanCollide = false
+		teddyRing.Parent = container
+		TweenService:Create(
+			teddyRing,
+			TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Size = Vector3.new(0.16, 5.1, 5.1), Transparency = 0.15 }
+		):Play()
 
 	elseif itemId == "CandyPunch" then
 		-- Red-and-white peppermint KO floor reticle in front of the NPC
@@ -441,6 +445,14 @@ local function playNPCReactionAnimation(
 	category: Types.ActionCategory,
 	itemId: Types.ActionItemId
 )
+	local faceState: Types.NPCFaceState = if animType == "Cheer" or (category == "Gift" and itemId == "CoalInDisguise")
+		then "Happy"
+		elseif animType == "CartoonShock" then "Shocked"
+		elseif animType == "Cry" then "Crying"
+		elseif animType == "EvilLaugh" then "EvilGrin"
+		else "Idle"
+	npcModel:SetAttribute("FaceState", faceState)
+
 	local hrp = npcModel.PrimaryPart :: Part?
 	if not hrp then
 		return
@@ -786,34 +798,39 @@ local function spawnGiftPropEffect(npcModel: Model, giftId: Types.GiftId, qualit
 			{ CFrame = boxCF * CFrame.new(0, 1.35, 0) }
 		):Play()
 
-		for _, rotY in ipairs({ 0, 90 }) do
-			local strap = Instance.new("Part")
-			strap.Name = "GoldRibbonStrap"
-			strap.Size = Vector3.new(3.12, 2.75, 0.45)
-			strap.Color = Color3.fromRGB(255, 212, 58)
-			strap.Material = Enum.Material.SmoothPlastic
-			strap.CFrame = boxCF * CFrame.Angles(0, math.rad(rotY), 0)
-			strap.Anchored = true
-			strap.CanCollide = false
-			strap.Parent = prop
-		end
+		task.delay(0.20, function()
+			if not prop.Parent then
+				return
+			end
+			for _, rotY in ipairs({ 0, 90 }) do
+				local strap = Instance.new("Part")
+				strap.Name = "GoldRibbonStrap"
+				strap.Size = Vector3.new(3.12, 2.75, 0.45)
+				strap.Color = Color3.fromRGB(255, 212, 58)
+				strap.Material = Enum.Material.SmoothPlastic
+				strap.CFrame = boxCF * CFrame.Angles(0, math.rad(rotY), 0)
+				strap.Anchored = true
+				strap.CanCollide = false
+				strap.Parent = prop
+			end
 
-		for _, side in ipairs({ -1, 1 }) do
-			local bowLoop = Instance.new("Part")
-			bowLoop.Name = "GoldBowLoop"
-			bowLoop.Size = Vector3.new(0.2, 0.2, 0.2)
-			bowLoop.Color = Color3.fromRGB(255, 220, 70)
-			bowLoop.Material = Enum.Material.SmoothPlastic
-			bowLoop.CFrame = (boxCF * CFrame.new(side * 0.65, 1.9, 0)) * CFrame.Angles(0, 0, math.rad(side * -22))
-			bowLoop.Anchored = true
-			bowLoop.CanCollide = false
-			bowLoop.Parent = prop
-			TweenService:Create(
-				bowLoop,
-				TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(1.25, 0.75, 0.65) }
-			):Play()
-		end
+			for _, side in ipairs({ -1, 1 }) do
+				local bowLoop = Instance.new("Part")
+				bowLoop.Name = "GoldBowLoop"
+				bowLoop.Size = Vector3.new(0.2, 0.2, 0.2)
+				bowLoop.Color = Color3.fromRGB(255, 220, 70)
+				bowLoop.Material = Enum.Material.SmoothPlastic
+				bowLoop.CFrame = (boxCF * CFrame.new(side * 0.65, 1.9, 0)) * CFrame.Angles(0, 0, math.rad(side * -22))
+				bowLoop.Anchored = true
+				bowLoop.CanCollide = false
+				bowLoop.Parent = prop
+				TweenService:Create(
+					bowLoop,
+					TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(1.25, 0.75, 0.65) }
+				):Play()
+			end
+		end)
 	end
 
 	-- Sparkle Emitter
@@ -2037,7 +2054,14 @@ function NPCService:HandleBeginAction(
 	record.StagedCategory = category
 	record.StagedItemId = itemId
 	record.Model:SetAttribute("InActionBy", player.UserId)
+	record.Model:SetAttribute("StagedCategory", category)
 	record.Model:SetAttribute("StagedItemId", itemId)
+	local anticipationFace: Types.NPCFaceState = if itemId == "ExplosiveFruitcake"
+		then "Shocked"
+		elseif category == "Gift" then "Excited"
+		elseif record.Data.Reputation == "Bad" then "Nervous"
+		else "Shocked"
+	record.Model:SetAttribute("FaceState", anticipationFace)
 	record.StagedProp = spawnStagedActionProp(record.Model, category, itemId)
 
 	-- Play nervous panic pose when the Explosive Fruitcake is armed right at the NPC's feet!

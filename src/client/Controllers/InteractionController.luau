@@ -38,7 +38,6 @@ type TrackedNPC = {
 	Billboard: BillboardGui,
 	ContainerFrame: Frame,
 	HeaderLabel: TextLabel,
-	BioLabel: TextLabel,
 	IsCurrentlyVisible: boolean,
 	HasEverBeenSpotted: boolean,
 	LastSeenClock: number,
@@ -82,6 +81,16 @@ local trackedNPCs: { [Model]: TrackedNPC } = {}
 local selectedNPCModel: Model? = nil
 local activeSession: ActiveInteractiveSession? = nil
 
+local function setPromptFocusedNPC(npcModel: Model?)
+	if selectedNPCModel and selectedNPCModel ~= npcModel and selectedNPCModel.Parent then
+		selectedNPCModel:SetAttribute("PromptFocused", nil)
+	end
+	selectedNPCModel = npcModel
+	if npcModel and npcModel.Parent then
+		npcModel:SetAttribute("PromptFocused", true)
+	end
+end
+
 local lineOfSightParams = RaycastParams.new()
 lineOfSightParams.FilterType = Enum.RaycastFilterType.Exclude
 lineOfSightParams.RespectCanCollide = true
@@ -89,7 +98,6 @@ lineOfSightParams.IgnoreWater = true
 
 local modalGui: ScreenGui
 local choiceModal: UIComponents.ModalHandle
-local targetBioLabel: TextLabel
 
 -- Interactive Action Stage Overlay UI
 local interactiveFrame: Frame
@@ -232,16 +240,10 @@ local function refreshNPCBillboard(record: TrackedNPC)
 		return
 	end
 
-	local npcName = tostring(model:GetAttribute("NPCName") or model.Name)
-	local npcType = tostring(model:GetAttribute("NPCType") or "Kid")
 	local reputation = tostring(model:GetAttribute("Reputation") or "Good")
-	local repScore = tonumber(model:GetAttribute("ReputationScore")) or 50
-	local personality = tostring(model:GetAttribute("Personality") or "Festive")
-	local crimeOrDeed = tostring(model:GetAttribute("CrimeOrDeed") or "")
 	local isResolved = model:GetAttribute("IsResolved") == true
 	local isDisguised = model:GetAttribute("Disguised") == true
 	local inActionBy = model:GetAttribute("InActionBy")
-	local stagedItemId = model:GetAttribute("StagedItemId")
 
 	local function hasEquippedPerk(perkId: string): boolean
 		local csv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
@@ -287,43 +289,32 @@ local function refreshNPCBillboard(record: TrackedNPC)
 	local spottedPrefix = if now < record.SpottedFlashUntil then "❗ " else ""
 
 	if isResolved then
-		local reaction = tostring(model:GetAttribute("ReactionDialogue") or "Resolved!")
 		local itemUsed = tostring(model:GetAttribute("ResolvedItemId") or "")
 		local category = tostring(model:GetAttribute("ResolvedActionCategory") or "Gift")
 		local itemDef = ActionConfig.GetItem(category :: Types.ActionCategory, itemUsed :: Types.ActionItemId)
 		local displayItem = if itemDef then itemDef.Icon else "✅"
 
-		record.HeaderLabel.Text = string.format("%s %s", displayItem, npcName)
+		record.HeaderLabel.Text = string.format("%s DONE", displayItem)
 		record.HeaderLabel.BackgroundColor3 = if category == "Gift"
 			then UITheme.Colors.HeaderGreen
 			else UITheme.Colors.HeaderRed
-		record.BioLabel.Text = string.format('"%s"', reaction)
-		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	elseif inActionBy ~= nil then
-		record.HeaderLabel.Text = string.format("🎬 %s", npcName)
+		record.HeaderLabel.Text = "🎬 IN ACTION"
 		record.HeaderLabel.BackgroundColor3 = UITheme.Colors.GoldDark
-		record.BioLabel.Text = "Action in progress..."
-		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	elseif not revealDisguise then
-		record.HeaderLabel.Text = string.format("%s🎭 %s • ???", spottedPrefix, npcName)
+		record.HeaderLabel.Text = string.format("%s🎭 ???", spottedPrefix)
 		record.HeaderLabel.BackgroundColor3 = Color3.fromRGB(132, 74, 198)
-		record.BioLabel.Text = "🔍 Move closer to inspect"
-		record.BioLabel.TextColor3 = Color3.fromRGB(92, 48, 142)
 	elseif reputation == "Good" then
-		record.HeaderLabel.Text = string.format("%s😇 NICE • %s", spottedPrefix, npcName)
+		record.HeaderLabel.Text = string.format("%s😇 GOOD", spottedPrefix)
 		record.HeaderLabel.BackgroundColor3 = UITheme.Colors.HeaderGreen
-		record.BioLabel.Text = crimeOrDeed
-		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	else
-		record.HeaderLabel.Text = string.format("%s😈 NAUGHTY • %s", spottedPrefix, npcName)
+		record.HeaderLabel.Text = string.format("%s😈 BAD", spottedPrefix)
 		record.HeaderLabel.BackgroundColor3 = UITheme.Colors.HeaderRed
-		record.BioLabel.Text = crimeOrDeed
-		record.BioLabel.TextColor3 = UITheme.Colors.TextDark
 	end
 end
 
 --[[
-	Attaches the overhead Naughty/Nice Reputation BillboardGui to an NPC Model.
+	Attaches the overhead Good/Bad Reputation BillboardGui to an NPC Model.
 	Starts concealed until the player searches the house and gains line-of-sight!
 ]]
 local function attachNPCBillboard(npcModel: Model)
@@ -339,8 +330,8 @@ local function attachNPCBillboard(npcModel: Model)
 	local bGui = Instance.new("BillboardGui")
 	bGui.Name = "ReputationBillboard"
 	bGui.Adornee = head
-	bGui.Size = UDim2.fromOffset(250, 72)
-	bGui.StudsOffset = Vector3.new(0, 3.4, 0)
+	bGui.Size = UDim2.fromOffset(148, 36)
+	bGui.StudsOffset = Vector3.new(0, 3.2, 0)
 	bGui.MaxDistance = 42
 	bGui.AlwaysOnTop = false
 	bGui.Enabled = false
@@ -350,42 +341,28 @@ local function attachNPCBillboard(npcModel: Model)
 	container.Size = UDim2.fromScale(1, 1)
 	container.BackgroundColor3 = UITheme.Colors.CardCream
 	container.Parent = bGui
-	UIComponents.ApplyCorner(container, 12)
+	UIComponents.ApplyCorner(container, 10)
 	UIComponents.ApplyStroke(container, UITheme.Colors.Outline, 2.5)
 
 	local header = Instance.new("TextLabel")
 	header.Name = "Header"
-	header.Size = UDim2.new(1, -8, 0, 28)
-	header.Position = UDim2.fromOffset(4, 4)
+	header.Size = UDim2.new(1, -6, 1, -6)
+	header.Position = UDim2.fromOffset(3, 3)
 	header.BackgroundColor3 = UITheme.Colors.HeaderGreen
 	header.Font = UITheme.Fonts.Display
 	header.TextColor3 = UITheme.Colors.TextLight
-	header.TextSize = 15
+	header.TextSize = 16
 	header.TextScaled = true
 	header.Parent = container
-	UIComponents.ApplyCorner(header, 8)
+	UIComponents.ApplyCorner(header, 7)
 	UIComponents.ApplyStroke(header, UITheme.Colors.Outline, 1.8)
 	UIComponents.ApplyTextStroke(header, 1.4, UITheme.Colors.Outline)
-
-	local bio = Instance.new("TextLabel")
-	bio.Name = "Bio"
-	bio.Size = UDim2.new(1, -14, 1, -36)
-	bio.Position = UDim2.fromOffset(7, 34)
-	bio.BackgroundTransparency = 1
-	bio.Font = UITheme.Fonts.Body
-	bio.TextColor3 = UITheme.Colors.TextDark
-	bio.TextSize = 12
-	bio.TextWrapped = true
-	bio.TextScaled = true
-	bio.TextYAlignment = Enum.TextYAlignment.Center
-	bio.Parent = container
 
 	local record: TrackedNPC = {
 		Model = npcModel,
 		Billboard = bGui,
 		ContainerFrame = container,
 		HeaderLabel = header,
-		BioLabel = bio,
 		IsCurrentlyVisible = false,
 		HasEverBeenSpotted = false,
 		LastSeenClock = 0,
@@ -469,14 +446,9 @@ local function attachNPCBillboard(npcModel: Model)
 			record.IsCurrentlyVisible = true
 			if not record.HasScheduledResolveHide then
 				record.HasScheduledResolveHide = true
-				-- Briefly show reaction dialog during the payoff animation, then hide it
+				-- Hide status badge shortly after resolution
 				bGui.AlwaysOnTop = false
-				TweenService:Create(
-					bGui,
-					TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-					{ Size = UDim2.fromOffset(340, 118), StudsOffset = Vector3.new(0, 4.1, 0) }
-				):Play()
-				task.delay(1.8, function()
+				task.delay(1.4, function()
 					if record.Model.Parent then
 						record.BillboardHiddenAfterResolve = true
 						record.Billboard.Enabled = false
@@ -1013,8 +985,15 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 
 	-- Animate the player's held prop before server payoff
 	if session.ClientHeldProp then
+		local heldProp = session.ClientHeldProp
 		local npcRoot = session.NPCModel.PrimaryPart
-		for _, part in ipairs(session.ClientHeldProp:GetDescendants()) do
+		local giftMoveDelta: Vector3? = nil
+		if session.Category == "Gift" and npcRoot and heldProp:IsA("Model") then
+			local targetPos = (npcRoot.CFrame * CFrame.new(0, 0.8, -2.2)).Position
+			local currentPivot = heldProp:GetBoundingBox()
+			giftMoveDelta = targetPos - currentPivot.Position
+		end
+		for _, part in ipairs(heldProp:GetDescendants()) do
 			if part:IsA("BasePart") then
 				if session.ItemId == "ExplosiveFruitcake" and part.Name == "BoomButtonTop" then
 					-- Untouched: Slam the yellow BOOM plunger down!
@@ -1047,14 +1026,24 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 						{ CFrame = targetCF, Transparency = 1 }
 					):Play()
 				elseif session.Category == "Gift" and npcRoot then
-					-- Smoothly hand the Gift box forward toward the NPC
+					-- Smoothly hand the held Gift forward toward the NPC and fade it out as the server payoff prop appears
+					local targetCF = if giftMoveDelta
+						then CFrame.new(giftMoveDelta) * part.CFrame
+						else npcRoot.CFrame * CFrame.new(0, 0.8, -2.2)
 					TweenService:Create(
 						part,
-						TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-						{ CFrame = npcRoot.CFrame * CFrame.new(0, 0.8, -2.0) }
+						TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ CFrame = targetCF, Transparency = 1 }
 					):Play()
 				end
 			end
+		end
+		if session.Category == "Gift" then
+			task.delay(0.22, function()
+				if heldProp.Parent then
+					heldProp:Destroy()
+				end
+			end)
 		end
 	end
 
@@ -1364,7 +1353,7 @@ function InteractionController:BeginInteractiveAction(
 		endInteractiveSession(true)
 	end
 
-	selectedNPCModel = nil
+	setPromptFocusedNPC(nil)
 	choiceModal:Close()
 
 	-- Save movement settings and lock player character in place facing the NPC
@@ -1610,18 +1599,16 @@ function InteractionController:OpenChoiceModal(npcModel: Model)
 		return
 	end
 
-	selectedNPCModel = npcModel
+	setPromptFocusedNPC(npcModel)
 	local npcName = tostring(npcModel:GetAttribute("NPCName") or npcModel.Name)
 	local reputation = tostring(npcModel:GetAttribute("Reputation") or "Good")
-	local crimeOrDeed = tostring(npcModel:GetAttribute("CrimeOrDeed") or "")
 
 	local isGood = (reputation == "Good")
 	choiceModal:SetHeaderStyle(if isGood then "Green" else "Red")
 	choiceModal.HeaderTitle.Text = if isGood
-		then string.format("😇 NICE • %s", npcName)
-		else string.format("😈 NAUGHTY • %s", npcName)
+		then string.format("😇 GOOD • %s", npcName)
+		else string.format("😈 BAD • %s", npcName)
 
-	targetBioLabel.Text = string.format('📋 "%s"', crimeOrDeed)
 	choiceModal:Open()
 end
 
@@ -1637,7 +1624,7 @@ function InteractionController:BuildModalUI()
 	choiceModal = UIComponents.CreateModal({
 		Name = "JudgmentModal",
 		Title = "JUDGE CITIZEN",
-		Size = UDim2.fromOffset(600, 396),
+		Size = UDim2.fromOffset(600, 352),
 		Position = UDim2.fromScale(0.5, 0.52),
 		HeaderStyle = "Green",
 		ShowBackdrop = true,
@@ -1648,36 +1635,18 @@ function InteractionController:BuildModalUI()
 
 	if choiceModal.CloseButton then
 		choiceModal.CloseButton.Activated:Connect(function()
-			selectedNPCModel = nil
+			setPromptFocusedNPC(nil)
 			choiceModal:Close()
 		end)
 	end
-
-	-- Concise 1-line deed/crime strip on warm cream card
-	local recordStrip = Instance.new("Frame")
-	recordStrip.Name = "RecordStrip"
-	recordStrip.Size = UDim2.new(1, -8, 0, 36)
-	recordStrip.Position = UDim2.fromOffset(4, 2)
-	recordStrip.BackgroundColor3 = UITheme.Colors.CardCream
-	recordStrip.Parent = choiceModal.Content
-	UIComponents.ApplyCorner(recordStrip, 10)
-	UIComponents.ApplyStroke(recordStrip, UITheme.Colors.Outline, 2)
-
-	targetBioLabel = Instance.new("TextLabel")
-	targetBioLabel.Size = UDim2.new(1, -20, 1, 0)
-	targetBioLabel.Position = UDim2.fromOffset(10, 0)
-	targetBioLabel.BackgroundTransparency = 1
-	targetBioLabel.Font = UITheme.Fonts.Body
-	targetBioLabel.TextColor3 = UITheme.Colors.TextDark
-	targetBioLabel.TextSize = 14
-	targetBioLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	targetBioLabel.Text = ""
-	targetBioLabel.Parent = recordStrip
+	choiceModal.Backdrop.Activated:Connect(function()
+		setPromptFocusedNPC(nil)
+	end)
 
 	-- Left Column: DELIVER GIFT
 	local giftHeader = Instance.new("TextLabel")
 	giftHeader.Size = UDim2.new(0.48, 0, 0, 26)
-	giftHeader.Position = UDim2.fromOffset(6, 46)
+	giftHeader.Position = UDim2.fromOffset(6, 4)
 	giftHeader.BackgroundTransparency = 1
 	giftHeader.Font = UITheme.Fonts.Display
 	giftHeader.TextColor3 = UITheme.Colors.NiceGreen
@@ -1693,7 +1662,7 @@ function InteractionController:BuildModalUI()
 			Name = "Gift_" .. giftId,
 			Text = string.format("%s %s", def.Icon, def.DisplayName),
 			Size = UDim2.new(0.48, 0, 0, 48),
-			Position = UDim2.fromOffset(4, 76 + (index - 1) * 54),
+			Position = UDim2.fromOffset(4, 34 + (index - 1) * 54),
 			Style = "Green",
 			TextSize = 15,
 			LipHeight = 4,
@@ -1731,7 +1700,7 @@ function InteractionController:BuildModalUI()
 	-- Right Column: PUNISHMENTS
 	local punishHeader = Instance.new("TextLabel")
 	punishHeader.Size = UDim2.new(0.48, 0, 0, 26)
-	punishHeader.Position = UDim2.new(0.51, 2, 0, 46)
+	punishHeader.Position = UDim2.new(0.51, 2, 0, 4)
 	punishHeader.BackgroundTransparency = 1
 	punishHeader.Font = UITheme.Fonts.Display
 	punishHeader.TextColor3 = UITheme.Colors.NaughtyRed
@@ -1747,7 +1716,7 @@ function InteractionController:BuildModalUI()
 			Name = "Punish_" .. punishId,
 			Text = string.format("%s %s", def.Icon, def.DisplayName),
 			Size = UDim2.new(0.48, 0, 0, 44),
-			Position = UDim2.new(0.51, 0, 0, 76 + (index - 1) * 50),
+			Position = UDim2.new(0.51, 0, 0, 34 + (index - 1) * 50),
 			Style = "Red",
 			TextSize = 15,
 			LipHeight = 4,
@@ -2053,7 +2022,7 @@ function InteractionController:Init()
 
 		-- 2. Close choice modal with Tab / Backspace
 		if choiceModal:IsOpen() and (input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Backspace) then
-			selectedNPCModel = nil
+			setPromptFocusedNPC(nil)
 			choiceModal:Close()
 		end
 	end)
@@ -2086,7 +2055,7 @@ function InteractionController:Init()
 
 	-- Yield camera & close modals immediately whenever a cutscene begins
 	CutsceneController:SetOnCutsceneStartCallback(function(_cutsceneType: Types.CutsceneType)
-		selectedNPCModel = nil
+		setPromptFocusedNPC(nil)
 		choiceModal:Close()
 		if activeSession then
 			endInteractiveSession(false)
@@ -2095,7 +2064,7 @@ function InteractionController:Init()
 
 	-- Clean up any open modal or locked camera/movement session when a match ends or player returns to lobby
 	Network.OnClientEvent("MatchEnded", function()
-		selectedNPCModel = nil
+		setPromptFocusedNPC(nil)
 		choiceModal:Close()
 		if activeSession then
 			endInteractiveSession(false)
@@ -2104,7 +2073,7 @@ function InteractionController:Init()
 
 	Network.OnClientEvent("MatchStateUpdated", function(state: Types.MatchState)
 		if state.Status ~= "Active" then
-			selectedNPCModel = nil
+			setPromptFocusedNPC(nil)
 			choiceModal:Close()
 			if activeSession then
 				endInteractiveSession(false)
@@ -2209,7 +2178,7 @@ function InteractionController:Start()
 				or math.abs(myRoot.Position.Y - npcRoot.Position.Y) > MODAL_MAX_FLOOR_DELTA_STUDS
 				or (tracked and not tracked.IsCurrentlyVisible)
 			then
-				selectedNPCModel = nil
+				setPromptFocusedNPC(nil)
 				choiceModal:Close()
 			end
 		end

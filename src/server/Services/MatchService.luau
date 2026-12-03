@@ -778,10 +778,10 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 
 				local leftPatrolPos = (baseOriginCF * CFrame.new(-8.5, 0, 0)).Position
 				local rightPatrolPos = (baseOriginCF * CFrame.new(8.5, 0, 0)).Position
-				local patrolSpeed = if match.Config.Difficulty == "Hard"
-					then 0.085
-					elseif match.Config.Difficulty == "Normal" then 0.065
-					else 0.048
+				local patrolAngularSpeed = if match.Config.Difficulty == "Hard"
+					then 1.7
+					elseif match.Config.Difficulty == "Normal" then 1.3
+					else 0.96
 
 				local isSleeping = false
 
@@ -838,152 +838,187 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 
 				local thread = task.spawn(function()
 					local t = i * 0.9
+					local gaitPhase = 0
 					local cooldowns: { [number]: number } = {}
 					local barkUntil = 0
 					local barkTargetPos: Vector3? = nil
-					local prevPos = baseOriginCF.Position
+					local detectAccum = 0
+					local wasBarking = false
+
+					-- Compute initial smooth facing along patrol direction
+					local initialAlpha = (math.sin(t) + 1) * 0.5
+					local currentPos = leftPatrolPos:Lerp(rightPatrolPos, initialAlpha)
+					local patrolAxis = (rightPatrolPos - leftPatrolPos)
+					local patrolDir = if patrolAxis.Magnitude > 0.01 then patrolAxis.Unit else Vector3.new(1, 0, 0)
+					local initSign = if math.cos(t) >= 0 then 1 else -1
+					local currentRotCF = CFrame.lookAt(Vector3.zero, patrolDir * initSign)
+					dogRoot.CFrame = CFrame.new(currentPos) * currentRotCF
+
+					local function lerpWeldC0(weld: Weld?, targetC0: CFrame, alpha: number)
+						if weld then
+							weld.C0 = weld.C0:Lerp(targetC0, alpha)
+						end
+					end
+
+					local function legC0(x: number, z: number, swingRad: number): CFrame
+						-- Pivot from the hip/shoulder top rather than the leg midpoint
+						return CFrame.new(x, -0.45, z) * CFrame.Angles(swingRad, 0, 0) * CFrame.new(0, -0.60, 0)
+					end
 
 					while not isSleeping and match.State.Status == "Active" and dogRig.Parent and dogRoot.Parent do
+						local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+						if isSleeping or match.State.Status ~= "Active" or not dogRig.Parent or not dogRoot.Parent then
+							break
+						end
+
 						local now = os.clock()
 						local isBarking = now < barkUntil
+						local rotBlend = math.min(1, dt * 10)
+						local weldBlend = math.min(1, dt * 14)
 
 						if isBarking and barkTargetPos then
-							-- Barking alert posture: face intruder, hop & snap lower jaw!
-							local currentPos = dogRoot.Position
-							local hopY = math.abs(math.sin(now * 22)) * 0.65
-							local flatTarget = Vector3.new(barkTargetPos.X, baseOriginCF.Position.Y, barkTargetPos.Z)
-							local basePos = Vector3.new(currentPos.X, baseOriginCF.Position.Y + hopY, currentPos.Z)
-							if (flatTarget - basePos).Magnitude > 0.3 then
-								dogRoot.CFrame = CFrame.lookAt(basePos, Vector3.new(flatTarget.X, basePos.Y, flatTarget.Z))
+							-- Barking alert posture: smoothly turn to face intruder, hop & snap lower jaw
+							local hopY = math.abs(math.sin(now * 16)) * 0.52
+							local flatDir = Vector3.new(barkTargetPos.X - currentPos.X, 0, barkTargetPos.Z - currentPos.Z)
+							if flatDir.Magnitude > 0.2 then
+								local targetRot = CFrame.lookAt(Vector3.zero, flatDir.Unit)
+								currentRotCF = currentRotCF:Lerp(targetRot, math.min(1, dt * 14))
 							end
+							dogRoot.CFrame = CFrame.new(currentPos.X, baseOriginCF.Position.Y + hopY, currentPos.Z) * currentRotCF
 
-							if jawWeld then
-								local snap = (math.sin(now * 28) + 1) * 0.5
-								jawWeld.C0 = CFrame.new(0, -0.45 - snap * 0.14, -0.85)
-									* CFrame.Angles(math.rad(-28 * snap), 0, 0)
-							end
-							if neckWeld then
-								neckWeld.C0 = CFrame.new(0, 0.92, -1.75) * CFrame.Angles(math.rad(14), 0, 0)
-							end
-							if tailWeld then
-								tailWeld.C0 = CFrame.new(0, 0.55, 1.75) * CFrame.Angles(math.rad(55), 0, 0)
-							end
-							if detectionRing then
-								detectionRing.Color = Color3.fromRGB(255, 45, 45)
-								detectionRing.Transparency = 0.58
-							end
-							if leftEye and rightEye then
-								leftEye.Color = Color3.fromRGB(255, 45, 45)
-								leftEye.Material = Enum.Material.Neon
-								rightEye.Color = Color3.fromRGB(255, 45, 45)
-								rightEye.Material = Enum.Material.Neon
+							local snap = (math.sin(now * 24) + 1) * 0.5
+							lerpWeldC0(jawWeld, CFrame.new(0, -0.45 - snap * 0.14, -0.85) * CFrame.Angles(math.rad(-26 * snap), 0, 0), math.min(1, dt * 24))
+							lerpWeldC0(neckWeld, CFrame.new(0, 0.92, -1.75) * CFrame.Angles(math.rad(14), 0, 0), weldBlend)
+							lerpWeldC0(tailWeld, CFrame.new(0, 0.55, 1.75) * CFrame.Angles(math.rad(52), math.sin(now * 22) * math.rad(16), 0), weldBlend)
+							lerpWeldC0(flWeld, legC0(-0.58, -0.98, math.rad(14)), weldBlend)
+							lerpWeldC0(frWeld, legC0(0.58, -0.98, math.rad(14)), weldBlend)
+							lerpWeldC0(blWeld, legC0(-0.58, 0.98, math.rad(-12)), weldBlend)
+							lerpWeldC0(brWeld, legC0(0.58, 0.98, math.rad(-12)), weldBlend)
+
+							if not wasBarking then
+								wasBarking = true
+								if detectionRing then
+									detectionRing.Color = Color3.fromRGB(255, 45, 45)
+									detectionRing.Transparency = 0.58
+								end
+								if leftEye and rightEye then
+									leftEye.Color = Color3.fromRGB(255, 45, 45)
+									leftEye.Material = Enum.Material.Neon
+									rightEye.Color = Color3.fromRGB(255, 45, 45)
+									rightEye.Material = Enum.Material.Neon
+								end
 							end
 						else
-							-- Smooth front-yard patrol with quadruped trotting gait
-							t += patrolSpeed
-							local alpha = (math.sin(t) + 1) / 2
-							local pos = leftPatrolPos:Lerp(rightPatrolPos, alpha)
-							local moveDir = pos - prevPos
-							prevPos = pos
+							-- Smooth 60Hz front-yard patrol with speed-coupled quadruped trotting gait
+							t += patrolAngularSpeed * dt
+							local alpha = (math.sin(t) + 1) * 0.5
+							local cosT = math.cos(t)
+							local speedFactor = math.abs(cosT) -- 0 at turnaround ends, 1 at mid-stride
+							gaitPhase += dt * (4.5 + 8.5 * speedFactor)
 
-							if moveDir.Magnitude > 0.01 then
-								local lookPos = Vector3.new(pos.X + moveDir.X, pos.Y, pos.Z + moveDir.Z)
-								dogRoot.CFrame = CFrame.lookAt(pos, lookPos)
-							else
-								dogRoot.CFrame = CFrame.new(pos)
-							end
+							currentPos = leftPatrolPos:Lerp(rightPatrolPos, alpha)
+							local targetDir = if cosT >= 0 then patrolDir else -patrolDir
+							local targetRot = CFrame.lookAt(Vector3.zero, targetDir)
+							currentRotCF = currentRotCF:Lerp(targetRot, rotBlend)
 
-							-- Quadruped trotting leg cycle + happy tail wag
-							local legSwing = math.sin(t * 9) * math.rad(32)
-							if flWeld then
-								flWeld.C0 = CFrame.new(-0.58, -1.05, -0.98) * CFrame.Angles(legSwing, 0, 0)
-							end
-							if brWeld then
-								brWeld.C0 = CFrame.new(0.58, -1.05, 0.98) * CFrame.Angles(legSwing, 0, 0)
-							end
-							if frWeld then
-								frWeld.C0 = CFrame.new(0.58, -1.05, -0.98) * CFrame.Angles(-legSwing, 0, 0)
-							end
-							if blWeld then
-								blWeld.C0 = CFrame.new(-0.58, -1.05, 0.98) * CFrame.Angles(-legSwing, 0, 0)
-							end
-							if jawWeld then
-								jawWeld.C0 = CFrame.new(0, -0.45, -0.85)
-							end
-							if neckWeld then
-								neckWeld.C0 = CFrame.new(0, 0.85 + math.sin(t * 9) * 0.06, -1.75)
-							end
-							if tailWeld then
-								tailWeld.C0 = CFrame.new(0, 0.45, 1.75)
-									* CFrame.Angles(math.rad(32), math.sin(t * 14) * math.rad(28), 0)
-							end
-							if detectionRing then
-								detectionRing.Color = Color3.fromRGB(255, 195, 65)
-								detectionRing.Transparency = 0.82
-							end
-							if leftEye and rightEye then
-								leftEye.Color = Color3.fromRGB(24, 24, 30)
-								leftEye.Material = Enum.Material.SmoothPlastic
-								rightEye.Color = Color3.fromRGB(24, 24, 30)
-								rightEye.Material = Enum.Material.SmoothPlastic
-							end
-							if statusLabel then
-								statusLabel.Text = "🐕 GUARD DOG (" .. breedName .. ")"
-								statusLabel.BackgroundColor3 = Color3.fromRGB(130, 52, 24)
+							local trotBob = math.abs(math.sin(gaitPhase)) * 0.09 * speedFactor
+							local bodyPitch = math.sin(gaitPhase * 2) * math.rad(2.5) * speedFactor
+							dogRoot.CFrame = CFrame.new(currentPos.X, baseOriginCF.Position.Y + trotBob, currentPos.Z)
+								* currentRotCF
+								* CFrame.Angles(bodyPitch, 0, 0)
+
+							-- Quadruped trotting leg cycle scaled by speedFactor + happy tail wag
+							local legSwing = math.sin(gaitPhase) * math.rad(30) * speedFactor
+							lerpWeldC0(flWeld, legC0(-0.58, -0.98, legSwing), weldBlend)
+							lerpWeldC0(brWeld, legC0(0.58, 0.98, legSwing), weldBlend)
+							lerpWeldC0(frWeld, legC0(0.58, -0.98, -legSwing), weldBlend)
+							lerpWeldC0(blWeld, legC0(-0.58, 0.98, -legSwing), weldBlend)
+							lerpWeldC0(jawWeld, CFrame.new(0, -0.45, -0.85), weldBlend)
+							lerpWeldC0(
+								neckWeld,
+								CFrame.new(0, 0.85 + math.sin(gaitPhase) * 0.05 * speedFactor, -1.75)
+									* CFrame.Angles(math.sin(gaitPhase) * math.rad(4) * speedFactor, 0, 0),
+								weldBlend
+							)
+							lerpWeldC0(
+								tailWeld,
+								CFrame.new(0, 0.45, 1.75)
+									* CFrame.Angles(math.rad(32), math.sin(now * 9.5) * math.rad(26), 0),
+								weldBlend
+							)
+
+							if wasBarking then
+								wasBarking = false
+								if detectionRing then
+									detectionRing.Color = Color3.fromRGB(255, 195, 65)
+									detectionRing.Transparency = 0.82
+								end
+								if leftEye and rightEye then
+									leftEye.Color = Color3.fromRGB(24, 24, 30)
+									leftEye.Material = Enum.Material.SmoothPlastic
+									rightEye.Color = Color3.fromRGB(24, 24, 30)
+									rightEye.Material = Enum.Material.SmoothPlastic
+								end
+								if statusLabel then
+									statusLabel.Text = "🐕 GUARD DOG (" .. breedName .. ")"
+									statusLabel.BackgroundColor3 = Color3.fromRGB(130, 52, 24)
+								end
 							end
 						end
 
-						-- Check if any squad member steps into the dog's detection radius
-						for _, plr in ipairs(match.Players) do
-							local char = plr.Character
-							local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-							if root then
-								local delta = root.Position - dogRoot.Position
-								local horizDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
-								local effectiveRadius = detectionRadius
-								local whispererLevel = DataService:GetPerkLevel(plr, "BiscuitWhisperer")
-								if whispererLevel > 0 then
-									local levelData = ShopConfig.GetPerkLevelData("BiscuitWhisperer", whispererLevel)
-									local mult = if levelData and levelData.GuardDogRadiusMultiplier
-										then levelData.GuardDogRadiusMultiplier
-										else 0.80
-									effectiveRadius = detectionRadius * mult
-								end
-								if horizDist < effectiveRadius and math.abs(delta.Y) < 7 then
-									if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4.0 then
-										cooldowns[plr.UserId] = now
-										barkUntil = now + 1.85
-										barkTargetPos = root.Position
+						-- Check if any squad member steps into the dog's detection radius (throttled to ~10 Hz)
+						detectAccum += dt
+						if detectAccum >= 0.10 then
+							detectAccum = 0
+							for _, plr in ipairs(match.Players) do
+								local char = plr.Character
+								local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+								if root then
+									local delta = root.Position - dogRoot.Position
+									local horizDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
+									local effectiveRadius = detectionRadius
+									local whispererLevel = DataService:GetPerkLevel(plr, "BiscuitWhisperer")
+									if whispererLevel > 0 then
+										local levelData = ShopConfig.GetPerkLevelData("BiscuitWhisperer", whispererLevel)
+										local mult = if levelData and levelData.GuardDogRadiusMultiplier
+											then levelData.GuardDogRadiusMultiplier
+											else 0.80
+										effectiveRadius = detectionRadius * mult
+									end
+									if horizDist < effectiveRadius and math.abs(delta.Y) < 7 then
+										if not cooldowns[plr.UserId] or now - cooldowns[plr.UserId] > 4.0 then
+											cooldowns[plr.UserId] = now
+											barkUntil = now + 1.85
+											barkTargetPos = root.Position
 
-										if statusLabel then
-											statusLabel.Text = "🚨 WOOF! BARKING ALERT!"
-											statusLabel.BackgroundColor3 = Color3.fromRGB(220, 35, 35)
-										end
-										emitBarkShockwave(dogRoot.Position + Vector3.new(0, 0.4, 0), house.Model)
+											if statusLabel then
+												statusLabel.Text = "🚨 WOOF! BARKING ALERT!"
+												statusLabel.BackgroundColor3 = Color3.fromRGB(220, 35, 35)
+											end
+											emitBarkShockwave(dogRoot.Position + Vector3.new(0, 0.4, 0), house.Model)
 
-										match.State.ElapsedTime =
-											math.min(match.Config.TimeLimitSeconds, match.State.ElapsedTime + 5)
-										match.State.ChaosPoints += 30
-										Network.FireClient(
-											"HazardAlert",
-											plr,
-											string.format(
-												"🐕 WOOF! Guard Dog barked! (+%d Noise, -5s Time)",
-												GameConfig.Noise.DogBarkNoise
+											match.State.ElapsedTime =
+												math.min(match.Config.TimeLimitSeconds, match.State.ElapsedTime + 5)
+											match.State.ChaosPoints += 30
+											Network.FireClient(
+												"HazardAlert",
+												plr,
+												string.format(
+													"🐕 WOOF! Guard Dog barked! (+%d Noise, -5s Time)",
+													GameConfig.Noise.DogBarkNoise
+												)
 											)
-										)
-										MatchService:AddNoise(
-											match.MatchId,
-											plr,
-											GameConfig.Noise.DogBarkNoise,
-											"🐕 Guard Dog barked at " .. plr.DisplayName
-										)
+											MatchService:AddNoise(
+												match.MatchId,
+												plr,
+												GameConfig.Noise.DogBarkNoise,
+												"🐕 Guard Dog barked at " .. plr.DisplayName
+											)
+										end
 									end
 								end
 							end
 						end
-
-						task.wait(0.05)
 					end
 				end)
 				table.insert(match.HazardThreads, thread)

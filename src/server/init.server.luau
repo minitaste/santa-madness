@@ -19,6 +19,7 @@ local NPCService = require(ServicesFolder:WaitForChild("NPCService"))
 local HouseService = require(ServicesFolder:WaitForChild("HouseService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 local LobbyMatchmaker = require(ServicesFolder:WaitForChild("LobbyMatchmaker"))
+local LobbyParkourService = require(ServicesFolder:WaitForChild("LobbyParkourService"))
 local TutorialService = require(ServicesFolder:WaitForChild("TutorialService"))
 local EmoteService = require(ServicesFolder:WaitForChild("EmoteService"))
 
@@ -31,6 +32,7 @@ local orderedServices: { { Name: string, Module: any } } = {
 	{ Name = "HouseService", Module = HouseService },
 	{ Name = "MatchService", Module = MatchService },
 	{ Name = "LobbyMatchmaker", Module = LobbyMatchmaker },
+	{ Name = "LobbyParkourService", Module = LobbyParkourService },
 	{ Name = "TutorialService", Module = TutorialService },
 	{ Name = "EmoteService", Module = EmoteService },
 }

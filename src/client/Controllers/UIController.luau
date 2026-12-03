@@ -1112,6 +1112,21 @@ function UIController:Init()
 		local color = if eval.MatchedReputation then UITheme.Colors.NiceGreen else UITheme.Colors.WarnAmber
 		self:ShowToast(msg, color)
 	end)
+
+	Network.OnClientEvent("LobbyFeedback", function(message: string, style: string?)
+		if type(message) ~= "string" or message == "" then
+			return
+		end
+		local color = UITheme.Colors.Gold
+		if style == "Success" then
+			color = UITheme.Colors.NiceGreen
+		elseif style == "Error" then
+			color = UITheme.Colors.NaughtyRed
+		elseif style == "Warn" then
+			color = UITheme.Colors.WarnAmber
+		end
+		self:ShowToast(message, color)
+	end)
 end
 
 function UIController:Start() end

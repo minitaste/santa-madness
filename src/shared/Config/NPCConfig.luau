@@ -119,4 +119,95 @@ NPCConfig.ReactionDialogues = {
 	},
 }
 
+-- Personality-linked ambient speech bubbles displayed while NPCs wait inside houses
+NPCConfig.AmbientChatterByPersonality = {
+	["Over-Caffeinated"] = {
+		"IS IT MORNING YET?! ☕⚡",
+		"I can hear the sleigh bells in 4K!",
+		"Three espressos deep and counting!",
+	},
+	["Dramatic Opera Singer"] = {
+		"♪ FA-LA-LA-LAAAA! ♪",
+		"My cocoa deserves a standing ovation!",
+		"*dramatic gasp* Is that... TINSEL?!",
+	},
+	["Suspiciously Polite"] = {
+		"Nothing to see here, officer elf...",
+		"I am a 100% certified angel. 😇",
+		"Would you like a receipt for my good deeds?",
+	},
+	["Cookie Hoarder"] = {
+		"Hands off my snickerdoodles...",
+		"One for Santa, twelve for me.",
+		"My gingerbread vault is impenetrable! 🍪",
+	},
+	["Competitive Caroler"] = {
+		"My Jingle Bells beat the neighbors'!",
+		"Warming up my high C... 🎶",
+		"Caroling is a contact sport.",
+	},
+	["Sleepwalking Philosopher"] = {
+		"Zzz... if coal burns, is it a gift...?",
+		"Zzz... am I on the list...?",
+		"Zzz... who delivers presents to Santa?",
+	},
+	["Amateur Magician"] = {
+		"Watch me make these cookies vanish!",
+		"Is THIS your candy cane? 🎩",
+		"Wait, where did my rabbit go?!",
+	},
+	["Extreme Coupon Clipper"] = {
+		"50% off tinsel?! Bargain!",
+		"Do elves accept expired vouchers?",
+		"Buy one fruitcake, get three free?!",
+	},
+	["Conspiracy Theorist (Believes Elves are Robots)"] = {
+		"Reindeer aren't real... wake up!",
+		"I hear servo motors on the roof! 🤖",
+		"Check the elves for charging ports!",
+	},
+	["Professional Snowball Sniper"] = {
+		"Wind speed 4 knots... perfect.",
+		"Nobody survives my icy fastball. ❄️",
+		"Packing a regulation-weight slushball...",
+	},
+} :: { [string]: { string } }
+
+-- Drowsy ambient chatter for sleepy/dozing NPCs
+NPCConfig.SleepyChatter = {
+	"Zzz... ❄️",
+	"*snore*... cookies...",
+	"Zzz... is that a reindeer?",
+	"*yawn*... five more minutes...",
+	"Zzz... sugarplums...",
+} :: { string }
+
+-- Fallback ambient chatter for practice dummies or unmatched personalities
+NPCConfig.GenericAmbientChatter = {
+	"Did I hear boots on the roof?",
+	"Smells like peppermint in here! 🍬",
+	"Hope the Nice List didn't glitch...",
+	"Just minding my festive business. 🎄",
+	"Wait, was that a chimney rattle?",
+} :: { string }
+
+-- Staged-action anticipation chatter shown while a player is mid-minigame
+NPCConfig.AnticipationChatter = {
+	Excited = {
+		"Ooh! Is that for ME?! 🎁",
+		"Yes yes yes!! ✨",
+		"I've been SO good!",
+	},
+	Nervous = {
+		"Uh oh... please no coal! 😰",
+		"Wait—I can explain!!",
+		"Sweating peppermint right now...",
+	},
+	Disguised = {
+		"Ahem... totally normal citizen here. 😇",
+		"Nothing suspicious at all!",
+		"Just your average holiday saint...",
+	},
+}
+
 return NPCConfig

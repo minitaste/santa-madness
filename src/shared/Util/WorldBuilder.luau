@@ -14,6 +14,7 @@ local HouseConfig = require(script.Parent.Parent.Config.HouseConfig)
 local HouseBuilder = require(script.Parent.HouseBuilder)
 local LobbyBuilder = require(script.Parent.LobbyBuilder)
 local NeighborhoodDecorBuilder = require(script.Parent.NeighborhoodDecorBuilder)
+local NPCRigBuilder = require(script.Parent.NPCRigBuilder)
 
 local WorldBuilder = {}
 
@@ -343,153 +344,10 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 end
 
 --[[
-	Constructs an articulated blocky NPC character rig (with Head, LeftArm, RightArm, LeftLeg, RightLeg welds),
-	Line-of-Sight ProximityPrompt, and full attributes.
+	Constructs an articulated cozy holiday NPC character rig via NPCRigBuilder.
 ]]
 function WorldBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, parent: Instance): Model
-	local npcModel = Instance.new("Model")
-	npcModel.Name = npcData.Name
-
-	local isKid = (npcData.Type == "Kid")
-	local scale = if isKid then 0.75 else 1.05
-	local skinColor = Color3.fromRGB(255, 215, 180)
-
-	local torsoColor = if npcData.Reputation == "Good"
-		then Color3.fromRGB(70, 160, 110)
-		else Color3.fromRGB(165, 70, 85)
-
-	if npcData.Disguised then
-		torsoColor = Color3.fromRGB(120, 95, 175)
-	end
-
-	local hrp = makePart({
-		Name = "HumanoidRootPart",
-		Size = Vector3.new(2 * scale, 2 * scale, 1 * scale),
-		CFrame = spawnCFrame,
-		Color = torsoColor,
-		Anchored = true,
-		CanCollide = true,
-		Parent = npcModel,
-	})
-
-	local head = makePart({
-		Name = "Head",
-		Size = Vector3.new(1.8 * scale, 1.8 * scale, 1.8 * scale),
-		CFrame = spawnCFrame * CFrame.new(0, 1.9 * scale, 0),
-		Color = skinColor,
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	makeArticulatedWeld("NeckWeld", hrp, head, CFrame.new(0, 1.9 * scale, 0))
-
-	-- Eyes
-	local leftEye = makePart({
-		Name = "LeftEye",
-		Size = Vector3.new(0.25 * scale, 0.35 * scale, 0.1 * scale),
-		CFrame = head.CFrame * CFrame.new(-0.4 * scale, 0.2 * scale, -0.9 * scale),
-		Color = Color3.fromRGB(25, 25, 35),
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	weldParts(head, leftEye)
-
-	local rightEye = makePart({
-		Name = "RightEye",
-		Size = Vector3.new(0.25 * scale, 0.35 * scale, 0.1 * scale),
-		CFrame = head.CFrame * CFrame.new(0.4 * scale, 0.2 * scale, -0.9 * scale),
-		Color = Color3.fromRGB(25, 25, 35),
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	weldParts(head, rightEye)
-
-	-- Articulated Arms for cheering, holding PS5 / gifts, or flailing in shock
-	local leftArm = makePart({
-		Name = "LeftArm",
-		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
-		CFrame = spawnCFrame * CFrame.new(-1.45 * scale, 0.1 * scale, 0),
-		Color = skinColor,
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	makeArticulatedWeld("LeftShoulderWeld", hrp, leftArm, CFrame.new(-1.45 * scale, 0.1 * scale, 0))
-
-	local rightArm = makePart({
-		Name = "RightArm",
-		Size = Vector3.new(0.85 * scale, 1.8 * scale, 0.85 * scale),
-		CFrame = spawnCFrame * CFrame.new(1.45 * scale, 0.1 * scale, 0),
-		Color = skinColor,
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	makeArticulatedWeld("RightShoulderWeld", hrp, rightArm, CFrame.new(1.45 * scale, 0.1 * scale, 0))
-
-	local leftLeg = makePart({
-		Name = "LeftLeg",
-		Size = Vector3.new(0.9 * scale, 1.8 * scale, 0.9 * scale),
-		CFrame = spawnCFrame * CFrame.new(-0.5 * scale, -1.9 * scale, 0),
-		Color = Color3.fromRGB(45, 55, 80),
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	makeArticulatedWeld("LeftHipWeld", hrp, leftLeg, CFrame.new(-0.5 * scale, -1.9 * scale, 0))
-
-	local rightLeg = makePart({
-		Name = "RightLeg",
-		Size = Vector3.new(0.9 * scale, 1.8 * scale, 0.9 * scale),
-		CFrame = spawnCFrame * CFrame.new(0.5 * scale, -1.9 * scale, 0),
-		Color = Color3.fromRGB(45, 55, 80),
-		Anchored = false,
-		CanCollide = false,
-		Parent = npcModel,
-	})
-	makeArticulatedWeld("RightHipWeld", hrp, rightLeg, CFrame.new(0.5 * scale, -1.9 * scale, 0))
-
-	local humanoid = Instance.new("Humanoid")
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.Parent = npcModel
-
-	npcModel.PrimaryPart = hrp
-
-	-- Sync all NPCData onto Attributes for instant Client controller inspection
-	npcModel:SetAttribute("IsSantaSquadNPC", true)
-	npcModel:SetAttribute("RigScale", scale)
-	npcModel:SetAttribute("NPCId", npcData.ID)
-	npcModel:SetAttribute("NPCName", npcData.Name)
-	npcModel:SetAttribute("NPCType", npcData.Type)
-	npcModel:SetAttribute("Reputation", npcData.Reputation)
-	npcModel:SetAttribute("ReputationScore", npcData.ReputationScore)
-	npcModel:SetAttribute("Personality", npcData.Personality)
-	npcModel:SetAttribute("CrimeOrDeed", npcData.CrimeOrDeed)
-	npcModel:SetAttribute("HouseId", npcData.HouseId)
-	npcModel:SetAttribute("IsResolved", npcData.IsResolved)
-	npcModel:SetAttribute("Disguised", npcData.Disguised == true)
-	if npcData.RoomName then
-		npcModel:SetAttribute("RoomName", npcData.RoomName)
-	end
-	if npcData.Floor then
-		npcModel:SetAttribute("Floor", npcData.Floor)
-	end
-
-	-- ProximityPrompt for Gift or Punishment selection (Requires line-of-sight!)
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "NPCActionPrompt"
-	prompt.ObjectText = string.format("%s (%s)", npcData.Name, npcData.Type)
-	prompt.ActionText = "Judge: Gift or Punish"
-	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 13
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = hrp
-
-	npcModel.Parent = parent
-	return npcModel
+	return NPCRigBuilder.BuildNPCRig(npcData, spawnCFrame, parent)
 end
 
 local DOG_BREED_PALETTES = {

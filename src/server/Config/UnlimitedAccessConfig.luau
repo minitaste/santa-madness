@@ -18,6 +18,7 @@ UnlimitedAccessConfig.AllowGameCreator = true
 -- Tip: Find a user's ID in their Roblox profile URL: roblox.com/users/<USER_ID>/profile
 UnlimitedAccessConfig.WhitelistedUserIds = {
 	[3705755331] = true, -- mertvec9
+	[2350296284] = true,
 } :: { [number]: boolean }
 
 function UnlimitedAccessConfig.IsWhitelisted(player: Player): boolean

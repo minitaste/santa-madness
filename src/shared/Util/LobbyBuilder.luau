@@ -14,6 +14,7 @@
 local Workspace = game:GetService("Workspace")
 local Types = require(script.Parent.Parent.Types)
 local LobbyDecorBuilder = require(script.Parent.LobbyDecorBuilder)
+local LobbyParkourBuilder = require(script.Parent.LobbyParkourBuilder)
 
 local LobbyBuilder = {}
 
@@ -1773,7 +1774,7 @@ local function buildPracticeTrainingYard(lobbyModel: Model, origin: Vector3): { 
 			ReputationScore = 95,
 			Personality = "Practice Target",
 			CrimeOrDeed = "Shared hot cocoa with the whole squad! (Test Gifts 1-4 here!)",
-			CFrame = (nicePedestalCF * CFrame.new(0, 3.2, 0)) * CFrame.Angles(0, math.pi, 0),
+			CFrame = nicePedestalCF * CFrame.new(0, 3.2, 0),
 			Parent = practiceModel,
 		},
 		{
@@ -1784,7 +1785,7 @@ local function buildPracticeTrainingYard(lobbyModel: Model, origin: Vector3): { 
 			ReputationScore = -95,
 			Personality = "Practice Target",
 			CrimeOrDeed = "Hid coal in Rudolph's feed bucket! (Test Punishments 5-9 here!)",
-			CFrame = (naughtyPedestalCF * CFrame.new(0, 3.5, 0)) * CFrame.Angles(0, math.pi, 0),
+			CFrame = naughtyPedestalCF * CFrame.new(0, 3.5, 0),
 			Parent = practiceModel,
 		},
 	}
@@ -2104,6 +2105,9 @@ function LobbyBuilder.BuildLobby(configureEnvironmentFn: (() -> ())?): (Model, C
 
 	-- 9. Village Vignettes, Streetlamps, Garlands, Perimeter Fence, Forest, Mountains & Aurora
 	LobbyDecorBuilder.BuildLobbyDecor(lobbyModel, origin)
+
+	-- 10. Grand Tree to Santa's Command Workshop Rooftop Parkour & Secret Treasure Vault
+	LobbyParkourBuilder.BuildParkourCourse(lobbyModel, origin)
 
 	return lobbyModel, spawnLoc.CFrame + Vector3.new(0, 4, 0), stations, practiceSlots
 end
