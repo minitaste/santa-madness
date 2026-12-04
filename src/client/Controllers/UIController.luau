@@ -1106,11 +1106,34 @@ function UIController:Init()
 	end)
 
 	Network.OnClientEvent("NPCReaction", function(payload: Types.ReactionPayload)
+		if payload.MatchId == "LOBBY_PRACTICE" then
+			if activeMatchId ~= nil then
+				return
+			end
+		elseif payload.MatchId ~= activeMatchId then
+			return
+		end
+
 		local eval = payload.Evaluation
 		local tag = if eval.MatchedReputation then "✅ NICE JOB" else "🔥 CHAOS"
 		local msg = string.format("%s! %s (%+d ⭐)", tag, payload.NPCData.Name, eval.ScoreDelta)
 		local color = if eval.MatchedReputation then UITheme.Colors.NiceGreen else UITheme.Colors.WarnAmber
 		self:ShowToast(msg, color)
+	end)
+
+	Network.OnClientEvent("LobbyFeedback", function(message: string, style: string?)
+		if type(message) ~= "string" or message == "" then
+			return
+		end
+		local color = UITheme.Colors.Gold
+		if style == "Success" then
+			color = UITheme.Colors.NiceGreen
+		elseif style == "Error" then
+			color = UITheme.Colors.NaughtyRed
+		elseif style == "Warn" then
+			color = UITheme.Colors.WarnAmber
+		end
+		self:ShowToast(message, color)
 	end)
 end
 

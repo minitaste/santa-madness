@@ -15,6 +15,7 @@ export type InteractionPromptType = "PressButton" | "TimingBar" | "HoldCharge" |
 export type MinigameQuality = "Normal" | "Great" | "Perfect"
 export type CutsceneType = "Intro" | "Outro"
 export type CutsceneOutcome = "OrderVictory" | "ChaosEnding" | "BustedFailed"
+export type ServerRole = "Combined" | "Lobby" | "Match"
 
 export type CutscenePayload = {
 	MatchId: string,
@@ -174,7 +175,14 @@ export type ActionEvaluation = {
 	ItemId: ActionItemId,
 }
 
+export type MatchTeleportData = {
+	MatchConfig: MatchConfig,
+	ExpectedUserIds: { number },
+	LobbyPlaceId: number,
+}
+
 export type ActionStartPayload = {
+	MatchId: string,
 	NPCId: string,
 	HouseId: string,
 	ActorUserId: number,
@@ -184,6 +192,7 @@ export type ActionStartPayload = {
 }
 
 export type ReactionPayload = {
+	MatchId: string,
 	NPCId: string,
 	HouseId: string,
 	ActorName: string,

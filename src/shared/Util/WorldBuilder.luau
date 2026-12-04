@@ -135,6 +135,10 @@ local function configureWinterEnvironment()
 	end
 end
 
+function WorldBuilder.ConfigureWinterEnvironment()
+	configureWinterEnvironment()
+end
+
 --[[
 	Builds the North Pole Dispatch Village Hub, Candy Cane Shop Cabin, Practice Yard,
 	and 2 Interactive Party Matchmaking Portals via LobbyBuilder.

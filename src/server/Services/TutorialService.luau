@@ -26,6 +26,7 @@ local HouseService = require(script.Parent.HouseService)
 local NPCService = require(script.Parent.NPCService)
 local MatchService = require(script.Parent.MatchService)
 local LobbyMatchmaker = require(script.Parent.LobbyMatchmaker)
+local ServerTransferService = require(script.Parent.ServerTransferService)
 
 local TOTAL_STEPS = 6
 
@@ -319,20 +320,7 @@ function TutorialService:StartTutorial(player: Player): boolean
 	end
 
 	local userId = player.UserId
-	if activeSessions[userId] or MatchService:IsPlayerInMatch(player) then
-		return false
-	end
-
-	-- Ensure player is not queued at a Lobby Sleigh Portal
-	LobbyMatchmaker:LeaveStation(player)
-
-	-- Wait briefly for character & root part if player just joined
-	local character = player.Character or player.CharacterAdded:Wait()
-	if not player.Parent or activeSessions[userId] or MatchService:IsPlayerInMatch(player) then
-		return false
-	end
-	local hrp = character:WaitForChild("HumanoidRootPart", 10)
-	if not hrp or not player.Parent then
+	if activeSessions[userId] or MatchService:IsPlayerInMatch(player) or ServerTransferService:IsPlayerTransferring(player) then
 		return false
 	end
 
@@ -346,6 +334,27 @@ function TutorialService:StartTutorial(player: Player): boolean
 		IsTutorial = true,
 		ForcedArchetypes = { "CozyRanch" },
 	}
+
+	local role = ServerTransferService:GetServerRole()
+	if role ~= "Match" then
+		-- Ensure player is not queued at a Lobby Sleigh Portal
+		LobbyMatchmaker:LeaveStation(player)
+	end
+
+	-- On dedicated Lobby servers, launch solo tutorials in a private Reserved Match Server
+	if role == "Lobby" then
+		return ServerTransferService:LaunchParty({ player }, tutorialConfig)
+	end
+
+	-- Wait briefly for character & root part if player just joined
+	local character = player.Character or player.CharacterAdded:Wait()
+	if not player.Parent or activeSessions[userId] or MatchService:IsPlayerInMatch(player) then
+		return false
+	end
+	local hrp = character:WaitForChild("HumanoidRootPart", 10)
+	if not hrp or not player.Parent then
+		return false
+	end
 
 	local matchId = MatchService:StartMatch({ player }, tutorialConfig)
 	local neighborhood = MatchService:GetMatchNeighborhood(matchId)
@@ -497,8 +506,15 @@ function TutorialService:Init()
 		end
 	end)
 
-	-- Auto-start tutorial when a first-time player's profile loads
+	ServerTransferService:SetOnTutorialMatchStartCallback(function(player: Player)
+		self:StartTutorial(player)
+	end)
+
+	-- Auto-start tutorial when a first-time player's profile loads (only on Lobby / Combined servers)
 	DataService:SetOnProfileLoadedCallback(function(player, profile)
+		if ServerTransferService:GetServerRole() == "Match" then
+			return
+		end
 		if profile.HasCompletedTutorial or autoStartAttempted[player.UserId] then
 			return
 		end

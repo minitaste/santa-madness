@@ -39,6 +39,7 @@ export type RemoteName =
 	| "BeginDoorMinigame"
 	| "DoorMinigameMiss"
 	| "DoorMinigameComplete"
+	| "LobbyFeedback"
 
 local REMOTE_NAMES: { RemoteName } = {
 	"PartyAction",
@@ -70,6 +71,7 @@ local REMOTE_NAMES: { RemoteName } = {
 	"BeginDoorMinigame",
 	"DoorMinigameMiss",
 	"DoorMinigameComplete",
+	"LobbyFeedback",
 }
 
 local Network = {}
