@@ -18,10 +18,13 @@ local ScoreService = require(ServicesFolder:WaitForChild("ScoreService"))
 local NPCService = require(ServicesFolder:WaitForChild("NPCService"))
 local HouseService = require(ServicesFolder:WaitForChild("HouseService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
+local ServerTransferService = require(ServicesFolder:WaitForChild("ServerTransferService"))
 local LobbyMatchmaker = require(ServicesFolder:WaitForChild("LobbyMatchmaker"))
 local LobbyParkourService = require(ServicesFolder:WaitForChild("LobbyParkourService"))
 local TutorialService = require(ServicesFolder:WaitForChild("TutorialService"))
 local EmoteService = require(ServicesFolder:WaitForChild("EmoteService"))
+
+local serverRole = ServerTransferService:GetServerRole()
 
 local orderedServices: { { Name: string, Module: any } } = {
 	{ Name = "DataService", Module = DataService },
@@ -31,11 +34,14 @@ local orderedServices: { { Name: string, Module: any } } = {
 	{ Name = "NPCService", Module = NPCService },
 	{ Name = "HouseService", Module = HouseService },
 	{ Name = "MatchService", Module = MatchService },
-	{ Name = "LobbyMatchmaker", Module = LobbyMatchmaker },
-	{ Name = "LobbyParkourService", Module = LobbyParkourService },
-	{ Name = "TutorialService", Module = TutorialService },
-	{ Name = "EmoteService", Module = EmoteService },
+	{ Name = "ServerTransferService", Module = ServerTransferService },
 }
+if serverRole ~= "Match" then
+	table.insert(orderedServices, { Name = "LobbyMatchmaker", Module = LobbyMatchmaker })
+	table.insert(orderedServices, { Name = "LobbyParkourService", Module = LobbyParkourService })
+end
+table.insert(orderedServices, { Name = "TutorialService", Module = TutorialService })
+table.insert(orderedServices, { Name = "EmoteService", Module = EmoteService })
 
 -- 1. Initialize Network Remotes
 Network.Init()

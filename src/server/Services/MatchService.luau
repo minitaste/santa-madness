@@ -64,14 +64,17 @@ export type OnTutorialNPCResolvedCallback = (
 ) -> ()
 
 export type OnTutorialLeaveCallback = (player: Player) -> ()
+export type OnReturnPlayersToLobbyCallback = (players: { Player }) -> ()
 
 local MatchService = {}
 local activeMatches: { [string]: ActiveMatch } = {}
 local playerToMatchId: { [number]: string } = {}
 local lobbySpawnCFrame = CFrame.new(0, 6, 38)
 local nextArenaIndex = 1
+local freedArenaIndices: { number } = {}
 local onTutorialNPCResolvedCallback: OnTutorialNPCResolvedCallback? = nil
 local onTutorialLeaveCallback: OnTutorialLeaveCallback? = nil
+local onReturnPlayersToLobbyCallback: OnReturnPlayersToLobbyCallback? = nil
 
 function MatchService:SetOnTutorialNPCResolvedCallback(callback: OnTutorialNPCResolvedCallback)
 	onTutorialNPCResolvedCallback = callback
@@ -79,6 +82,19 @@ end
 
 function MatchService:SetOnTutorialLeaveCallback(callback: OnTutorialLeaveCallback)
 	onTutorialLeaveCallback = callback
+end
+
+function MatchService:SetOnReturnPlayersToLobbyCallback(callback: OnReturnPlayersToLobbyCallback)
+	onReturnPlayersToLobbyCallback = callback
+end
+
+local function allocateArenaIndex(): number
+	if #freedArenaIndices > 0 then
+		return table.remove(freedArenaIndices) :: number
+	end
+	local idx = nextArenaIndex
+	nextArenaIndex += 1
+	return idx
 end
 
 local function cancelHazardThreads(match: ActiveMatch)
@@ -109,6 +125,7 @@ local function cleanupMatchArena(matchId: string, match: ActiveMatch)
 		match.Neighborhood.Model:Destroy()
 	end
 	activeMatches[matchId] = nil
+	table.insert(freedArenaIndices, match.ArenaIndex)
 end
 
 local function getLevelDisplayName(levelId: string): string
@@ -1035,6 +1052,18 @@ function MatchService:IsPlayerInMatch(player: Player): boolean
 	return playerToMatchId[player.UserId] ~= nil
 end
 
+function MatchService:GetPlayerMatchId(player: Player): string?
+	return playerToMatchId[player.UserId]
+end
+
+function MatchService:GetMatchPlayers(matchId: string): { Player }
+	local match = activeMatches[matchId]
+	if not match then
+		return {}
+	end
+	return match.Players
+end
+
 function MatchService:GetMatchNeighborhood(matchId: string): WorldBuilder.BuiltNeighborhood?
 	local match = activeMatches[matchId]
 	return if match then match.Neighborhood else nil
@@ -1051,18 +1080,26 @@ function MatchService:AbortTutorialMatch(matchId: string)
 	-- Notify clients so MatchHUD hides and Lobby QuickJoinBar reappears immediately
 	Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
 
+	local returningPlayers: { Player } = {}
 	for index, player in ipairs(match.Players) do
 		if playerToMatchId[player.UserId] == matchId then
 			playerToMatchId[player.UserId] = nil
 		end
 		if player and player.Parent then
-			local offset = Vector3.new((index - 2.5) * 4, 0, 0)
-			teleportPlayer(player, lobbySpawnCFrame + offset)
+			table.insert(returningPlayers, player)
+			if not onReturnPlayersToLobbyCallback then
+				local offset = Vector3.new((index - 2.5) * 4, 0, 0)
+				teleportPlayer(player, lobbySpawnCFrame + offset)
+			end
 		end
 	end
 	table.clear(match.Players)
 
 	cleanupMatchArena(matchId, match)
+
+	if onReturnPlayersToLobbyCallback and #returningPlayers > 0 then
+		onReturnPlayersToLobbyCallback(returningPlayers)
+	end
 end
 
 --[[
@@ -1072,6 +1109,12 @@ end
 function MatchService:ReturnPlayerToLobby(player: Player)
 	local matchId = playerToMatchId[player.UserId]
 	if not matchId then
+		if onReturnPlayersToLobbyCallback then
+			if player.Parent then
+				onReturnPlayersToLobbyCallback({ player })
+			end
+			return
+		end
 		-- Fallback: if somehow stranded far from the Lobby without a match record, bring them back
 		local char = player.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -1084,7 +1127,13 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 	local match = activeMatches[matchId]
 	if not match then
 		playerToMatchId[player.UserId] = nil
-		teleportPlayer(player, lobbySpawnCFrame)
+		if onReturnPlayersToLobbyCallback then
+			if player.Parent then
+				onReturnPlayersToLobbyCallback({ player })
+			end
+		else
+			teleportPlayer(player, lobbySpawnCFrame)
+		end
 		return
 	end
 
@@ -1102,7 +1151,6 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 	end
 
 	if player.Parent then
-		teleportPlayer(player, lobbySpawnCFrame)
 		if
 			match.State.Status == "Active"
 			or match.State.Status == "Countdown"
@@ -1111,6 +1159,11 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 			local returnedState = table.clone(match.State)
 			returnedState.Status = "Completed"
 			Network.FireClient("MatchStateUpdated", player, returnedState, match.Config)
+		end
+		if onReturnPlayersToLobbyCallback then
+			onReturnPlayersToLobbyCallback({ player })
+		else
+			teleportPlayer(player, lobbySpawnCFrame)
 		end
 	end
 
@@ -1154,8 +1207,7 @@ end
 ]]
 function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig): string
 	local matchId = "Match_" .. string.sub(HttpService:GenerateGUID(false), 1, 8)
-	local arenaIndex = nextArenaIndex
-	nextArenaIndex += 1
+	local arenaIndex = allocateArenaIndex()
 
 	local neighborhood = WorldBuilder.BuildNeighborhood(matchId, config, arenaIndex)
 	HouseService:RegisterMatchHouses(matchId, neighborhood.Houses)
@@ -1397,9 +1449,14 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 	end
 
 	for _, player in ipairs(match.Players) do
-		if player and player.Parent then
+		if player and player.Parent and playerToMatchId[player.UserId] == matchId then
 			local _, newTitles, newSkins, coinsEarned, xpEarned =
 				DataService:ApplyRoundRewards(player, baseReward, match.State.ChaosPoints)
+			task.spawn(function()
+				if player.Parent then
+					DataService:SaveProfile(player)
+				end
+			end)
 			local playerReward: Types.RewardResult = {
 				Coins = coinsEarned,
 				XP = xpEarned,
@@ -1418,17 +1475,25 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 			return
 		end
 		match.OutroCleanupThread = nil
+		local returningPlayers: { Player } = {}
 		for index, player in ipairs(match.Players) do
 			if playerToMatchId[player.UserId] == matchId then
 				playerToMatchId[player.UserId] = nil
 			end
 			if player and player.Parent then
-				local offset = Vector3.new((index - 2.5) * 4, 0, 0)
-				teleportPlayer(player, lobbySpawnCFrame + offset)
+				table.insert(returningPlayers, player)
+				if not onReturnPlayersToLobbyCallback then
+					local offset = Vector3.new((index - 2.5) * 4, 0, 0)
+					teleportPlayer(player, lobbySpawnCFrame + offset)
+				end
 			end
 		end
 		table.clear(match.Players)
 		cleanupMatchArena(matchId, match)
+
+		if onReturnPlayersToLobbyCallback and #returningPlayers > 0 then
+			onReturnPlayersToLobbyCallback(returningPlayers)
+		end
 	end
 
 	if playOutro then
@@ -1506,6 +1571,15 @@ function MatchService:ApplySquadBoost(player: Player, rewardType: Types.DevProdu
 end
 
 function MatchService:Init()
+	NPCService:SetMatchLookupCallbacks(
+		function(player: Player): string?
+			return self:GetPlayerMatchId(player)
+		end,
+		function(matchId: string): { Player }
+			return self:GetMatchPlayers(matchId)
+		end
+	)
+
 	NPCService:SetOnNPCResolvedCallback(function(matchId, player, npcData, evaluation)
 		self:OnNPCResolved(matchId, player, npcData, evaluation)
 	end)
@@ -1560,6 +1634,33 @@ function MatchService:Init()
 end
 
 function MatchService:Start()
+	local function bindCharacterRespawn(player: Player)
+		player.CharacterAdded:Connect(function(character: Model)
+			local matchId = playerToMatchId[player.UserId]
+			if not matchId then
+				return
+			end
+			local match = activeMatches[matchId]
+			if not match or (match.State.Status ~= "Active" and match.State.Status ~= "IntroCutscene") then
+				return
+			end
+			local hrp = character:WaitForChild("HumanoidRootPart", 5)
+			if not hrp or not player.Parent or playerToMatchId[player.UserId] ~= matchId then
+				return
+			end
+			task.defer(function()
+				if player.Parent and playerToMatchId[player.UserId] == matchId and activeMatches[matchId] == match then
+					teleportPlayer(player, match.Neighborhood.SpawnCFrame)
+				end
+			end)
+		end)
+	end
+
+	for _, existingPlayer in ipairs(Players:GetPlayers()) do
+		bindCharacterRespawn(existingPlayer)
+	end
+	Players.PlayerAdded:Connect(bindCharacterRespawn)
+
 	Players.PlayerRemoving:Connect(function(player: Player)
 		local matchId = playerToMatchId[player.UserId]
 		if not matchId then

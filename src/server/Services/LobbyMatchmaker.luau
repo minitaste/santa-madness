@@ -16,6 +16,7 @@ local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuil
 
 local MatchService = require(script.Parent.MatchService)
 local NPCService = require(script.Parent.NPCService)
+local ServerTransferService = require(script.Parent.ServerTransferService)
 
 type StationRecord = {
 	Built: WorldBuilder.BuiltStation,
@@ -179,12 +180,12 @@ function LobbyMatchmaker:LaunchParty(record: StationRecord)
 	broadcastPartyState(record)
 
 	if #partyPlayers > 0 then
-		MatchService:StartMatch(partyPlayers, matchConfig)
+		ServerTransferService:LaunchParty(partyPlayers, matchConfig)
 	end
 end
 
 function LobbyMatchmaker:JoinStation(player: Player, stationId: string)
-	if MatchService:IsPlayerInMatch(player) then
+	if MatchService:IsPlayerInMatch(player) or ServerTransferService:IsPlayerTransferring(player) then
 		return
 	end
 
@@ -335,6 +336,9 @@ function LobbyMatchmaker:ToggleReady(player: Player)
 end
 
 function LobbyMatchmaker:Init()
+	if ServerTransferService:GetServerRole() == "Match" then
+		return
+	end
 	local _, spawnCF, builtStations, practiceSlots = WorldBuilder.BuildLobby()
 	MatchService:SetLobbySpawnCFrame(spawnCF)
 	NPCService:SpawnPracticeYardNPCs(practiceSlots)
@@ -413,6 +417,9 @@ function LobbyMatchmaker:Init()
 end
 
 function LobbyMatchmaker:Start()
+	if ServerTransferService:GetServerRole() == "Match" then
+		return
+	end
 	Players.PlayerAdded:Connect(function(player: Player)
 		task.defer(function()
 			for _, rec in pairs(stationsById) do

@@ -8,6 +8,7 @@
 ]]
 
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -40,11 +41,45 @@ export type OnNPCResolvedCallback = (
 	evaluation: Types.ActionEvaluation
 ) -> ()
 
+export type GetPlayerMatchIdCallback = (player: Player) -> string?
+export type GetMatchPlayersCallback = (matchId: string) -> { Player }
+
 local NPCService = {}
 local activeNPCs: { [string]: ActiveNPCRecord } = {}
 local matchNPCIds: { [string]: { string } } = {}
 local practiceSlotsById: { [string]: Types.PracticeDummySlot } = {}
 local onResolvedCallback: OnNPCResolvedCallback? = nil
+local getPlayerMatchIdCallback: GetPlayerMatchIdCallback? = nil
+local getMatchPlayersCallback: GetMatchPlayersCallback? = nil
+
+function NPCService:SetMatchLookupCallbacks(
+	getPlayerMatchId: GetPlayerMatchIdCallback,
+	getMatchPlayers: GetMatchPlayersCallback
+)
+	getPlayerMatchIdCallback = getPlayerMatchId
+	getMatchPlayersCallback = getMatchPlayers
+end
+
+local function isPlayerAllowedForNPC(player: Player, matchId: string): boolean
+	if not getPlayerMatchIdCallback then
+		return true
+	end
+	local playerMatchId = getPlayerMatchIdCallback(player)
+	if matchId == "LOBBY_PRACTICE" then
+		return playerMatchId == nil
+	end
+	return playerMatchId == matchId
+end
+
+local function getLobbyPlayers(): { Player }
+	local lobbyPlayers: { Player } = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if not getPlayerMatchIdCallback or getPlayerMatchIdCallback(plr) == nil then
+			table.insert(lobbyPlayers, plr)
+		end
+	end
+	return lobbyPlayers
+end
 
 local function pickSeeded<T>(list: { T }, rng: Random): T
 	return list[rng:NextInteger(1, #list)]
@@ -2020,6 +2055,10 @@ function NPCService:HandleBeginAction(
 		return
 	end
 
+	if not isPlayerAllowedForNPC(player, record.MatchId) then
+		return
+	end
+
 	if record.InActionByUserId ~= nil and record.InActionByUserId ~= player.UserId then
 		return
 	end
@@ -2092,6 +2131,7 @@ function NPCService:HandleBeginAction(
 	end
 
 	local startPayload: Types.ActionStartPayload = {
+		MatchId = record.MatchId,
 		NPCId = record.Data.ID,
 		HouseId = record.Data.HouseId,
 		ActorUserId = player.UserId,
@@ -2099,7 +2139,13 @@ function NPCService:HandleBeginAction(
 		ActionCategory = category,
 		ItemId = itemId,
 	}
-	Network.FireAllClients("NPCActionStarted", startPayload)
+	if record.MatchId == "LOBBY_PRACTICE" then
+		Network.FireClients("NPCActionStarted", getLobbyPlayers(), startPayload)
+	elseif getMatchPlayersCallback then
+		Network.FireClients("NPCActionStarted", getMatchPlayersCallback(record.MatchId), startPayload)
+	else
+		Network.FireClient("NPCActionStarted", player, startPayload)
+	end
 
 	record.ActionTimeoutThread = task.delay(GameConfig.ActionLockTimeoutSeconds, function()
 		if not record.Data.IsResolved and record.InActionByUserId == player.UserId then
@@ -2145,6 +2191,10 @@ function NPCService:HandlePlayerAction(
 
 	local record = activeNPCs[npcId]
 	if not record or record.Data.IsResolved then
+		return
+	end
+
+	if not isPlayerAllowedForNPC(player, record.MatchId) then
 		return
 	end
 
@@ -2200,15 +2250,22 @@ function NPCService:HandlePlayerAction(
 		executePunishmentPhysics(record.Model, itemId :: Types.PunishmentId, quality, player)
 	end
 
-	-- Broadcast comedic reaction to all clients
+	-- Broadcast comedic reaction strictly to the relevant match squad (or practicing actor)
 	local reactionPayload: Types.ReactionPayload = {
+		MatchId = record.MatchId,
 		NPCId = record.Data.ID,
 		HouseId = record.Data.HouseId,
 		ActorName = player.DisplayName,
 		NPCData = record.Data,
 		Evaluation = evaluation,
 	}
-	Network.FireAllClients("NPCReaction", reactionPayload)
+	if record.MatchId == "LOBBY_PRACTICE" then
+		Network.FireClient("NPCReaction", player, reactionPayload)
+	elseif getMatchPlayersCallback then
+		Network.FireClients("NPCReaction", getMatchPlayersCallback(record.MatchId), reactionPayload)
+	else
+		Network.FireClient("NPCReaction", player, reactionPayload)
+	end
 
 	-- If this is a Hub Practice Dummy, automatically respawn it after 4.2 seconds
 	if record.MatchId == "LOBBY_PRACTICE" then

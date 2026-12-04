@@ -25,6 +25,15 @@ GameConfig.Cutscenes = {
 	EnableInTutorial = false,
 }
 
+-- Multi-Place Reserved Server Configuration (automatically falls back to Combined single-server in Studio or when IDs are 0)
+GameConfig.Places = {
+	UseSeparateMatchServers = true,
+	LobbyPlaceId = 0, -- Set to your published Lobby PlaceId
+	MatchPlaceId = 0, -- Set to your published Match Sub-PlaceId
+	MatchArrivalTimeoutSeconds = 12,
+	TeleportRetryAttempts = 3,
+}
+
 GameConfig.Levels = {
 	SuburbanSnowdrift = {
 		Id = "SuburbanSnowdrift",

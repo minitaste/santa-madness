@@ -62,8 +62,12 @@ local function getPlayerDisplayName(userId: number): string
 	return if plr then plr.DisplayName else string.format("Elf #%d", userId)
 end
 
+local function isDedicatedMatchServer(): boolean
+	return ReplicatedStorage:GetAttribute("ServerRole") == "Match"
+end
+
 function LobbyController:RefreshUI()
-	if UIController:IsPlayerInActiveMatch() then
+	if isDedicatedMatchServer() or UIController:IsPlayerInActiveMatch() then
 		partyPanel.Visible = false
 		tutorialTactile.Container.Visible = false
 		if isLeaveConfirmOpen then
@@ -417,6 +421,11 @@ end
 
 function LobbyController:Init()
 	self:BuildUI()
+	self:RefreshUI()
+
+	ReplicatedStorage:GetAttributeChangedSignal("ServerRole"):Connect(function()
+		self:RefreshUI()
+	end)
 
 	Network.OnClientEvent("PartyUpdated", function(partyState: Types.PartyState)
 		partiesByStation[partyState.StationId] = partyState
@@ -435,6 +444,9 @@ function LobbyController:Init()
 end
 
 function LobbyController:Start()
+	if isDedicatedMatchServer() then
+		return
+	end
 	Network.FireServer("PartyAction", "RequestSync")
 end
 

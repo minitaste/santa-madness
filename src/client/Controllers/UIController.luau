@@ -1212,6 +1212,14 @@ function UIController:Init()
 	end)
 
 	Network.OnClientEvent("NPCReaction", function(payload: Types.ReactionPayload)
+		if payload.MatchId == "LOBBY_PRACTICE" then
+			if activeMatchId ~= nil then
+				return
+			end
+		elseif payload.MatchId ~= activeMatchId then
+			return
+		end
+
 		local eval = payload.Evaluation
 		local tag = if eval.MatchedReputation then "✅ NICE JOB" else "🔥 CHAOS"
 		local msg = string.format("%s! %s (%+d ⭐)", tag, payload.NPCData.Name, eval.ScoreDelta)
