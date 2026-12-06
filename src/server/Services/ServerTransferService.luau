@@ -49,6 +49,7 @@ function ServerTransferService:GetServerRole(): Types.ServerRole
 	end
 
 	local places = GameConfig.Places
+	local computedRole: Types.ServerRole
 	if
 		RunService:IsStudio()
 		or not places
@@ -56,14 +57,15 @@ function ServerTransferService:GetServerRole(): Types.ServerRole
 		or places.LobbyPlaceId <= 0
 		or places.MatchPlaceId <= 0
 	then
-		cachedRole = "Combined"
+		computedRole = "Combined"
 	elseif game.PlaceId == places.MatchPlaceId then
-		cachedRole = "Match"
+		computedRole = "Match"
 	else
-		cachedRole = "Lobby"
+		computedRole = "Lobby"
 	end
 
-	return cachedRole :: Types.ServerRole
+	cachedRole = computedRole
+	return computedRole
 end
 
 function ServerTransferService:SetOnTutorialMatchStartCallback(callback: OnTutorialMatchStartCallback)
@@ -122,14 +124,15 @@ local function teleportWithRetry(
 			return true, nil
 		end
 
-		lastErr = tostring(err)
+		local errMsg = tostring(err)
+		lastErr = errMsg
 		warn(
 			string.format(
 				"[ServerTransferService] TeleportAsync attempt %d/%d to place %d failed: %s",
 				attempt,
 				maxAttempts,
 				placeId,
-				lastErr
+				errMsg
 			)
 		)
 		if attempt < maxAttempts then
@@ -352,7 +355,7 @@ local function handleMatchServerPlayerJoined(player: Player)
 		local ok, joinData = pcall(function()
 			return player:GetJoinData()
 		end)
-		local rawTeleportData = if ok and type(joinData) == "table" then joinData.TeleportData else nil
+		local rawTeleportData: any = if ok and type(joinData) == "table" then (joinData :: any).TeleportData else nil
 		if type(rawTeleportData) == "table" and type(rawTeleportData.MatchConfig) == "table" then
 			local parsed = rawTeleportData :: Types.MatchTeleportData
 			matchTeleportData = parsed
@@ -433,6 +436,26 @@ function ServerTransferService:Start()
 		Players.PlayerAdded:Connect(function(plr: Player)
 			handleMatchServerPlayerJoined(plr)
 		end)
+	end
+end
+
+function ServerTransferService:_HandleMatchPlayerJoinedForTests(player: Player)
+	handleMatchServerPlayerJoined(player)
+end
+
+function ServerTransferService:_ResetForTests(roleOverride: Types.ServerRole?, resetCallbacks: boolean?)
+	if arrivalTimeoutThread then
+		task.cancel(arrivalTimeoutThread)
+		arrivalTimeoutThread = nil
+	end
+	cachedRole = roleOverride
+	matchBootStarted = false
+	matchTeleportData = nil
+	table.clear(expectedUserIdSet)
+	expectedCount = 0
+	table.clear(transferringUserIds)
+	if resetCallbacks then
+		onTutorialMatchStartCallback = nil
 	end
 end
 

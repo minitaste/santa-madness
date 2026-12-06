@@ -124,7 +124,7 @@ local infoTraitsLabel: TextLabel
 local infoDescLabel: TextLabel
 local swatchFrames: { Frame } = {}
 local primaryActionBtn: UIComponents.TactileButton
-local zoomBtnLabel: TextLabel
+local zoomBtnLabel: TextButton
 
 function WardrobeController:SetOnBeforeOpenCallback(callback: () -> ())
 	onBeforeOpenCallback = callback
@@ -1064,15 +1064,17 @@ function WardrobeController:BuildUI()
 	filterLayout.Parent = filterBar
 
 	local filters: { WardrobeFilter } = { "ALL", "OWNED", "CANDY", "ROBUX" }
-	for _, fKey in ipairs(filters) do
+	local filterBtnsMap: any = filterButtons
+	for _, rawKey in ipairs(filters) do
+		local fKey: any = rawKey
 		local fBtn = Instance.new("TextButton")
-		fBtn.Name = "Filter_" .. fKey
+		fBtn.Name = "Filter_" .. tostring(fKey)
 		fBtn.Size = UDim2.new(0.25, -5, 1, 0)
 		fBtn.BackgroundColor3 = Color3.fromRGB(26, 36, 52)
 		fBtn.Font = UITheme.Fonts.Body
 		fBtn.TextSize = 11
 		fBtn.TextColor3 = Color3.fromRGB(196, 214, 232)
-		fBtn.Text = fKey
+		fBtn.Text = tostring(fKey)
 		fBtn.AutoButtonColor = false
 		fBtn.Parent = filterBar
 		UIComponents.ApplyCorner(fBtn, 8)
@@ -1083,7 +1085,7 @@ function WardrobeController:BuildUI()
 				rebuildList(nil)
 			end
 		end)
-		filterButtons[fKey] = fBtn
+		filterBtnsMap[fKey] = fBtn
 	end
 
 	-- Scrollable GTA Vertical List

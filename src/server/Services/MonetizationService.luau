@@ -236,68 +236,71 @@ function MonetizationService:HandleMonetizationAction(player: Player, kind: any,
 	end
 end
 
+local function handleGamePassPurchaseFinished(player: Player, gamePassId: number, wasPurchased: boolean)
+	if not wasPurchased or not player or not player.Parent then
+		return
+	end
+	local passDef = MonetizationConfig.GetGamePassById(gamePassId)
+	if passDef then
+		grantGamePassToPlayer(player, passDef, false)
+	end
+end
+
+local function processReceiptHandler(receiptInfo: {
+	PlayerId: number,
+	PlaceIdWherePurchased: number,
+	PurchaseId: string,
+	ProductId: number,
+	CurrencyType: Enum.CurrencyType,
+	CurrencySpent: number,
+}): Enum.ProductPurchaseDecision
+	local purchaseId = tostring(receiptInfo.PurchaseId)
+	if inFlightReceipts[purchaseId] then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
+	if not player or not player.Parent then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	local prodDef = MonetizationConfig.GetDevProductById(receiptInfo.ProductId)
+	if not prodDef then
+		warn(string.format("[MonetizationService] Unknown ProductId %d in ProcessReceipt", receiptInfo.ProductId))
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	-- Idempotency check
+	if DataService:HasProcessedReceipt(player, purchaseId) then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+
+	inFlightReceipts[purchaseId] = true
+	local ok, granted = pcall(function()
+		return grantDevProductToPlayer(player, prodDef)
+	end)
+	if not ok or not granted then
+		inFlightReceipts[purchaseId] = nil
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	DataService:MarkReceiptProcessed(player, purchaseId)
+	local saved = DataService:SaveProfile(player)
+	inFlightReceipts[purchaseId] = nil
+
+	if not saved then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
 function MonetizationService:Init()
 	Network.OnServerEvent("MonetizationAction", function(player: Player, kind: any, key: any)
 		self:HandleMonetizationAction(player, kind, key)
 	end)
 
-	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, gamePassId: number, wasPurchased: boolean)
-		if not wasPurchased or not player or not player.Parent then
-			return
-		end
-		local passDef = MonetizationConfig.GetGamePassById(gamePassId)
-		if passDef then
-			grantGamePassToPlayer(player, passDef, false)
-		end
-	end)
-
-	MarketplaceService.ProcessReceipt = function(receiptInfo: {
-		PlayerId: number,
-		PlaceIdWherePurchased: number,
-		PurchaseId: string,
-		ProductId: number,
-		CurrencyType: Enum.CurrencyType,
-		CurrencySpent: number,
-	}): Enum.ProductPurchaseDecision
-		local purchaseId = tostring(receiptInfo.PurchaseId)
-		if inFlightReceipts[purchaseId] then
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-
-		local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
-		if not player or not player.Parent then
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-
-		local prodDef = MonetizationConfig.GetDevProductById(receiptInfo.ProductId)
-		if not prodDef then
-			warn(string.format("[MonetizationService] Unknown ProductId %d in ProcessReceipt", receiptInfo.ProductId))
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-
-		-- Idempotency check
-		if DataService:HasProcessedReceipt(player, purchaseId) then
-			return Enum.ProductPurchaseDecision.PurchaseGranted
-		end
-
-		inFlightReceipts[purchaseId] = true
-		local ok, granted = pcall(function()
-			return grantDevProductToPlayer(player, prodDef)
-		end)
-		if not ok or not granted then
-			inFlightReceipts[purchaseId] = nil
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-
-		DataService:MarkReceiptProcessed(player, purchaseId)
-		local saved = DataService:SaveProfile(player)
-		inFlightReceipts[purchaseId] = nil
-
-		if not saved then
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-		return Enum.ProductPurchaseDecision.PurchaseGranted
-	end
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(handleGamePassPurchaseFinished)
+	MarketplaceService.ProcessReceipt = processReceiptHandler
 end
 
 function MonetizationService:Start()
@@ -312,6 +315,34 @@ function MonetizationService:Start()
 			self:SyncPlayerGamePasses(player)
 		end)
 	end)
+end
+
+function MonetizationService:_ProcessReceiptForTests(receiptInfo: any): Enum.ProductPurchaseDecision
+	return processReceiptHandler(receiptInfo)
+end
+
+function MonetizationService:_SimulateGamePassPurchaseFinishedForTests(
+	player: Player,
+	gamePassId: number,
+	wasPurchased: boolean
+)
+	handleGamePassPurchaseFinished(player, gamePassId, wasPurchased)
+end
+
+function MonetizationService:_SetReceiptInFlightForTests(purchaseId: string, isInFlight: boolean?)
+	if isInFlight ~= nil then
+		inFlightReceipts[purchaseId] = isInFlight
+	else
+		inFlightReceipts[purchaseId] = nil :: any
+	end
+end
+
+function MonetizationService:_ResetForTests(resetCallbacks: boolean?)
+	table.clear(inFlightReceipts)
+	if resetCallbacks then
+		canUseSquadBoostCallback = nil
+		applySquadBoostCallback = nil
+	end
 end
 
 return MonetizationService

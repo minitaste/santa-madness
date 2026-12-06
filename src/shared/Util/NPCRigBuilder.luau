@@ -1848,7 +1848,7 @@ function NPCRigBuilder.SetEyeBlink(npcModel: Model, isBlinking: boolean)
 			rightShine.Transparency = 1
 		end
 	else
-		local currentState = (npcModel:GetAttribute("FaceState") or "Idle") :: Types.NPCFaceState
+		local currentState = (npcModel:GetAttribute("FaceState") or "Idle") :: any
 		local eyeW, eyeH = getEyeHeightForState(currentState, u)
 		local openSize = Vector3.new(eyeW, eyeH, 0.08 * u)
 		if leftEye then
@@ -1883,9 +1883,9 @@ function NPCRigBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, 
 
 	local skinColor = pickRandom(SKIN_TONES, rng)
 	local palette = choosePalette(isKid, rng)
-	local outfitStyle = chooseOutfitStyle(isKid, rng)
-	local hairStyle = pickRandom(HAIR_STYLES, rng)
-	local headwear = chooseHeadwear(isKid, rng)
+	local outfitStyle: OutfitStyle = chooseOutfitStyle(isKid, rng) :: any
+	local hairStyle: HairStyle = pickRandom(HAIR_STYLES, rng) :: any
+	local headwear: HeadwearStyle = chooseHeadwear(isKid, rng) :: any
 
 	local hairColor = if (not isKid and rng:NextNumber() < 0.18)
 		then SILVER_WHITE_HAIR
@@ -1896,7 +1896,7 @@ function NPCRigBuilder.BuildNPCRig(npcData: Types.NPCData, spawnCFrame: CFrame, 
 		then rng:NextNumber() < 0.75
 		else (npcData.Reputation == "Good" and rng:NextNumber() < 0.35)
 	local useSlippers = (outfitStyle == "HolidayPajamas") or (isKid and rng:NextNumber() < 0.55)
-	local heldProp = chooseHeldProp(npcData, isKid, rng)
+	local heldProp: HeldPropType = chooseHeldProp(npcData, isKid, rng) :: any
 
 	-- Core Articulated Rig Parts (preserving exact names, anchors, collisions, and weld C0s)
 	local hrp = makePart({

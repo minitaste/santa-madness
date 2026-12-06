@@ -279,28 +279,40 @@ function DataService:IsUnlimitedPlayer(player: Player): boolean
 end
 
 local function syncLeaderstats(player: Player, profile: Types.PlayerProfile)
-	local leaderstats = player:FindFirstChild("leaderstats") :: Folder?
-	if not leaderstats then
-		leaderstats = Instance.new("Folder")
-		leaderstats.Name = "leaderstats"
-		leaderstats.Parent = player
+	local existingStats = player:FindFirstChild("leaderstats")
+	local leaderstats: Folder
+	if existingStats and existingStats:IsA("Folder") then
+		leaderstats = existingStats
+	else
+		local newStats = Instance.new("Folder")
+		newStats.Name = "leaderstats"
+		newStats.Parent = player
+		leaderstats = newStats
 	end
 
-	local canesVal = (leaderstats :: Folder):FindFirstChild("Candy Canes") :: IntValue?
-	if not canesVal then
-		canesVal = Instance.new("IntValue")
-		canesVal.Name = "Candy Canes"
-		canesVal.Parent = leaderstats
+	local existingCanes = leaderstats:FindFirstChild("Candy Canes")
+	local canesVal: IntValue
+	if existingCanes and existingCanes:IsA("IntValue") then
+		canesVal = existingCanes
+	else
+		local newCanes = Instance.new("IntValue")
+		newCanes.Name = "Candy Canes"
+		newCanes.Parent = leaderstats
+		canesVal = newCanes
 	end
-	(canesVal :: IntValue).Value = profile.CandyCanes
+	canesVal.Value = profile.CandyCanes
 
-	local levelVal = (leaderstats :: Folder):FindFirstChild("Squad Level") :: IntValue?
-	if not levelVal then
-		levelVal = Instance.new("IntValue")
-		levelVal.Name = "Squad Level"
-		levelVal.Parent = leaderstats
+	local existingLevel = leaderstats:FindFirstChild("Squad Level")
+	local levelVal: IntValue
+	if existingLevel and existingLevel:IsA("IntValue") then
+		levelVal = existingLevel
+	else
+		local newLevel = Instance.new("IntValue")
+		newLevel.Name = "Squad Level"
+		newLevel.Parent = leaderstats
+		levelVal = newLevel
 	end
-	(levelVal :: IntValue).Value = profile.Level
+	levelVal.Value = profile.Level
 
 	-- Keep legacy EquippedPerk in sync with EquippedPerks[1]
 	profile.EquippedPerk = profile.EquippedPerks[1] or ""
@@ -379,7 +391,7 @@ function DataService:LoadProfile(player: Player): Types.PlayerProfile
 end
 
 function DataService:MarkTutorialCompleted(player: Player, grantWelcomeBonus: boolean): boolean
-	local profile = self:GetProfile(player)
+	local profile: Types.PlayerProfile = self:GetProfile(player)
 	local wasFirstCompletion = not profile.HasCompletedTutorial
 	profile.HasCompletedTutorial = true
 
@@ -488,7 +500,7 @@ function DataService:GrantCandyCanes(player: Player, amount: number)
 	if amount <= 0 then
 		return
 	end
-	local profile = self:GetProfile(player)
+	local profile: Types.PlayerProfile = self:GetProfile(player)
 	profile.CandyCanes += math.floor(amount)
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
@@ -498,19 +510,19 @@ function DataService:GrantConsumable(player: Player, itemId: string, count: numb
 	if count <= 0 then
 		return
 	end
-	local profile = self:GetProfile(player)
+	local profile: Types.PlayerProfile = self:GetProfile(player)
 	profile.Consumables[itemId] = (profile.Consumables[itemId] or 0) + math.floor(count)
 	syncLeaderstats(player, profile)
 	Network.FireClient("ProfileUpdated", player, profile)
 end
 
 function DataService:HasProcessedReceipt(player: Player, purchaseId: string): boolean
-	local profile = self:GetProfile(player)
+	local profile: Types.PlayerProfile = self:GetProfile(player)
 	return hasEntry(profile.ProcessedReceipts, purchaseId)
 end
 
 function DataService:MarkReceiptProcessed(player: Player, purchaseId: string)
-	local profile = self:GetProfile(player)
+	local profile: Types.PlayerProfile = self:GetProfile(player)
 	if not hasEntry(profile.ProcessedReceipts, purchaseId) then
 		table.insert(profile.ProcessedReceipts, purchaseId)
 		while #profile.ProcessedReceipts > MAX_PROCESSED_RECEIPTS do
@@ -544,7 +556,7 @@ function DataService:ApplyRoundRewards(
 	baseReward: Types.RewardResult,
 	roundChaos: number
 ): (Types.PlayerProfile, { string }, { string }, number, number)
-	local profile = self:GetProfile(player)
+	local profile: Types.PlayerProfile = self:GetProfile(player)
 	local coinsEarned = baseReward.Coins
 	local xpEarned = baseReward.XP
 
@@ -633,6 +645,25 @@ function DataService:Start()
 			self:SaveProfile(player)
 		end
 	end)
+end
+
+DataService._CreateDefaultProfile = createDefaultProfile
+DataService._ReconcileProfile = reconcileProfile
+DataService._SanitizeEquippedLoadout = sanitizeEquippedLoadout
+
+function DataService:_ResetForTests(customDataStore: any?, forceMemoryFallback: boolean?, resetCallbacks: boolean?)
+	for _, pending in pairs(pendingSaveThreads) do
+		task.cancel(pending)
+	end
+	table.clear(pendingSaveThreads)
+	table.clear(profiles)
+	table.clear(baseProfiles)
+	table.clear(loadingProfiles)
+	dataStore = customDataStore
+	useMemoryFallback = if forceMemoryFallback ~= nil then forceMemoryFallback else (customDataStore == nil)
+	if resetCallbacks then
+		onProfileLoadedCallback = nil
+	end
 end
 
 return DataService

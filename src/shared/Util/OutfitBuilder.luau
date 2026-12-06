@@ -506,7 +506,7 @@ end
 --[[
 	11 Bespoke Outfit Style Builders
 ]]
-local STYLE_BUILDERS: { [Types.OutfitStyleId]: (Folder, RigParts, Types.ShopItemDefinition) -> Part } = {}
+local STYLE_BUILDERS: { [string]: (Folder, RigParts, Types.ShopItemDefinition) -> Part } = {}
 
 STYLE_BUILDERS.ClassicRedCoat = function(folder, rig, skinDef)
 	local red = skinDef.TorsoColor or Color3.fromRGB(198, 32, 44)
@@ -1257,7 +1257,7 @@ function OutfitBuilder.BuildOutfit(
 		return nil
 	end
 
-	local styleId: Types.OutfitStyleId = skinDef.OutfitStyle or "ClassicRedCoat"
+	local styleId: string = skinDef.OutfitStyle or "ClassicRedCoat"
 	local builder = STYLE_BUILDERS[styleId] or STYLE_BUILDERS.ClassicRedCoat
 	local coat = builder(cosmeticsFolder, rig, skinDef)
 	attachOutfitVFX(coat, rig, skinDef)

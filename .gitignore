@@ -1,8 +1,14 @@
-# Project place file
+# Project place files
 /santa-madness.rbxlx
+/santa-madness-test.rbxlx
 
 # Roblox Studio lock files
 /*.rbxlx.lock
 /*.rbxl.lock
 
+# Static analysis & tooling artifacts
 sourcemap.json
+sourcemap-test.json
+globalTypes.d.luau
+roblox.yml
+.worktrees/

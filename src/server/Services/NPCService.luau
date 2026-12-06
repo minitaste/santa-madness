@@ -602,7 +602,7 @@ end
 --[[
 	Helper to spawn orbiting dizzy stars above an NPC's head for comedic punishments.
 ]]
-local function spawnDizzyStars(head: BasePart, parent: Instance)
+local function spawnDizzyStars(head: BasePart, _parent: Instance)
 	local stars = Instance.new("ParticleEmitter")
 	stars.Name = "DizzyStars"
 	stars.Color = ColorSequence.new(Color3.fromRGB(255, 235, 80), Color3.fromRGB(255, 165, 55))
@@ -1905,8 +1905,7 @@ function NPCService:SpawnMatchNPCs(
 ): { Types.NPCData }
 	local rng = Random.new(config.Seed)
 	local diffDef = GameConfig.Difficulties[config.Difficulty] or GameConfig.Difficulties.Normal
-	local levelDef = GameConfig.Levels[config.LevelId] or GameConfig.Levels.SuburbanSnowdrift
-	local npcsPerHouse = if levelDef then levelDef.NPCsPerHouse else 2
+	local _levelDef = GameConfig.Levels[config.LevelId] or GameConfig.Levels.SuburbanSnowdrift
 
 	local spawnedList: { Types.NPCData } = {}
 	matchNPCIds[matchId] = {}
@@ -2259,9 +2258,7 @@ function NPCService:HandlePlayerAction(
 		NPCData = record.Data,
 		Evaluation = evaluation,
 	}
-	if record.MatchId == "LOBBY_PRACTICE" then
-		Network.FireClient("NPCReaction", player, reactionPayload)
-	elseif getMatchPlayersCallback then
+	if record.MatchId ~= "LOBBY_PRACTICE" and getMatchPlayersCallback then
 		Network.FireClients("NPCReaction", getMatchPlayersCallback(record.MatchId), reactionPayload)
 	else
 		Network.FireClient("NPCReaction", player, reactionPayload)
@@ -2321,5 +2318,26 @@ function NPCService:Init()
 end
 
 function NPCService:Start() end
+
+function NPCService:_GetRecordForTests(npcId: string): ActiveNPCRecord?
+	return activeNPCs[npcId]
+end
+
+function NPCService:_ResetForTests(resetCallbacks: boolean?)
+	for _, rec in pairs(activeNPCs) do
+		clearStagedState(rec)
+		if rec.Model and rec.Model.Parent then
+			rec.Model:Destroy()
+		end
+	end
+	table.clear(activeNPCs)
+	table.clear(matchNPCIds)
+	table.clear(practiceSlotsById)
+	if resetCallbacks then
+		onResolvedCallback = nil
+		getPlayerMatchIdCallback = nil
+		getMatchPlayersCallback = nil
+	end
+end
 
 return NPCService

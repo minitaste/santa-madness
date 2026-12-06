@@ -26,6 +26,7 @@ type ActivePlayerEmote = {
 local activeEmotes: { [number]: ActivePlayerEmote } = {}
 local lastEmoteClock: { [number]: number } = {}
 local sequenceByUser: { [number]: number } = {}
+local isServiceStarted = false
 
 local function clearCharacterEmoteAttributes(character: Model?)
 	if character and character.Parent then
@@ -170,10 +171,30 @@ function EmoteService:Init()
 end
 
 function EmoteService:Start()
+	if isServiceStarted then
+		return
+	end
+	isServiceStarted = true
+
 	Players.PlayerAdded:Connect(bindPlayerLifecycle)
 	for _, player in ipairs(Players:GetPlayers()) do
 		task.spawn(bindPlayerLifecycle, player)
 	end
+end
+
+function EmoteService:_GetActiveEmoteForTests(userId: number): any
+	return activeEmotes[userId]
+end
+
+function EmoteService:_ResetForTests()
+	for _, existing in pairs(activeEmotes) do
+		if existing.AutoStopThread then
+			task.cancel(existing.AutoStopThread)
+		end
+	end
+	table.clear(activeEmotes)
+	table.clear(lastEmoteClock)
+	table.clear(sequenceByUser)
 end
 
 return EmoteService

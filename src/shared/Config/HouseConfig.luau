@@ -155,8 +155,9 @@ function HouseConfig.SelectArchetypes(count: number, seed: number): { Types.Hous
 	local twoStory: { Types.HouseArchetypeId } = {}
 	local basement: { Types.HouseArchetypeId } = {}
 
-	for _, id in ipairs(HouseConfig.ArchetypeOrder) do
-		local def = HouseConfig.Archetypes[id]
+	for _, rawId in ipairs(HouseConfig.ArchetypeOrder) do
+		local id = rawId :: Types.HouseArchetypeId
+		local def = (HouseConfig.Archetypes :: any)[id] :: Types.HouseArchetypeDefinition
 		if def.Category == "SingleStory" then
 			table.insert(singleStory, id)
 		elseif def.Category == "TwoStory" then

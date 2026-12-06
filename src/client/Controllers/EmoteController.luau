@@ -303,8 +303,9 @@ local function refreshHudPillState()
 		hudPillLabel.Text = string.format("%s %s", def.Icon, def.DisplayName)
 		hudPillLabel.TextColor3 = def.AccentColor
 
-		hudPillPulseTween = TweenService:Create(hudPillStroke, TWEEN_HUD_PULSE, { Thickness = 3.6 })
-		hudPillPulseTween:Play()
+		local pulseTween = TweenService:Create(hudPillStroke, TWEEN_HUD_PULSE, { Thickness = 3.6 })
+		hudPillPulseTween = pulseTween
+		pulseTween:Play()
 
 		hudPillProgressFill.BackgroundColor3 = def.AccentColor
 		hudPillProgressFill.Visible = true
@@ -312,12 +313,13 @@ local function refreshHudPillState()
 
 		if not def.IsLooping and def.DurationSeconds > 0 then
 			local remaining = math.max(0.05, def.DurationSeconds - (os.clock() - localActive.StartedAt))
-			hudPillProgressTween = TweenService:Create(
+			local progTween = TweenService:Create(
 				hudPillProgressFill,
 				TweenInfo.new(remaining, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
 				{ Size = UDim2.fromScale(0, 1) }
 			)
-			hudPillProgressTween:Play()
+			hudPillProgressTween = progTween
+			progTween:Play()
 		end
 	else
 		hudPillStroke.Color = UITheme.Colors.Gold
@@ -554,8 +556,9 @@ local function setHoveredSlot(newIndex: number?)
 		-- Animated icon bounce + gentle tilt wiggle
 		TweenService:Create(curr.IconScale, UITheme.Tweens.PopIn, { Scale = 1.18 }):Play()
 		curr.IconLabel.Rotation = -9
-		curr.IconWiggleTween = TweenService:Create(curr.IconLabel, TWEEN_ICON_WIGGLE, { Rotation = 9 })
-		curr.IconWiggleTween:Play()
+		local wiggleTween = TweenService:Create(curr.IconLabel, TWEEN_ICON_WIGGLE, { Rotation = 9 })
+		curr.IconWiggleTween = wiggleTween
+		wiggleTween:Play()
 
 		-- Rotate glowing selection pointer toward the hovered slice
 		if pointerPivot and pointerDot then
@@ -914,8 +917,9 @@ function EmoteController:BuildUI()
 	end)
 
 	-- 8 Radial Emote Slots positioned clockwise starting from 12 o'clock (-90°)
-	for i, emoteId in ipairs(EmoteConfig.Order) do
-		local emoteDef = EmoteConfig.Emotes[emoteId]
+	for i, rawEmoteId in ipairs(EmoteConfig.Order) do
+		local emoteId = rawEmoteId :: Types.EmoteId
+		local emoteDef = (EmoteConfig.Emotes :: any)[emoteId] :: Types.EmoteDefinition
 		local angleDeg = (i - 1) * (360 / SLOT_COUNT)
 		local angleRad = -math.pi * 0.5 + math.rad(angleDeg)
 		local offsetX = math.round(math.cos(angleRad) * WHEEL_RADIUS_PX)

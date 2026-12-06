@@ -55,6 +55,7 @@ local TutorialService = {}
 local activeSessions: { [number]: TutorialSession } = {}
 local matchIdToUserId: { [string]: number } = {}
 local autoStartAttempted: { [number]: boolean } = {}
+local autoStartEnabled = true
 
 local function getInstancePosition(inst: Instance?): Vector3?
 	if not inst or not inst.Parent then
@@ -332,7 +333,7 @@ function TutorialService:StartTutorial(player: Player): boolean
 		TimeLimitSeconds = 900,
 		Seed = 1225,
 		IsTutorial = true,
-		ForcedArchetypes = { "CozyRanch" },
+		ForcedArchetypes = { "CozyRanch" } :: { Types.HouseArchetypeId },
 	}
 
 	local role = ServerTransferService:GetServerRole()
@@ -512,7 +513,7 @@ function TutorialService:Init()
 
 	-- Auto-start tutorial when a first-time player's profile loads (only on Lobby / Combined servers)
 	DataService:SetOnProfileLoadedCallback(function(player, profile)
-		if ServerTransferService:GetServerRole() == "Match" then
+		if not autoStartEnabled or ServerTransferService:GetServerRole() == "Match" then
 			return
 		end
 		if profile.HasCompletedTutorial or autoStartAttempted[player.UserId] then
@@ -558,6 +559,57 @@ function TutorialService:Start()
 			cleanupSession(player.UserId, true)
 		end
 	end)
+end
+
+function TutorialService:_GetSessionForTests(userId: number): any
+	return activeSessions[userId]
+end
+
+function TutorialService:_StepSpatialMonitorForTests(userId: number)
+	local session = activeSessions[userId]
+	if not session or session.IsEnding or not session.Player.Parent then
+		return
+	end
+	local char = session.Player.Character
+	local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not root then
+		return
+	end
+	if session.StepId == "ClimbLadder" then
+		if root.Position.Y >= (session.BaseOriginY + 12.0) then
+			setSessionStep(session, "DropChimney")
+		elseif isPlayerInsideHouse(session.Player, session.House) then
+			session.EnteredViaFrontDoor = true
+			setSessionStep(session, "LearnNoise")
+		end
+	elseif session.StepId == "DropChimney" then
+		if isPlayerInsideHouse(session.Player, session.House) then
+			setSessionStep(session, "LearnNoise")
+		end
+	elseif session.StepId == "OpenInteriorDoor" then
+		local naughtyPos = getInstancePosition(session.NaughtyNPCModel)
+		if naughtyPos and (root.Position - naughtyPos).Magnitude <= 14 then
+			setSessionStep(session, "JudgeNaughtyNPC")
+		end
+	end
+end
+
+function TutorialService:_SetAutoStartEnabledForTests(enabled: boolean)
+	autoStartEnabled = enabled
+end
+
+function TutorialService:_ResetForTests()
+	local userIds: { number } = {}
+	for userId in pairs(activeSessions) do
+		table.insert(userIds, userId)
+	end
+	for _, userId in ipairs(userIds) do
+		cleanupSession(userId, true)
+	end
+	table.clear(activeSessions)
+	table.clear(matchIdToUserId)
+	table.clear(autoStartAttempted)
+	autoStartEnabled = true
 end
 
 return TutorialService

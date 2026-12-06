@@ -52,7 +52,6 @@ local isTransitioningOut = false
 local pendingStartThread: thread? = nil
 local pendingExitThread: thread? = nil
 local renderConn: RBXScriptConnection? = nil
-local inputConn: RBXScriptConnection? = nil
 local savedWalkSpeed: number? = nil
 local savedJumpPower: number? = nil
 local savedAutoRotate: boolean? = nil
@@ -270,7 +269,7 @@ local function beginOutroExitTransition()
 
 	local exitDuration = 0.28
 	animateOverlayOut(exitDuration)
-	local curtainSeq = ScreenTransition.FadeTo(getOutcomeCurtainColor(outcome), exitDuration)
+	local curtainSeq = ScreenTransition.FadeTo(getOutcomeCurtainColor(outcome :: Types.CutsceneOutcome?), exitDuration)
 
 	pendingExitThread = task.delay(exitDuration, function()
 		pendingExitThread = nil
@@ -715,7 +714,7 @@ function CutsceneController:Init()
 		end
 	end)
 
-	inputConn = UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed or not self:IsPlaying() then
 			return
 		end
