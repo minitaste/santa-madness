@@ -62,18 +62,6 @@ function SoundController:SetMuted(muted: boolean)
 	end
 end
 
-function SoundController:ToggleMuted(): boolean
-	self:SetMuted(not isMuted)
-	if not isMuted then
-		self:Play2D("UIClick", 1.25)
-	end
-	return isMuted
-end
-
-function SoundController:OnMuteChanged(callback: (muted: boolean) -> ())
-	table.insert(muteChangedCallbacks, callback)
-end
-
 function SoundController:Play2D(cueName: SoundConfig.SoundCueName, pitchMultiplier: number?, volumeMultiplier: number?)
 	if isMuted then
 		return
@@ -110,6 +98,18 @@ function SoundController:Play2D(cueName: SoundConfig.SoundCueName, pitchMultipli
 	end)
 end
 
+function SoundController:ToggleMuted(): boolean
+	SoundController:SetMuted(not isMuted)
+	if not isMuted then
+		SoundController:Play2D("UIClick", 1.25)
+	end
+	return isMuted
+end
+
+function SoundController:OnMuteChanged(callback: (muted: boolean) -> ())
+	table.insert(muteChangedCallbacks, callback)
+end
+
 function SoundController:Play3D(cueName: SoundConfig.SoundCueName, worldPos: Vector3, pitchMultiplier: number?)
 	if isMuted then
 		return
@@ -144,30 +144,30 @@ function SoundController:PlayActionPayoff(itemId: Types.ActionItemId, quality: T
 	local pitch = if quality == "Perfect" then 1.12 elseif quality == "Great" then 1.05 else 1.0
 	if itemId == "ExplosiveFruitcake" then
 		task.delay(0.24, function()
-			self:Play2D("FruitcakeBoom", 1.0)
+			SoundController:Play2D("FruitcakeBoom", 1.0)
 		end)
 	elseif itemId == "CoalLauncher" then
-		self:Play2D("CoalBlast", pitch)
+		SoundController:Play2D("CoalBlast", pitch)
 	elseif itemId == "CandyPunch" then
 		task.delay(0.08, function()
-			self:Play2D("CandyPunchKO", pitch)
+			SoundController:Play2D("CandyPunchKO", pitch)
 		end)
 	elseif itemId == "CakeFaceThrow" then
 		task.delay(0.14, function()
-			self:Play2D("CakeSplat", pitch)
+			SoundController:Play2D("CakeSplat", pitch)
 		end)
 	elseif itemId == "GiftMummyWrap" then
-		self:Play2D("MummySpin", pitch)
+		SoundController:Play2D("MummySpin", pitch)
 	elseif itemId == "NoisySaxophone" then
-		self:Play2D("JazzNote", 1.0)
+		SoundController:Play2D("JazzNote", 1.0)
 		task.delay(0.14, function()
-			self:Play2D("JazzNote", 1.25)
+			SoundController:Play2D("JazzNote", 1.25)
 		end)
 		task.delay(0.28, function()
-			self:Play2D("JazzNote", 1.5)
+			SoundController:Play2D("JazzNote", 1.5)
 		end)
 	else
-		self:Play2D("GiftDeliver", pitch)
+		SoundController:Play2D("GiftDeliver", pitch)
 	end
 end
 
@@ -189,35 +189,35 @@ function SoundController:Init()
 
 	-- Wire tactile UI sounds into UIComponents globally
 	UIComponents.SetSoundCallback(function(cue: "UIHover" | "UIClick" | "ModalOpen" | "ModalClose")
-		self:Play2D(cue)
+		SoundController:Play2D(cue)
 	end)
 
 	Network.OnClientEvent("ShopFeedback", function(success: boolean)
 		if success then
-			self:Play2D("PurchaseSuccess")
+			SoundController:Play2D("PurchaseSuccess")
 		else
-			self:Play2D("ToastWarn")
+			SoundController:Play2D("ToastWarn")
 		end
 	end)
 
 	Network.OnClientEvent("MonetizationFeedback", function(success: boolean)
 		if success then
-			self:Play2D("PurchaseSuccess")
+			SoundController:Play2D("PurchaseSuccess")
 		else
-			self:Play2D("ToastWarn")
+			SoundController:Play2D("ToastWarn")
 		end
 	end)
 
 	Network.OnClientEvent("HazardAlert", function(alertText: string)
 		if type(alertText) == "string" then
 			if string.find(alertText, "Cookie", 1, true) then
-				self:Play2D("CookieCrunch")
+				SoundController:Play2D("CookieCrunch")
 			elseif string.find(alertText, "Snowman", 1, true) then
-				self:Play2D("SnowmanHide")
+				SoundController:Play2D("SnowmanHide")
 			elseif string.find(alertText, "KRAMPUS FEVER", 1, true) then
-				self:Play2D("KrampusFever")
+				SoundController:Play2D("KrampusFever")
 			else
-				self:Play2D("HazardAlert")
+				SoundController:Play2D("HazardAlert")
 			end
 		end
 	end)
@@ -227,25 +227,25 @@ function SoundController:Init()
 			return
 		end
 		if payload.StrikeTriggered then
-			self:Play2D("StrikeAlarm")
+			SoundController:Play2D("StrikeAlarm")
 		elseif type(payload.Reason) == "string" then
 			if string.find(payload.Reason, "chimney", 1, true) then
-				self:Play2D("ChimneyWhoosh")
+				SoundController:Play2D("ChimneyWhoosh")
 			elseif string.find(payload.Reason, "door", 1, true) then
-				self:Play2D("DoorCreak")
+				SoundController:Play2D("DoorCreak")
 			end
 		end
 	end)
 
 	Network.OnClientEvent("PlayCutscene", function()
-		self:Play2D("SleighWhoosh")
+		SoundController:Play2D("SleighWhoosh")
 	end)
 
 	Network.OnClientEvent("MatchEnded", function(state: Types.MatchState)
 		if type(state) == "table" and state.Status == "Failed" then
-			self:Play2D("RoundFailed")
+			SoundController:Play2D("RoundFailed")
 		else
-			self:Play2D("RoundVictory")
+			SoundController:Play2D("RoundVictory")
 		end
 	end)
 
@@ -257,7 +257,7 @@ function SoundController:Init()
 		if payload.ActorName ~= LocalPlayer.DisplayName then
 			local hrp = if LocalPlayer.Character then LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 			if hrp then
-				self:Play2D("GiftDeliver", if payload.Evaluation.MatchedReputation then 1.15 else 0.85, 0.55)
+				SoundController:Play2D("GiftDeliver", if payload.Evaluation.MatchedReputation then 1.15 else 0.85, 0.55)
 			end
 		end
 	end)

@@ -1091,7 +1091,6 @@ function UIController:BuildUI()
 			return
 		end
 		local vp = ResponsiveUI.GetViewportSize()
-		local topY = ResponsiveUI.GetTopInset()
 		local compact = ResponsiveUI.IsCompactScreen()
 		local touch = ResponsiveUI.IsTouchMode()
 		local hudScale = ResponsiveUI.GetHudScale(0.64, 1.0)
@@ -1324,14 +1323,14 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 						local wp = beacon:FindFirstChild("UnclearedWaypoint") :: BillboardGui?
 						if showWaypoints and not isCleared then
 							if not wp then
-								wp = Instance.new("BillboardGui")
-								wp.Name = "UnclearedWaypoint"
-								wp.Adornee = beacon
-								wp.Size = UDim2.fromOffset(124, 32)
-								wp.StudsOffset = Vector3.new(0, 4.5, 0)
-								wp.AlwaysOnTop = true
-								wp.MaxDistance = 420
-								wp.Parent = beacon
+								local newWp = Instance.new("BillboardGui")
+								newWp.Name = "UnclearedWaypoint"
+								newWp.Adornee = beacon
+								newWp.Size = UDim2.fromOffset(124, 32)
+								newWp.StudsOffset = Vector3.new(0, 4.5, 0)
+								newWp.AlwaysOnTop = true
+								newWp.MaxDistance = 420
+								newWp.Parent = beacon
 
 								local tag = Instance.new("TextLabel")
 								tag.Size = UDim2.fromScale(1, 1)
@@ -1340,9 +1339,10 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 								tag.TextColor3 = UITheme.Colors.GoldLight
 								tag.TextSize = 14
 								tag.Text = string.format("🏠 HOUSE #%d!", tonumber(child:GetAttribute("HouseNumber")) or 1)
-								tag.Parent = wp
+								tag.Parent = newWp
 								UIComponents.ApplyCorner(tag, 8)
 								UIComponents.ApplyStroke(tag, UITheme.Colors.Gold, 2)
+								wp = newWp
 							end
 							(wp :: BillboardGui).Enabled = true
 						elseif wp then
