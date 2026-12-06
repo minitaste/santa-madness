@@ -20,6 +20,7 @@ export type DecorParams = {
 	EndcapDepth: number,
 	HouseCount: number,
 	Seed: number,
+	LevelId: string?,
 }
 
 local SNOW_COLOR = Color3.fromRGB(240, 247, 255)
@@ -141,7 +142,7 @@ local function buildSnowman(parent: Instance, cf: CFrame)
 	model.Parent = parent
 
 	-- Bottom, middle, and head snowballs
-	makePart({
+	local baseBall = makePart({
 		Name = "BaseBall",
 		Size = Vector3.new(4.2, 4.2, 4.2),
 		CFrame = cf * CFrame.new(0, 2.0, 0),
@@ -150,6 +151,15 @@ local function buildSnowman(parent: Instance, cf: CFrame)
 		Shape = Enum.PartType.Ball,
 		Parent = model,
 	})
+	local hidePrompt = Instance.new("ProximityPrompt")
+	hidePrompt.Name = "SnowmanHidePrompt"
+	hidePrompt.ObjectText = "⛄ Festive Snowman"
+	hidePrompt.ActionText = "Hide Inside (5s Stealth)"
+	hidePrompt.KeyboardKeyCode = Enum.KeyCode.E
+	hidePrompt.HoldDuration = 0.15
+	hidePrompt.MaxActivationDistance = 12
+	hidePrompt.RequiresLineOfSight = false
+	hidePrompt.Parent = baseBall
 	makePart({
 		Name = "MidBall",
 		Size = Vector3.new(3.1, 3.1, 3.1),
@@ -822,11 +832,17 @@ local function buildBackgroundVista(parent: Instance, params: DecorParams, rng: 
 	end
 
 	-- 4. Northern Lights (Aurora Borealis) Ribbons above the North mountain ridge
-	local auroraColors = {
-		Color3.fromRGB(65, 245, 185),
-		Color3.fromRGB(85, 215, 255),
-		Color3.fromRGB(160, 110, 255),
-	}
+	local auroraColors = if params.LevelId == "KrampusHeights"
+		then {
+			Color3.fromRGB(255, 78, 95),
+			Color3.fromRGB(215, 95, 255),
+			Color3.fromRGB(255, 185, 65),
+		}
+		else {
+			Color3.fromRGB(65, 245, 185),
+			Color3.fromRGB(85, 215, 255),
+			Color3.fromRGB(160, 110, 255),
+		}
 	for i = 1, 6 do
 		local xOff = (i - 3.5) * 46
 		local yOff = 122 + (i % 3) * 10
@@ -1003,6 +1019,13 @@ local function buildStreetAndYardDecor(parent: Instance, params: DecorParams, rn
 			mailboxColors[((i - 1) % #mailboxColors) + 1]
 		)
 
+		-- Extra tactical front-corner Snowman on odd rows so players always have stealth cover near patrols
+		if row % 2 == 1 and isLeft then
+			buildSnowman(decor, CFrame.new(origin + Vector3.new(-25.5, 0, houseZ - 20)) * CFrame.Angles(0, -math.pi * 0.5, 0))
+		elseif row % 2 == 0 and not isLeft then
+			buildSnowman(decor, CFrame.new(origin + Vector3.new(25.5, 0, houseZ - 20)) * CFrame.Angles(0, math.pi * 0.5, 0))
+		end
+
 		-- Backyard festive pine tree (safely behind any balcony/ladder, which ends at |X| <= 84)
 		buildPineTree(
 			decor,
@@ -1011,6 +1034,125 @@ local function buildStreetAndYardDecor(parent: Instance, params: DecorParams, rn
 			i % 2 == 0,
 			true
 		)
+	end
+
+	-- 7. Level-Specific Signature Landmarks & Traversal Mechanics
+	if params.LevelId == "FrostpineCulDeSac" then
+		-- Slippery Frozen Skating Boulevard down the street center for high-speed diagonal ice slides!
+		local iceLength = math.max(40, corridorLength - 8)
+		local iceStrip = makePart({
+			Name = "FrostpineSkatingRink",
+			Size = Vector3.new(19, 0.34, iceLength),
+			CFrame = CFrame.new(origin + Vector3.new(0, 0.19, corridorCenterZ)),
+			Color = Color3.fromRGB(168, 234, 255),
+			Material = Enum.Material.Ice,
+			Transparency = 0.08,
+			Parent = decor,
+		})
+		iceStrip.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.022, 0.05, 100, 1)
+
+		for _, side in ipairs({ -1, 1 }) do
+			makePart({
+				Name = "IceGlowCurb",
+				Size = Vector3.new(0.45, 0.42, iceLength),
+				CFrame = CFrame.new(origin + Vector3.new(side * 9.7, 0.22, corridorCenterZ)),
+				Color = Color3.fromRGB(95, 240, 255),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = decor,
+			})
+		end
+
+		-- Crystal Ice Archways spanning high above the skating boulevard (Y = 15.5, clear of all vehicles)
+		for r = 1, params.Rows do
+			local archZ = -(r - 1) * params.RowSpacing
+			makePart({
+				Name = "CrystalIceArch_" .. tostring(r),
+				Size = Vector3.new(38, 1.1, 1.4),
+				CFrame = CFrame.new(origin + Vector3.new(0, 15.5, archZ)),
+				Color = Color3.fromRGB(125, 240, 255),
+				Material = Enum.Material.Neon,
+				Transparency = 0.32,
+				CanCollide = false,
+				Parent = decor,
+			})
+		end
+	elseif params.LevelId == "KrampusHeights" then
+		-- Glowing ember road stripes + Elevated Rooftop Candy-Cane Sky-Bridges (Y = 14.2) with sidewalk ladders!
+		local dashZ = params.NorthEdgeZ + 8
+		while dashZ <= params.SouthEdgeZ - 8 do
+			makePart({
+				Name = "EmberRoadDash",
+				Size = Vector3.new(0.7, 0.33, 6.5),
+				CFrame = CFrame.new(origin + Vector3.new(0, 0.18, dashZ)),
+				Color = Color3.fromRGB(255, 115, 55),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = decor,
+			})
+			dashZ += 16
+		end
+
+		for r = 1, params.Rows do
+			local bridgeZ = -(r - 1) * params.RowSpacing + 18
+			local bridgeModel = Instance.new("Model")
+			bridgeModel.Name = "KrampusSkyBridge_" .. tostring(r)
+			bridgeModel.Parent = decor
+
+			-- Elevated wooden deck spanning X in [-36, +36] at Y = 14.2 (well above street patrols & Express Bus!)
+			makePart({
+				Name = "SkyBridgeDeck",
+				Size = Vector3.new(72, 0.65, 5.2),
+				CFrame = CFrame.new(origin + Vector3.new(0, 14.2, bridgeZ)),
+				Color = Color3.fromRGB(112, 68, 44),
+				Material = Enum.Material.WoodPlanks,
+				Parent = bridgeModel,
+			})
+
+			-- Safety handrails along front & back of bridge deck
+			for _, zSide in ipairs({ -2.45, 2.45 }) do
+				makePart({
+					Name = "SkyBridgeRail",
+					Size = Vector3.new(72, 0.35, 0.35),
+					CFrame = CFrame.new(origin + Vector3.new(0, 17.2, bridgeZ + zSide)),
+					Color = Color3.fromRGB(215, 48, 58),
+					Material = Enum.Material.SmoothPlastic,
+					Parent = bridgeModel,
+				})
+				makePart({
+					Name = "SkyBridgeGlowTrim",
+					Size = Vector3.new(72, 0.2, 0.22),
+					CFrame = CFrame.new(origin + Vector3.new(0, 14.6, bridgeZ + zSide)),
+					Color = Color3.fromRGB(255, 175, 65),
+					Material = Enum.Material.Neon,
+					CanCollide = false,
+					Parent = bridgeModel,
+				})
+			end
+
+			-- Support pillars & climbable TrussPart ladders on both sidewalks (X = +-21.6)
+			for _, side in ipairs({ -1, 1 }) do
+				makePart({
+					Name = "BridgeSupportPost",
+					Size = Vector3.new(1.4, 14.2, 1.4),
+					CFrame = CFrame.new(origin + Vector3.new(side * 22.8, 7.1, bridgeZ + 2.1)),
+					Color = Color3.fromRGB(68, 46, 38),
+					Material = Enum.Material.Wood,
+					Parent = bridgeModel,
+				})
+
+				local ladder = Instance.new("TrussPart")
+				ladder.Name = "SkyBridgeLadder"
+				ladder.Size = Vector3.new(2, 15, 2)
+				ladder.CFrame = CFrame.new(origin + Vector3.new(side * 22.8, 7.5, bridgeZ - 1.8))
+				ladder.Color = Color3.fromRGB(225, 175, 65)
+				ladder.Material = Enum.Material.WoodPlanks
+				ladder.Style = Enum.Style.AlternatingSupports
+				ladder.Anchored = true
+				ladder.CanCollide = true
+				ladder.Parent = bridgeModel
+			end
+		end
 	end
 end
 

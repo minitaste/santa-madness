@@ -108,6 +108,8 @@ local function clearStagedState(record: ActiveNPCRecord)
 			if hrp then
 				local leftShoulder = hrp:FindFirstChild("LeftShoulderWeld") :: Weld?
 				local rightShoulder = hrp:FindFirstChild("RightShoulderWeld") :: Weld?
+				local leftHip = hrp:FindFirstChild("LeftHipWeld") :: Weld?
+				local rightHip = hrp:FindFirstChild("RightHipWeld") :: Weld?
 				local neck = hrp:FindFirstChild("NeckWeld") :: Weld?
 				if leftShoulder then
 					TweenService:Create(
@@ -121,6 +123,20 @@ local function clearStagedState(record: ActiveNPCRecord)
 						rightShoulder,
 						TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 						{ C0 = CFrame.new(1.45 * scale, 0.1 * scale, 0) }
+					):Play()
+				end
+				if leftHip then
+					TweenService:Create(
+						leftHip,
+						TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(-0.5 * scale, -1.9 * scale, 0) }
+					):Play()
+				end
+				if rightHip then
+					TweenService:Create(
+						rightHip,
+						TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(0.5 * scale, -1.9 * scale, 0) }
 					):Play()
 				end
 				if neck then
@@ -496,10 +512,12 @@ local function playNPCReactionAnimation(
 	local scale = tonumber(npcModel:GetAttribute("RigScale")) or 1
 	local leftShoulder = hrp:FindFirstChild("LeftShoulderWeld") :: Weld?
 	local rightShoulder = hrp:FindFirstChild("RightShoulderWeld") :: Weld?
+	local leftHip = hrp:FindFirstChild("LeftHipWeld") :: Weld?
+	local rightHip = hrp:FindFirstChild("RightHipWeld") :: Weld?
 	local neck = hrp:FindFirstChild("NeckWeld") :: Weld?
 
 	if animType == "Cheer" or (category == "Gift" and itemId == "CoalInDisguise") then
-		-- Raise both arms high in joy and jump repeatedly!
+		-- Raise both arms high in joy and kick heels while jumping repeatedly!
 		if leftShoulder and rightShoulder then
 			TweenService:Create(
 				leftShoulder,
@@ -522,19 +540,44 @@ local function playNPCReactionAnimation(
 
 		local baseCF = hrp.CFrame
 		task.spawn(function()
-			for _ = 1, 4 do
+			for jumpIdx = 1, 4 do
 				if not hrp.Parent or not hrp.Anchored then
 					break
+				end
+				local sign = if jumpIdx % 2 == 0 then 1 else -1
+				if leftHip and rightHip then
+					TweenService:Create(
+						leftHip,
+						TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(-0.55 * scale, -1.75 * scale, 0) * CFrame.Angles(math.rad(22 * sign), 0, math.rad(-10)) }
+					):Play()
+					TweenService:Create(
+						rightHip,
+						TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(0.55 * scale, -1.75 * scale, 0) * CFrame.Angles(math.rad(-22 * sign), 0, math.rad(10)) }
+					):Play()
 				end
 				local upTween = TweenService:Create(
 					hrp,
 					TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-					{ CFrame = baseCF * CFrame.new(0, 1.65, 0) * CFrame.Angles(0, math.rad(8), 0) }
+					{ CFrame = baseCF * CFrame.new(0, 1.65, 0) * CFrame.Angles(0, math.rad(8 * sign), 0) }
 				)
 				upTween:Play()
 				task.wait(0.16)
 				if not hrp.Parent or not hrp.Anchored then
 					break
+				end
+				if leftHip and rightHip then
+					TweenService:Create(
+						leftHip,
+						TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(-0.5 * scale, -1.9 * scale, 0) }
+					):Play()
+					TweenService:Create(
+						rightHip,
+						TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ C0 = CFrame.new(0.5 * scale, -1.9 * scale, 0) }
+					):Play()
 				end
 				local downTween = TweenService:Create(
 					hrp,
@@ -547,7 +590,7 @@ local function playNPCReactionAnimation(
 		end)
 
 	elseif animType == "CartoonShock" then
-		-- Flail arms wide in shock
+		-- Flail arms & splay legs wide in cartoon shock
 		if leftShoulder and rightShoulder then
 			TweenService:Create(
 				leftShoulder,
@@ -560,9 +603,21 @@ local function playNPCReactionAnimation(
 				{ C0 = CFrame.new(1.6 * scale, 0.7 * scale, 0) * CFrame.Angles(math.rad(120), 0, math.rad(45)) }
 			):Play()
 		end
+		if leftHip and rightHip then
+			TweenService:Create(
+				leftHip,
+				TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(-0.62 * scale, -1.82 * scale, -0.15 * scale) * CFrame.Angles(math.rad(25), 0, math.rad(-18)) }
+			):Play()
+			TweenService:Create(
+				rightHip,
+				TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(0.62 * scale, -1.82 * scale, 0.15 * scale) * CFrame.Angles(math.rad(-20), 0, math.rad(18)) }
+			):Play()
+		end
 
 	elseif animType == "Cry" then
-		-- Cover face / droop head in sadness
+		-- Cover face, droop head & buckle knees in sadness
 		if leftShoulder and rightShoulder then
 			TweenService:Create(
 				leftShoulder,
@@ -573,6 +628,18 @@ local function playNPCReactionAnimation(
 				rightShoulder,
 				TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 				{ C0 = CFrame.new(1.1 * scale, 0.65 * scale, -0.55 * scale) * CFrame.Angles(math.rad(110), 0, math.rad(-25)) }
+			):Play()
+		end
+		if leftHip and rightHip then
+			TweenService:Create(
+				leftHip,
+				TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(-0.48 * scale, -1.85 * scale, -0.12 * scale) * CFrame.Angles(math.rad(14), 0, math.rad(8)) }
+			):Play()
+			TweenService:Create(
+				rightHip,
+				TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(0.48 * scale, -1.85 * scale, -0.12 * scale) * CFrame.Angles(math.rad(14), 0, math.rad(-8)) }
 			):Play()
 		end
 		if neck then
@@ -594,6 +661,18 @@ local function playNPCReactionAnimation(
 				rightShoulder,
 				TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 				{ C0 = CFrame.new(1.45 * scale, 0.4 * scale, -0.4 * scale) * CFrame.Angles(math.rad(75), 0, 0) }
+			):Play()
+		end
+		if leftHip and rightHip then
+			TweenService:Create(
+				leftHip,
+				TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(-0.62 * scale, -1.9 * scale, 0) * CFrame.Angles(0, 0, math.rad(-10)) }
+			):Play()
+			TweenService:Create(
+				rightHip,
+				TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ C0 = CFrame.new(0.62 * scale, -1.9 * scale, 0) * CFrame.Angles(0, 0, math.rad(10)) }
 			):Play()
 		end
 	end

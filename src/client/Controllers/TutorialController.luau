@@ -22,6 +22,7 @@ local Network = require(Shared:WaitForChild("Network"))
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local UIController = require(script.Parent.UIController)
 
 local TutorialController = {}
@@ -68,18 +69,19 @@ local function clearVisuals()
 end
 
 local function getStepShortTag(stepId: Types.TutorialStepId?): string
+	local suffix = if ResponsiveUI.HideKeyHints() then "" else " [E]"
 	if stepId == "ClimbLadder" then
 		return "CLIMB LADDER"
 	elseif stepId == "DropChimney" then
-		return "DROP CHIMNEY [E]"
+		return "DROP CHIMNEY" .. suffix
 	elseif stepId == "LearnNoise" then
 		return "WATCH NOISE HUD"
 	elseif stepId == "JudgeNiceNPC" then
-		return "DELIVER GIFT [E]"
+		return "DELIVER GIFT" .. suffix
 	elseif stepId == "OpenInteriorDoor" then
-		return "OPEN DOOR [E]"
+		return "OPEN DOOR" .. suffix
 	elseif stepId == "JudgeNaughtyNPC" then
-		return "PUNISH NAUGHTY [E]"
+		return "PUNISH NAUGHTY" .. suffix
 	end
 	return "OBJECTIVE"
 end
@@ -306,6 +308,23 @@ function TutorialController:BuildUI()
 	cardFrame.Parent = tutorialGui
 	UIComponents.ApplyCorner(cardFrame, 16)
 	UIComponents.ApplyStroke(cardFrame, UITheme.Colors.Gold, 3)
+
+	ResponsiveUI.BindScale(cardFrame, function()
+		return ResponsiveUI.GetHudScale(0.64, 1.0)
+	end)
+	local function refreshTutorialCardPos()
+		if not cardFrame or not cardFrame.Parent then
+			return
+		end
+		if ResponsiveUI.IsCompactScreen() then
+			local pScale = math.clamp(ResponsiveUI.GetHudScale(0.64, 1.0), 0.62, 0.76)
+			cardFrame.Position = UDim2.new(1, -6, 0, 6 + math.ceil(92 * pScale) + 8)
+		else
+			cardFrame.Position = UDim2.new(1, -10, 0, 64)
+		end
+	end
+	refreshTutorialCardPos()
+	ResponsiveUI.OnViewportChanged(refreshTutorialCardPos)
 
 	stepBadgeLabel = Instance.new("TextLabel")
 	stepBadgeLabel.Size = UDim2.new(1, -20, 0, 24)

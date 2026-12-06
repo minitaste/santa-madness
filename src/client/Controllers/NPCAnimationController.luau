@@ -43,6 +43,8 @@ type TrackedNPCAnim = {
 	NeckWeld: Weld?,
 	LeftShoulderWeld: Weld?,
 	RightShoulderWeld: Weld?,
+	LeftHipWeld: Weld?,
+	RightHipWeld: Weld?,
 	Scale: number,
 	Phase: number,
 	NextBlinkTime: number,
@@ -166,6 +168,8 @@ local function trackNPC(npcModel: Model)
 	local neckWeldInst = rootInst:FindFirstChild("NeckWeld")
 	local leftShoulderInst = rootInst:FindFirstChild("LeftShoulderWeld")
 	local rightShoulderInst = rootInst:FindFirstChild("RightShoulderWeld")
+	local leftHipInst = rootInst:FindFirstChild("LeftHipWeld")
+	local rightHipInst = rootInst:FindFirstChild("RightHipWeld")
 
 	local scaleAttr = npcModel:GetAttribute("RigScale")
 	local scale = if type(scaleAttr) == "number" and scaleAttr > 0 then scaleAttr else 1.0
@@ -178,6 +182,8 @@ local function trackNPC(npcModel: Model)
 		NeckWeld = if neckWeldInst and neckWeldInst:IsA("Weld") then neckWeldInst else nil,
 		LeftShoulderWeld = if leftShoulderInst and leftShoulderInst:IsA("Weld") then leftShoulderInst else nil,
 		RightShoulderWeld = if rightShoulderInst and rightShoulderInst:IsA("Weld") then rightShoulderInst else nil,
+		LeftHipWeld = if leftHipInst and leftHipInst:IsA("Weld") then leftHipInst else nil,
+		RightHipWeld = if rightHipInst and rightHipInst:IsA("Weld") then rightHipInst else nil,
 		Scale = scale,
 		Phase = randRange(0, math.pi * 2),
 		NextBlinkTime = now + randRange(BLINK_MIN_INTERVAL, BLINK_MAX_INTERVAL),
@@ -323,6 +329,18 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 			record.RightShoulderWeld = w
 		end
 	end
+	if not record.LeftHipWeld then
+		local w = record.RootPart:FindFirstChild("LeftHipWeld")
+		if w and w:IsA("Weld") then
+			record.LeftHipWeld = w
+		end
+	end
+	if not record.RightHipWeld then
+		local w = record.RootPart:FindFirstChild("RightHipWeld")
+		if w and w:IsA("Weld") then
+			record.RightHipWeld = w
+		end
+	end
 
 	local isResolved = model:GetAttribute("IsResolved") == true
 	if isResolved or not record.RootPart.Anchored then
@@ -337,6 +355,12 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 		end
 		if record.RightShoulderWeld then
 			record.RightShoulderWeld.C1 = record.RightShoulderWeld.C1:Lerp(CFrame.identity, resetAlpha)
+		end
+		if record.LeftHipWeld then
+			record.LeftHipWeld.C1 = record.LeftHipWeld.C1:Lerp(CFrame.identity, resetAlpha)
+		end
+		if record.RightHipWeld then
+			record.RightHipWeld.C1 = record.RightHipWeld.C1:Lerp(CFrame.identity, resetAlpha)
 		end
 		updateBlinking(record, now)
 		return
@@ -384,8 +408,20 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 			if record.RightShoulderWeld then
 				record.RightShoulderWeld.C1 = record.RightShoulderWeld.C1:Lerp(rightArmTarget, blend)
 			end
+			-- Happy alternating tip-toe foot march when excited!
+			local stepMarch = math.sin(now * 11.0 + phase)
+			local leftLegTarget = CFrame.new(0, -math.max(0, stepMarch) * 0.14 * scale, 0)
+				* CFrame.Angles(stepMarch * math.rad(14), 0, 0)
+			local rightLegTarget = CFrame.new(0, -math.max(0, -stepMarch) * 0.14 * scale, 0)
+				* CFrame.Angles(-stepMarch * math.rad(14), 0, 0)
+			if record.LeftHipWeld then
+				record.LeftHipWeld.C1 = record.LeftHipWeld.C1:Lerp(leftLegTarget, blend)
+			end
+			if record.RightHipWeld then
+				record.RightHipWeld.C1 = record.RightHipWeld.C1:Lerp(rightLegTarget, blend)
+			end
 		elseif isNervous then
-			-- Rapid nervous shiver, leaning slightly back, shoulders hunched up defensively
+			-- Rapid nervous shiver, leaning slightly back, shoulders hunched up & knees knocking
 			local shiverX = math.sin(now * 36 + phase) * 0.04 * scale
 			local shiverRot = math.sin(now * 36 + phase) * math.rad(2.5)
 			local headTarget = lookC1
@@ -395,6 +431,9 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 				* CFrame.Angles(math.rad(-28), 0, math.rad(12))
 			local rightArmTarget = CFrame.new(shiverX * 0.7, -0.16 * scale, -0.1)
 				* CFrame.Angles(math.rad(-28), 0, math.rad(-12))
+			local kneeKnock = math.sin(now * 32 + phase) * math.rad(6)
+			local leftLegTarget = CFrame.Angles(math.rad(6), 0, math.rad(-5) + kneeKnock)
+			local rightLegTarget = CFrame.Angles(math.rad(6), 0, math.rad(5) - kneeKnock)
 
 			local blend = math.min(1, dt * 20)
 			if record.NeckWeld then
@@ -405,6 +444,12 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 			end
 			if record.RightShoulderWeld then
 				record.RightShoulderWeld.C1 = record.RightShoulderWeld.C1:Lerp(rightArmTarget, blend)
+			end
+			if record.LeftHipWeld then
+				record.LeftHipWeld.C1 = record.LeftHipWeld.C1:Lerp(leftLegTarget, blend)
+			end
+			if record.RightHipWeld then
+				record.RightHipWeld.C1 = record.RightHipWeld.C1:Lerp(rightLegTarget, blend)
 			end
 		elseif isDisguisedAnticipation then
 			-- Exaggerated innocent head-tilt while watching the player
@@ -423,6 +468,12 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 			end
 			if record.RightShoulderWeld then
 				record.RightShoulderWeld.C1 = record.RightShoulderWeld.C1:Lerp(rightArmTarget, blend)
+			end
+			if record.LeftHipWeld then
+				record.LeftHipWeld.C1 = record.LeftHipWeld.C1:Lerp(CFrame.identity, blend)
+			end
+			if record.RightHipWeld then
+				record.RightHipWeld.C1 = record.RightHipWeld.C1:Lerp(CFrame.identity, blend)
 			end
 		end
 
@@ -468,6 +519,21 @@ local function stepNPC(record: TrackedNPCAnim, now: number, dt: number, localRoo
 	end
 	if record.RightShoulderWeld then
 		record.RightShoulderWeld.C1 = record.RightShoulderWeld.C1:Lerp(rightArmTarget, blend)
+	end
+
+	-- Personality-coupled subtle lower-body foot tap / weight shift
+	local footTapAmp = if personality == "Over-Caffeinated"
+		then math.rad(11)
+		elseif personality == "Competitive Caroler" or personality == "Dramatic Opera Singer" then math.rad(6)
+		else math.rad(2.2)
+	local tapWave = math.max(0, math.sin(now * (breathSpeed * 1.6) + phase))
+	local leftHipIdle = CFrame.Angles(sway * math.rad(2), 0, 0)
+	local rightHipIdle = CFrame.Angles(-tapWave * footTapAmp, 0, 0)
+	if record.LeftHipWeld then
+		record.LeftHipWeld.C1 = record.LeftHipWeld.C1:Lerp(leftHipIdle, blend)
+	end
+	if record.RightHipWeld then
+		record.RightHipWeld.C1 = record.RightHipWeld.C1:Lerp(rightHipIdle, blend)
 	end
 end
 

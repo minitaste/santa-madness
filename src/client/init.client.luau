@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Network = require(Shared:WaitForChild("Network"))
 
 local ControllersFolder = script:WaitForChild("Controllers")
+local SoundController = require(ControllersFolder:WaitForChild("SoundController"))
 local CutsceneController = require(ControllersFolder:WaitForChild("CutsceneController"))
 local UIController = require(ControllersFolder:WaitForChild("UIController"))
 local ShopController = require(ControllersFolder:WaitForChild("ShopController"))
@@ -24,6 +25,7 @@ local DoorMinigameController = require(ControllersFolder:WaitForChild("DoorMinig
 local TutorialController = require(ControllersFolder:WaitForChild("TutorialController"))
 
 local orderedControllers: { { Name: string, Module: any } } = {
+	{ Name = "SoundController", Module = SoundController },
 	{ Name = "CutsceneController", Module = CutsceneController },
 	{ Name = "UIController", Module = UIController },
 	{ Name = "ShopController", Module = ShopController },
@@ -58,6 +60,14 @@ ShopController:SetOnOpenWardrobeCallback(function()
 end)
 WardrobeController:SetOnBeforeOpenCallback(function()
 	ShopController:SetOpen(false)
+end)
+
+-- Wire mobile Hold-to-Sprint & clickable Sleigh Dash HUD buttons to InteractionController without circular requires
+UIController:SetOnSprintHoldCallback(function(isSprinting: boolean)
+	InteractionController:SetSprinting(isSprinting)
+end)
+UIController:SetOnSleighDashCallback(function(): boolean
+	return InteractionController:TriggerHyperSleighDash()
 end)
 
 -- 3. Asynchronous :Start() phase

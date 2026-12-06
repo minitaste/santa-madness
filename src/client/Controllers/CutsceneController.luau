@@ -23,6 +23,7 @@ local CutsceneRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("Cut
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local ScreenTransition = require(UIFolder:WaitForChild("ScreenTransition"))
 
 local CutsceneController = {}
@@ -138,23 +139,33 @@ local function cleanupColorCorrection()
 	localColorCorrection = nil
 end
 
+local function getLetterboxHeight(): number
+	return if ResponsiveUI.IsCompactScreen() then 50 else 86
+end
+
 local function showOverlayUI(title: string, subtitle: string, accentColor: Color3, showAlarm: boolean)
 	if not screenGui then
 		return
 	end
+	local lbH = getLetterboxHeight()
+	topLetterbox.Size = UDim2.new(1, 0, 0, lbH)
+	bottomLetterbox.Size = UDim2.new(1, 0, 0, lbH)
+
 	screenGui.Enabled = true
 	bannerTitle.Text = title
 	bannerSubtitle.Text = subtitle
 	bannerTitle.TextColor3 = accentColor
 	bannerStroke.Color = accentColor
-	skipTactile:SetText("SKIP [SPACE] ⏭️")
+	skipTactile:SetText(if ResponsiveUI.HideKeyHints() then "SKIP ⏭️" else "SKIP [SPACE] ⏭️")
 	skipTactile:SetStyle("Gold")
 	alarmVignette.Visible = showAlarm
 	alarmVignette.BackgroundTransparency = 0.85
 
-	topLetterbox.Position = UDim2.new(0, 0, 0, -90)
+	topLetterbox.Position = UDim2.new(0, 0, 0, -(lbH + 4))
 	bottomLetterbox.Position = UDim2.new(0, 0, 1, 0)
 	bannerFrame.Position = UDim2.new(0.5, 0, 1, 40)
+
+	local bannerTargetY = -(lbH + (if ResponsiveUI.IsCompactScreen() then 64 else 82))
 
 	TweenService:Create(
 		topLetterbox,
@@ -164,12 +175,12 @@ local function showOverlayUI(title: string, subtitle: string, accentColor: Color
 	TweenService:Create(
 		bottomLetterbox,
 		TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Position = UDim2.new(0, 0, 1, -86) }
+		{ Position = UDim2.new(0, 0, 1, -lbH) }
 	):Play()
 	TweenService:Create(
 		bannerFrame,
 		TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-		{ Position = UDim2.new(0.5, 0, 1, -168) }
+		{ Position = UDim2.new(0.5, 0, 1, bannerTargetY) }
 	):Play()
 end
 
@@ -660,6 +671,10 @@ function CutsceneController:BuildUI()
 	UIComponents.ApplyCorner(bannerFrame, 16)
 	bannerStroke = UIComponents.ApplyStroke(bannerFrame, UITheme.Colors.Gold, 3)
 
+	ResponsiveUI.BindScale(bannerFrame, function()
+		return ResponsiveUI.GetModalScale(580, 90, 24, 24)
+	end)
+
 	bannerTitle = Instance.new("TextLabel")
 	bannerTitle.Size = UDim2.new(1, -24, 0, 34)
 	bannerTitle.Position = UDim2.fromOffset(12, 6)
@@ -693,6 +708,9 @@ function CutsceneController:BuildUI()
 		LipHeight = 4,
 		Parent = bottomLetterbox,
 	})
+	ResponsiveUI.BindScale(skipTactile.Container, function()
+		return ResponsiveUI.GetHudScale(0.74, 1.0)
+	end)
 	skipTactile.Button.Activated:Connect(function()
 		handleSkipRequest()
 	end)

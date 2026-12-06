@@ -29,6 +29,7 @@ local UIFolder = ClientFolder:WaitForChild("UI")
 local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local EmoteAnimator = require(UtilFolder:WaitForChild("EmoteAnimator"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
 local InteractionController = require(script.Parent:WaitForChild("InteractionController"))
@@ -502,17 +503,18 @@ local function updateCenterHubPreview(slotIndex: number?)
 	end
 
 	local localActive = activeVisuals[LocalPlayer.UserId]
+	local hideHints = ResponsiveUI.HideKeyHints()
 	if localActive then
 		centerIconLabel.Text = "✕"
 		centerTitleLabel.Text = "STOP"
 		centerTitleLabel.TextColor3 = UITheme.Colors.NaughtyRed
-		centerSubLabel.Text = "Click to cancel"
+		centerSubLabel.Text = if hideHints then "Tap to cancel" else "Click to cancel"
 		centerHubStroke.Color = UITheme.Colors.NaughtyRed
 	else
 		centerIconLabel.Text = "😄"
 		centerTitleLabel.Text = "EMOTES"
 		centerTitleLabel.TextColor3 = UITheme.Colors.GoldLight
-		centerSubLabel.Text = "FREE • [1-8]"
+		centerSubLabel.Text = if hideHints then "TAP EMOTE" else "FREE • [1-8]"
 		centerHubStroke.Color = UITheme.Colors.Gold
 	end
 end
@@ -575,8 +577,12 @@ local function setHoveredSlot(newIndex: number?)
 	updateCenterHubPreview(newIndex)
 end
 
+local function computeWheelBaseScale(): number
+	return ResponsiveUI.GetModalScale(424, 424, 24, 24)
+end
+
 local function updateRadialHoverFromPointer()
-	if not isWheelOpen or not wheelContainer then
+	if not isWheelOpen or not wheelContainer or ResponsiveUI.IsTouchMode() then
 		return
 	end
 
@@ -622,8 +628,9 @@ function EmoteController:OpenWheel()
 	wheelBackdrop.BackgroundTransparency = 1
 	TweenService:Create(wheelBackdrop, TWEEN_BACKDROP_IN, { BackgroundTransparency = 0.62 }):Play()
 
-	wheelScale.Scale = 0.78
-	TweenService:Create(wheelScale, UITheme.Tweens.PopIn, { Scale = 1 }):Play()
+	local targetWheelScale = computeWheelBaseScale()
+	wheelScale.Scale = targetWheelScale * 0.78
+	TweenService:Create(wheelScale, UITheme.Tweens.PopIn, { Scale = targetWheelScale }):Play()
 
 	if centerHubScale then
 		centerHubScale.Scale = 0.68
@@ -684,7 +691,7 @@ function EmoteController:CloseWheel()
 	end
 
 	TweenService:Create(wheelBackdrop, TWEEN_BACKDROP_OUT, { BackgroundTransparency = 1 }):Play()
-	TweenService:Create(wheelScale, UITheme.Tweens.PopOut, { Scale = 0.82 }):Play()
+	TweenService:Create(wheelScale, UITheme.Tweens.PopOut, { Scale = computeWheelBaseScale() * 0.82 }):Play()
 	task.delay(0.15, function()
 		if wheelAnimGen == myGen and not isWheelOpen and wheelBackdrop and wheelBackdrop.Parent then
 			wheelBackdrop.Visible = false
@@ -789,6 +796,35 @@ function EmoteController:BuildUI()
 			self:OpenWheel()
 		end
 	end)
+
+	local function refreshEmotePillLayout()
+		if not hudPillButton or not hudPillButton.Parent then
+			return
+		end
+		if ResponsiveUI.IsTouchMode() then
+			-- Move Emotes pill off Roblox's bottom-right mobile Jump button into the top-left utility slot
+			hudPillButton.AnchorPoint = Vector2.new(0, 0)
+			hudPillButton.Size = UDim2.fromOffset(114, 34)
+			hudPillButton.Position = UDim2.fromOffset(10, ResponsiveUI.GetTopInset() + 2)
+			hudPillLabel.Position = UDim2.fromOffset(8, 0)
+			hudPillLabel.Size = UDim2.new(1, -16, 1, -4)
+			hudPillLabel.TextXAlignment = Enum.TextXAlignment.Center
+			hudPillLabel.TextSize = 14
+		else
+			hudPillButton.AnchorPoint = Vector2.new(1, 1)
+			hudPillButton.Size = UDim2.fromOffset(162, 40)
+			hudPillButton.Position = UDim2.new(1, -18, 1, -20)
+			hudPillLabel.Position = UDim2.fromOffset(36, 0)
+			hudPillLabel.Size = UDim2.new(1, -40, 1, -4)
+			hudPillLabel.TextXAlignment = Enum.TextXAlignment.Left
+			hudPillLabel.TextSize = 15
+		end
+		if isWheelOpen and wheelScale and wheelScale.Parent then
+			wheelScale.Scale = computeWheelBaseScale()
+		end
+	end
+	refreshEmotePillLayout()
+	ResponsiveUI.OnViewportChanged(refreshEmotePillLayout)
 
 	-- 2. Squid Game-Style Radial Emote Wheel Overlay
 	wheelBackdrop = Instance.new("TextButton")

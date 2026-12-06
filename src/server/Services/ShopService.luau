@@ -267,7 +267,7 @@ function ShopService:ApplyLoadoutToCharacter(player: Player, character: Model)
 	nameplate.Name = "SquadNameplate"
 	nameplate.Adornee = head
 	nameplate.Size = UDim2.fromOffset(240, 50)
-	nameplate.StudsOffset = if skinDef then Vector3.new(0, 3.2, 0) else Vector3.new(0, 2.4, 0)
+	nameplate.StudsOffset = if skinDef then Vector3.new(0, 3.5, 0) else Vector3.new(0, 2.4, 0)
 	nameplate.MaxDistance = 75
 	nameplate.Parent = cosmeticsFolder
 
@@ -308,6 +308,16 @@ function ShopService:ApplyLoadoutToPlayer(player: Player)
 	end
 end
 
+function ShopService:GrantTemporarySpeedBoost(player: Player, durationSeconds: number)
+	sugarRushUntil[player.UserId] = math.max(sugarRushUntil[player.UserId] or 0, os.clock() + durationSeconds)
+	applyMovementSpeed(player)
+	task.delay(durationSeconds + 0.05, function()
+		if player.Parent then
+			applyMovementSpeed(player)
+		end
+	end)
+end
+
 --[[
 	Handles zero-trust validated Buy / Equip / Unequip requests from ShopController.
 ]]
@@ -317,6 +327,19 @@ function ShopService:HandleShopAction(player: Player, action: string, category: 
 	end
 	if action == "Sync" then
 		DataService:SyncProfile(player)
+		return
+	end
+	if action == "EquipTitle" then
+		local profile = DataService:GetProfile(player)
+		if not hasEntry(profile.UnlockedTitles, itemId) then
+			Network.FireClient("ShopFeedback", player, false, "Unlock this title first by earning XP or Chaos!")
+			return
+		end
+		profile.EquippedTitle = itemId
+		DataService:SyncProfile(player)
+		DataService:ScheduleSave(player)
+		self:ApplyLoadoutToPlayer(player)
+		Network.FireClient("ShopFeedback", player, true, string.format("🎖️ Equipped Title: %s!", itemId))
 		return
 	end
 	if category ~= "Skin" and category ~= "Perk" and category ~= "Toy" and category ~= "Consumable" then

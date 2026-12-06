@@ -47,6 +47,7 @@ type BuildContext = {
 	FireplaceEscapePart: BasePart?,
 	ChimneyExitCFrame: CFrame?,
 	RoofLadderPart: BasePart?,
+	CookiePlatePart: BasePart?,
 }
 
 --============================================================================
@@ -977,7 +978,7 @@ local function addCounter(ctx: BuildContext, localX: number, floorY: number, loc
 		Material = Enum.Material.WoodPlanks,
 		Parent = ctx.Model,
 	})
-	makePart({
+	local topPart = makePart({
 		Name = "CounterTop",
 		Size = Vector3.new(w + 0.2, 0.3, d + 0.2),
 		CFrame = ctx.HouseCFrame * CFrame.new(localX, floorY + 3.15, localZ),
@@ -985,6 +986,54 @@ local function addCounter(ctx: BuildContext, localX: number, floorY: number, loc
 		Material = Enum.Material.Granite,
 		Parent = ctx.Model,
 	})
+
+	-- Spawn 1 interactive Holiday Milk & Cookies Snack Plate per house
+	if not ctx.CookiePlatePart then
+		local plateCF = topPart.CFrame * CFrame.new(0, 0.22, 0)
+		local plate = makePart({
+			Name = "HolidayCookiePlate",
+			Size = Vector3.new(0.14, 1.65, 1.65),
+			CFrame = plateCF * CFrame.Angles(0, 0, math.pi * 0.5),
+			Color = Color3.fromRGB(248, 250, 255),
+			Material = Enum.Material.SmoothPlastic,
+			Shape = Enum.PartType.Cylinder,
+			CanCollide = false,
+			Parent = ctx.Model,
+		})
+		for idx, cOff in ipairs({ Vector3.new(-0.32, 0.14, -0.22), Vector3.new(0.32, 0.14, -0.18), Vector3.new(0, 0.16, 0.28) }) do
+			makePart({
+				Name = "CookieDisc_" .. tostring(idx),
+				Size = Vector3.new(0.14, 0.52, 0.52),
+				CFrame = (plateCF * CFrame.new(cOff)) * CFrame.Angles(0, 0, math.pi * 0.5),
+				Color = Color3.fromRGB(196, 134, 72),
+				Material = Enum.Material.SmoothPlastic,
+				Shape = Enum.PartType.Cylinder,
+				CanCollide = false,
+				Parent = plate,
+			})
+		end
+		makePart({
+			Name = "MilkGlass",
+			Size = Vector3.new(0.85, 0.52, 0.52),
+			CFrame = (plateCF * CFrame.new(0.95, 0.42, 0)) * CFrame.Angles(0, 0, math.pi * 0.5),
+			Color = Color3.fromRGB(250, 252, 255),
+			Material = Enum.Material.Neon,
+			Transparency = 0.15,
+			Shape = Enum.PartType.Cylinder,
+			CanCollide = false,
+			Parent = plate,
+		})
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "CookieSnackPrompt"
+		prompt.ObjectText = "🥛 Milk & Cookies"
+		prompt.ActionText = "Eat (-20% Noise & +Speed)"
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.HoldDuration = 0.15
+		prompt.MaxActivationDistance = 11
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = plate
+		ctx.CookiePlatePart = plate
+	end
 end
 
 local function addBed(ctx: BuildContext, localX: number, floorY: number, localZ: number, yawRad: number, blanketColor: Color3)
@@ -1784,6 +1833,7 @@ local function buildVictorianManor(ctx: BuildContext): (number, number, number)
 
 	-- Decor (keep bookshelves clear of 1F right-wall windows at z = -8 and z = +8)
 	addChristmasTree(ctx, -12, GROUND_FLOOR_Y, -13)
+	addCounter(ctx, -4, GROUND_FLOOR_Y, 15.2, 8, 2.2)
 	addBookshelf(ctx, 19.3, GROUND_FLOOR_Y, 0, 1.8, 7)
 	addBookshelf(ctx, 6.4, GROUND_FLOOR_Y, 7, 1.8, 9)
 	addBookshelf(ctx, -9.2, UPPER_FLOOR_Y, -10, 1.8, 8)
@@ -2113,6 +2163,7 @@ function HouseBuilder.BuildHouse(
 		FireplaceEscapePart = nil,
 		ChimneyExitCFrame = nil,
 		RoofLadderPart = nil,
+		CookiePlatePart = nil,
 	}
 
 	local builderFn = ARCHETYPE_BUILDERS[archetypeId]
@@ -2142,6 +2193,8 @@ function HouseBuilder.BuildHouse(
 		FireplaceEscapePart = ctx.FireplaceEscapePart,
 		ChimneyExitCFrame = ctx.ChimneyExitCFrame,
 		RoofLadderPart = ctx.RoofLadderPart,
+		HouseCFrame = houseCFrame,
+		CookiePlatePart = ctx.CookiePlatePart,
 	}
 end
 

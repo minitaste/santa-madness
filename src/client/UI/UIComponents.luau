@@ -11,8 +11,22 @@
 local TweenService = game:GetService("TweenService")
 
 local UITheme = require(script.Parent:WaitForChild("UITheme"))
+local ResponsiveUI = require(script.Parent:WaitForChild("ResponsiveUI"))
 
 local UIComponents = {}
+
+export type UISoundCue = "UIHover" | "UIClick" | "ModalOpen" | "ModalClose"
+local uiSoundCallback: ((cue: UISoundCue) -> ())? = nil
+
+function UIComponents.SetSoundCallback(callback: (cue: UISoundCue) -> ())
+	uiSoundCallback = callback
+end
+
+local function emitUISound(cue: UISoundCue)
+	if uiSoundCallback then
+		uiSoundCallback(cue)
+	end
+end
 
 export type ButtonOptions = {
 	Name: string?,
@@ -250,6 +264,14 @@ function UIComponents.CreateKeyCap(
 
 	UIComponents.ApplyCorner(cap, 6)
 	UIComponents.ApplyStroke(cap, UITheme.Colors.Outline, 1.8)
+
+	local function refreshCapVisibility()
+		if cap.Parent then
+			cap.Visible = not ResponsiveUI.HideKeyHints()
+		end
+	end
+	refreshCapVisibility()
+	ResponsiveUI.OnViewportChanged(refreshCapVisibility)
 	return cap
 end
 
@@ -314,7 +336,8 @@ function UIComponents.CreateButton(opts: ButtonOptions): TactileButton
 	-- Tactile hover & press feedback
 	local isPressed = false
 	btn.MouseEnter:Connect(function()
-		if not isPressed then
+		if not isPressed and not ResponsiveUI.IsTouchMode() then
+			emitUISound("UIHover")
 			TweenService:Create(btn, UITheme.Tweens.Quick, { Position = UDim2.fromOffset(0, -1) }):Play()
 		end
 	end)
@@ -324,6 +347,7 @@ function UIComponents.CreateButton(opts: ButtonOptions): TactileButton
 	end)
 	btn.MouseButton1Down:Connect(function()
 		isPressed = true
+		emitUISound("UIClick")
 		TweenService:Create(btn, UITheme.Tweens.Press, { Position = UDim2.fromOffset(0, math.max(1, lip - 1)) }):Play()
 	end)
 	btn.MouseButton1Up:Connect(function()
@@ -400,8 +424,18 @@ function UIComponents.CreateModal(opts: ModalOptions): ModalHandle
 	UIComponents.ApplyCorner(outerRim, UITheme.Radii.Modal + 3)
 	UIComponents.ApplyStroke(outerRim, UITheme.Colors.Outline, 3)
 
+	local function computeModalBaseScale(): number
+		local designW = opts.Size.X.Offset
+		local designH = opts.Size.Y.Offset
+		if designW <= 0 or designH <= 0 then
+			return 1
+		end
+		-- Account for overhanging header ribbon (-16 top) and close X button (+10 right, -20 top)
+		return ResponsiveUI.GetModalScale(designW + 28, designH + 44, 20, 24)
+	end
+
 	local scale = Instance.new("UIScale")
-	scale.Scale = 1
+	scale.Scale = computeModalBaseScale()
 	scale.Parent = window
 
 	-- Raised Festive Header Ribbon
@@ -474,6 +508,12 @@ function UIComponents.CreateModal(opts: ModalOptions): ModalHandle
 
 	local isOpenState = false
 
+	ResponsiveUI.OnViewportChanged(function()
+		if window.Parent and isOpenState then
+			scale.Scale = computeModalBaseScale()
+		end
+	end)
+
 	local handle: ModalHandle = {
 		Backdrop = backdrop,
 		Window = window,
@@ -487,17 +527,23 @@ function UIComponents.CreateModal(opts: ModalOptions): ModalHandle
 			applyHeaderStyle(style)
 		end,
 		Open = function(_self: ModalHandle)
+			if not isOpenState then
+				emitUISound("ModalOpen")
+			end
 			isOpenState = true
 			backdrop.Visible = true
-			scale.Scale = 0.86
-			TweenService:Create(scale, UITheme.Tweens.PopIn, { Scale = 1 }):Play()
+			local targetScale = computeModalBaseScale()
+			scale.Scale = targetScale * 0.86
+			TweenService:Create(scale, UITheme.Tweens.PopIn, { Scale = targetScale }):Play()
 		end,
 		Close = function(_self: ModalHandle)
 			if not isOpenState and not backdrop.Visible then
 				return
 			end
+			emitUISound("ModalClose")
 			isOpenState = false
-			local tween = TweenService:Create(scale, UITheme.Tweens.PopOut, { Scale = 0.90 })
+			local targetScale = computeModalBaseScale()
+			local tween = TweenService:Create(scale, UITheme.Tweens.PopOut, { Scale = targetScale * 0.90 })
 			tween:Play()
 			task.delay(0.14, function()
 				if not isOpenState and backdrop.Parent then

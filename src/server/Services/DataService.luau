@@ -583,12 +583,14 @@ function DataService:ApplyRoundRewards(
 	local newTitles: { string } = {}
 	local newSkins: { string } = {}
 
-	-- Check XP Title Milestones
+	-- Check XP Title Milestones (only auto-equip if player hasn't manually picked another title)
 	for _, milestone in ipairs(GameConfig.TitleMilestones) do
 		if profile.XP >= milestone.RequiredXP and not hasEntry(profile.UnlockedTitles, milestone.Title) then
 			table.insert(profile.UnlockedTitles, milestone.Title)
 			table.insert(newTitles, milestone.Title)
-			profile.EquippedTitle = milestone.Title
+			if profile.EquippedTitle == "Rookie Elf" then
+				profile.EquippedTitle = milestone.Title
+			end
 		end
 	end
 
@@ -600,7 +602,9 @@ function DataService:ApplyRoundRewards(
 		then
 			table.insert(profile.UnlockedTitles, milestone.Title)
 			table.insert(newTitles, milestone.Title)
-			profile.EquippedTitle = milestone.Title
+			if profile.EquippedTitle == "Rookie Elf" then
+				profile.EquippedTitle = milestone.Title
+			end
 		end
 	end
 

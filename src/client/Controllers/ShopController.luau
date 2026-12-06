@@ -25,6 +25,7 @@ local UIFolder = ClientFolder:WaitForChild("UI")
 local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local PriceCache = require(UtilFolder:WaitForChild("PriceCache"))
 local UIController = require(script.Parent.UIController)
 
@@ -63,6 +64,7 @@ local perkSlotText: TextLabel
 local perkUnlockBtn: UIComponents.TactileButton
 local perkDualBadge: TextLabel
 local skinWardrobeBar: Frame
+local titleCyclerBtn: UIComponents.TactileButton
 local itemsScroll: ScrollingFrame
 local infoStripLabel: TextLabel
 local onBeforeOpenCallback: (() -> ())? = nil
@@ -271,8 +273,17 @@ local function renderRobuxStoreGrid()
 				end)
 			end
 
-			card.MouseEnter:Connect(function()
+			local function inspectPass()
 				setInfoText(string.format("%s %s — %s", passDef.Icon, passDef.DisplayName, passDef.Description))
+			end
+			card.MouseEnter:Connect(inspectPass)
+			card.InputBegan:Connect(function(input: InputObject)
+				if
+					input.UserInputType == Enum.UserInputType.Touch
+					or input.UserInputType == Enum.UserInputType.MouseButton1
+				then
+					inspectPass()
+				end
 			end)
 		end
 	end
@@ -357,8 +368,17 @@ local function renderRobuxStoreGrid()
 				)
 			end)
 
-			card.MouseEnter:Connect(function()
+			local function inspectProd()
 				setInfoText(string.format("%s %s — %s", prodDef.Icon, prodDef.DisplayName, prodDef.Description))
+			end
+			card.MouseEnter:Connect(inspectProd)
+			card.InputBegan:Connect(function(input: InputObject)
+				if
+					input.UserInputType == Enum.UserInputType.Touch
+					or input.UserInputType == Enum.UserInputType.MouseButton1
+				then
+					inspectProd()
+				end
 			end)
 		end
 	end
@@ -401,6 +421,11 @@ function ShopController:RenderShopItems()
 		itemsScroll.Position = UDim2.fromOffset(4, 96)
 		itemsScroll.Size = UDim2.new(1, -8, 1, -138)
 	elseif showSkinBar then
+		if titleCyclerBtn then
+			local unlocked = latestProfile.UnlockedTitles or { "Rookie Elf" }
+			local curTitle = latestProfile.EquippedTitle or "Rookie Elf"
+			titleCyclerBtn:SetText(string.format("🎖️ %s (%d)", curTitle, #unlocked))
+		end
 		itemsScroll.Position = UDim2.fromOffset(4, 96)
 		itemsScroll.Size = UDim2.new(1, -8, 1, -138)
 	else
@@ -409,7 +434,11 @@ function ShopController:RenderShopItems()
 	end
 
 	clearScrollItems()
-	setInfoText("Hover an item to inspect its effect!")
+	setInfoText(
+		if ResponsiveUI.IsTouchMode()
+			then "Tap an item to inspect its effect!"
+			else "Hover an item to inspect its effect!"
+	)
 
 	if currentCategory == "RobuxStore" then
 		renderRobuxStoreGrid()
@@ -493,8 +522,17 @@ function ShopController:RenderShopItems()
 			end)
 		end
 
-		defaultTile.MouseEnter:Connect(function()
+		local function inspectDefault()
 			setInfoText("👤 Default Avatar — Wear your own Roblox avatar with no 3D outfit overlay.")
+		end
+		defaultTile.MouseEnter:Connect(inspectDefault)
+		defaultTile.InputBegan:Connect(function(input: InputObject)
+			if
+				input.UserInputType == Enum.UserInputType.Touch
+				or input.UserInputType == Enum.UserInputType.MouseButton1
+			then
+				inspectDefault()
+			end
 		end)
 	end
 
@@ -837,7 +875,7 @@ function ShopController:RenderShopItems()
 			end
 		end
 
-		tile.MouseEnter:Connect(function()
+		local function inspectTile()
 			if isUpgradeablePerk and item.Levels then
 				if isOwned then
 					local curDef = item.Levels[perkCurrentLevel]
@@ -888,6 +926,15 @@ function ShopController:RenderShopItems()
 				end
 			end
 			setInfoText(string.format("%s %s — %s", item.Icon, item.DisplayName, item.Description))
+		end
+		tile.MouseEnter:Connect(inspectTile)
+		tile.InputBegan:Connect(function(input: InputObject)
+			if
+				input.UserInputType == Enum.UserInputType.Touch
+				or input.UserInputType == Enum.UserInputType.MouseButton1
+			then
+				inspectTile()
+			end
 		end)
 	end
 
@@ -945,6 +992,29 @@ function ShopController:BuildUI()
 	openShopTopBtn.Button.Activated:Connect(function()
 		self:SetOpen(not shopModal:IsOpen())
 	end)
+
+	local shopTopScale = Instance.new("UIScale")
+	shopTopScale.Parent = openShopTopBtn.Container
+	local function refreshShopTopBtnLayout()
+		if not openShopTopBtn or not openShopTopBtn.Container.Parent then
+			return
+		end
+		local compact = ResponsiveUI.IsCompactScreen()
+		local hudScale = ResponsiveUI.GetHudScale(0.64, 1.0)
+		local hideHints = ResponsiveUI.HideKeyHints()
+		openShopTopBtn.Button.TextXAlignment = if hideHints then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+		shopBtnPad.PaddingRight = UDim.new(0, if hideHints then 0 else 12)
+		if compact then
+			local pScale = math.clamp(hudScale, 0.62, 0.76)
+			shopTopScale.Scale = pScale
+			openShopTopBtn.Container.Position = UDim2.new(1, -6, 0, 6 + math.ceil(46 * pScale) + 4)
+		else
+			shopTopScale.Scale = hudScale
+			openShopTopBtn.Container.Position = UDim2.new(1, -(10 + math.round(266 * hudScale)), 0, 8)
+		end
+	end
+	refreshShopTopBtnLayout()
+	ResponsiveUI.OnViewportChanged(refreshShopTopBtnLayout)
 
 	-- Center Festive Shop Modal
 	shopModal = UIComponents.CreateModal({
@@ -1089,19 +1159,59 @@ function ShopController:BuildUI()
 	UIComponents.ApplyStroke(skinWardrobeBar, UITheme.Colors.Gold, 2)
 
 	local wardrobeBarText = Instance.new("TextLabel")
-	wardrobeBarText.Size = UDim2.new(1, -196, 1, 0)
+	wardrobeBarText.Size = UDim2.new(1, -410, 1, 0)
 	wardrobeBarText.Position = UDim2.fromOffset(12, 0)
 	wardrobeBarText.BackgroundTransparency = 1
 	wardrobeBarText.Font = UITheme.Fonts.Body
 	wardrobeBarText.TextColor3 = UITheme.Colors.TextCream
-	wardrobeBarText.TextSize = 13
+	wardrobeBarText.TextSize = 12
+	wardrobeBarText.TextTruncate = Enum.TextTruncate.AtEnd
 	wardrobeBarText.TextXAlignment = Enum.TextXAlignment.Left
-	wardrobeBarText.Text = "🧥 Preview & rotate every skin live on your character!"
+	wardrobeBarText.Text = "🧥 Preview skins & equip titles!"
 	wardrobeBarText.Parent = skinWardrobeBar
+
+	titleCyclerBtn = UIComponents.CreateButton({
+		Name = "CycleTitleBtn",
+		Text = "🎖️ Rookie Elf (1)",
+		Size = UDim2.fromOffset(212, 30),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -188, 0.5, 0),
+		Style = "Blue",
+		TextSize = 12,
+		LipHeight = 3,
+		Parent = skinWardrobeBar,
+	})
+	titleCyclerBtn.Button.TextTruncate = Enum.TextTruncate.AtEnd
+	titleCyclerBtn.Button.Activated:Connect(function()
+		local titles = latestProfile.UnlockedTitles or { "Rookie Elf" }
+		if #titles <= 1 then
+			setInfoText("🎖️ Earn XP & Chaos Points in matches to unlock new Squad & Krampus Titles!")
+			return
+		end
+		local curIdx = 1
+		for idx, t in ipairs(titles) do
+			if t == latestProfile.EquippedTitle then
+				curIdx = idx
+				break
+			end
+		end
+		local nextTitle = titles[(curIdx % #titles) + 1]
+		Network.FireServer("ShopAction", "EquipTitle", "Skin", nextTitle)
+	end)
+	titleCyclerBtn.Button.MouseEnter:Connect(function()
+		local titles = latestProfile.UnlockedTitles or { "Rookie Elf" }
+		setInfoText(
+			string.format(
+				"🎖️ Click to cycle your overhead Squad Title! Unlocked (%d): %s",
+				#titles,
+				table.concat(titles, ", ")
+			)
+		)
+	end)
 
 	local openWardrobeBarBtn = UIComponents.CreateButton({
 		Name = "Open3DWardrobeBtn",
-		Text = "🧥 3D WARDROBE [C]",
+		Text = if ResponsiveUI.HideKeyHints() then "🧥 3D WARDROBE" else "🧥 3D WARDROBE [C]",
 		Size = UDim2.fromOffset(176, 30),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),

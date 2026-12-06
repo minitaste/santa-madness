@@ -37,15 +37,42 @@ GameConfig.Places = {
 GameConfig.Levels = {
 	SuburbanSnowdrift = {
 		Id = "SuburbanSnowdrift",
-		DisplayName = "Level 1: Suburban Snowdrift",
-		Description = "A festive cul-de-sac packed with chaos, chimneys, and questionable holiday cheer.",
+		DisplayName = "Lv.1: Suburban Snowdrift",
+		ShortName = "Snowdrift",
+		Description = "Classic snowy avenue with festive porches, chimneys, and yard snowmen.",
 		BaseHouseCount = 4,
 		NPCsPerHouse = 2,
+		RewardMultiplier = 1.0,
+		LayoutStyle = "Avenue",
 		ThemeColor = Color3.fromRGB(95, 185, 255),
+	} :: Types.LevelDefinition,
+
+	FrostpineCulDeSac = {
+		Id = "FrostpineCulDeSac",
+		DisplayName = "Lv.2: Frostpine Ice Plaza",
+		ShortName = "Ice Plaza",
+		Description = "Slippery frozen skating boulevard with high-speed ice slides & central gazebo (+15% 🍬)!",
+		BaseHouseCount = 4,
+		NPCsPerHouse = 2,
+		RewardMultiplier = 1.15,
+		LayoutStyle = "CulDeSacIce",
+		ThemeColor = Color3.fromRGB(85, 235, 225),
+	} :: Types.LevelDefinition,
+
+	KrampusHeights = {
+		Id = "KrampusHeights",
+		DisplayName = "Lv.3: Krampus Sky-Bridges",
+		ShortName = "Sky-Bridges",
+		Description = "Volcanic-slate estate avenue with rooftop candy-cane skybridges above patrols (+30% 🍬)!",
+		BaseHouseCount = 4,
+		NPCsPerHouse = 2,
+		RewardMultiplier = 1.30,
+		LayoutStyle = "TerraceSkybridge",
+		ThemeColor = Color3.fromRGB(255, 110, 95),
 	} :: Types.LevelDefinition,
 }
 
-GameConfig.LevelOrder = { "SuburbanSnowdrift" }
+GameConfig.LevelOrder = { "SuburbanSnowdrift", "FrostpineCulDeSac", "KrampusHeights" }
 
 GameConfig.Difficulties = {
 	Easy = {
@@ -121,6 +148,18 @@ GameConfig.Noise = {
 	DogBarkNoise = 55,
 	ParentSpottedNoise = 75,
 	FailedRewardMultiplier = 0.25,
+}
+
+-- Combo Streak & Krampus Fever Tuning
+GameConfig.Combo = {
+	ScoreBonusPerStreak = 0.10,
+	MaxStreakBonus = 0.50,
+}
+
+GameConfig.KrampusFever = {
+	RequiredChaosPoints = 280,
+	RequiredWrongActions = 3,
+	MaxStrikesWithFever = 4,
 }
 
 -- Scoring & Multipliers

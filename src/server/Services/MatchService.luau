@@ -21,6 +21,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Network = require(Shared:WaitForChild("Network"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
+local HouseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HouseConfig"))
 local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 local WorldBuilder = require(Shared:WaitForChild("Util"):WaitForChild("WorldBuilder"))
 local BusRemovalRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("BusRemovalRigBuilder"))
@@ -28,6 +29,7 @@ local BusRemovalRigBuilder = require(Shared:WaitForChild("Util"):WaitForChild("B
 local DataService = require(script.Parent.DataService)
 local MonetizationService = require(script.Parent.MonetizationService)
 local ScoreService = require(script.Parent.ScoreService)
+local ShopService = require(script.Parent.ShopService)
 local NPCService = require(script.Parent.NPCService)
 local HouseService = require(script.Parent.HouseService)
 
@@ -39,6 +41,14 @@ type HouseProgress = {
 	IsCompleted: boolean,
 }
 
+type PlayerContributionStats = {
+	UserId: number,
+	DisplayName: string,
+	ResolvedCount: number,
+	CorrectCount: number,
+	ChaosGenerated: number,
+}
+
 type ActiveMatch = {
 	MatchId: string,
 	ArenaIndex: number,
@@ -47,6 +57,7 @@ type ActiveMatch = {
 	State: Types.MatchState,
 	Neighborhood: WorldBuilder.BuiltNeighborhood,
 	HousesById: { [string]: HouseProgress },
+	PlayerStats: { [number]: PlayerContributionStats },
 	HazardThreads: { thread },
 	LastStrikeClock: number,
 	IntroCutsceneThread: thread?,
@@ -120,6 +131,11 @@ local function cleanupMatchArena(matchId: string, match: ActiveMatch)
 	match.OutroCleanupThread = nil
 
 	cancelHazardThreads(match)
+	for _, player in ipairs(match.Players) do
+		if player and player.Parent then
+			HouseService:ClearPlayerState(player)
+		end
+	end
 	HouseService:CleanupMatch(matchId)
 	NPCService:CleanupMatchNPCs(matchId)
 	if match.Neighborhood.Model and match.Neighborhood.Model.Parent then
@@ -191,20 +207,128 @@ end
 local function isPositionInsideAnyHouse(match: ActiveMatch, worldPos: Vector3): boolean
 	for _, house in ipairs(match.Neighborhood.Houses) do
 		local houseModel = house.Model
-		if houseModel and houseModel.Parent then
-			local cf, size = houseModel:GetBoundingBox()
-			local localPos = cf:PointToObjectSpace(worldPos)
-			local half = size * 0.48
+		local def = HouseConfig.GetArchetype(house.ArchetypeId)
+		if houseModel and houseModel.Parent and def then
+			local originCF = house.HouseCFrame or houseModel:GetPivot()
+			local localPos = originCF:PointToObjectSpace(worldPos)
+			local halfW = (def.FootprintWidth * 0.5) - 0.75
+			local halfD = (def.FootprintDepth * 0.5) - 0.75
+			local minY = if def.HasBasement then -13.5 else 0.2
+			local maxY = if def.HasSecondFloor then 27.2 else 13.2
 			if
-				math.abs(localPos.X) <= half.X
-				and math.abs(localPos.Y) <= half.Y
-				and math.abs(localPos.Z) <= half.Z
+				math.abs(localPos.X) <= halfW
+				and math.abs(localPos.Z) <= halfD
+				and localPos.Y >= minY
+				and localPos.Y <= maxY
 			then
 				return true
 			end
 		end
 	end
 	return false
+end
+
+local function createBonusObjective(seed: number, totalHouses: number): Types.BonusObjectiveState
+	local rng = Random.new(seed + 419)
+	local roll = rng:NextInteger(1, 4)
+	if roll == 1 then
+		local target = math.max(2, math.min(4, totalHouses - 1))
+		return {
+			Id = "ChimneySpecialist",
+			Icon = "🧱",
+			ShortText = string.format("%d Chimney Drops", target),
+			Progress = 0,
+			Target = target,
+			RewardCandyCanes = 45,
+			Completed = false,
+		}
+	elseif roll == 2 then
+		return {
+			Id = "ZeroStrikes",
+			Icon = "🔔",
+			ShortText = "Finish w/ 0 Strikes",
+			Progress = 1,
+			Target = 1,
+			RewardCandyCanes = 55,
+			Completed = false,
+		}
+	elseif roll == 3 then
+		return {
+			Id = "SpeedySleigh",
+			Icon = "⚡",
+			ShortText = "Clear w/ 50s+ Left",
+			Progress = 0,
+			Target = 50,
+			RewardCandyCanes = 50,
+			Completed = false,
+		}
+	else
+		return {
+			Id = "LoudParty",
+			Icon = "🎷",
+			ShortText = "2 Loud Actions",
+			Progress = 0,
+			Target = 2,
+			RewardCandyCanes = 45,
+			Completed = false,
+		}
+	end
+end
+
+local function computeSquadMVP(match: ActiveMatch): { Types.PlayerMatchContribution }
+	local list: { PlayerContributionStats } = {}
+	for _, stats in pairs(match.PlayerStats) do
+		if stats.ResolvedCount > 0 or stats.ChaosGenerated > 0 then
+			table.insert(list, stats)
+		end
+	end
+	if #list == 0 then
+		for _, plr in ipairs(match.Players) do
+			table.insert(list, {
+				UserId = plr.UserId,
+				DisplayName = plr.DisplayName,
+				ResolvedCount = 0,
+				CorrectCount = 0,
+				ChaosGenerated = 0,
+			})
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.ResolvedCount ~= b.ResolvedCount then
+			return a.ResolvedCount > b.ResolvedCount
+		end
+		return a.CorrectCount > b.CorrectCount
+	end)
+
+	local topChaosUserId: number? = nil
+	local maxChaos = 99
+	for _, s in ipairs(list) do
+		if s.ChaosGenerated > maxChaos then
+			maxChaos = s.ChaosGenerated
+			topChaosUserId = s.UserId
+		end
+	end
+
+	local results: { Types.PlayerMatchContribution } = {}
+	for idx, s in ipairs(list) do
+		local badge = "🧝 Squad Elf"
+		if idx == 1 and s.ResolvedCount > 0 then
+			badge = "🏆 MVP Elf"
+		elseif s.UserId == topChaosUserId then
+			badge = "🔥 Chaos Gremlin"
+		elseif s.ResolvedCount > 0 and s.CorrectCount == s.ResolvedCount then
+			badge = "🎯 Sharp Judge"
+		end
+		table.insert(results, {
+			UserId = s.UserId,
+			DisplayName = s.DisplayName,
+			ResolvedCount = s.ResolvedCount,
+			CorrectCount = s.CorrectCount,
+			ChaosGenerated = s.ChaosGenerated,
+			AwardBadge = badge,
+		})
+	end
+	return results
 end
 
 --[[
@@ -710,7 +834,7 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 					for _, plr in ipairs(match.Players) do
 						local char = plr.Character
 						local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-						if root then
+						if root and not HouseService:IsPlayerHidden(plr) then
 							local toPlr = root.Position - pos
 							local dist = toPlr.Magnitude
 							local hasSilentCloak = DataService:HasEquippedPerk(plr, "SilentNightCloak")
@@ -849,10 +973,61 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 					if detectionRing then
 						detectionRing.Transparency = 1
 					end
+					if leftEye and rightEye then
+						leftEye.Color = Color3.fromRGB(45, 50, 62)
+						leftEye.Material = Enum.Material.SmoothPlastic
+						rightEye.Color = Color3.fromRGB(45, 50, 62)
+						rightEye.Material = Enum.Material.SmoothPlastic
+					end
+
+					-- Curl-up sleeping pose: lower body onto snow, fold all 4 legs flat, droop head & emit snooze sparkles!
+					local sleepTween = TweenInfo.new(0.42, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+					local _, curYaw, _ = dogRoot.CFrame:ToOrientation()
+					local restCF = CFrame.new(dogRoot.Position.X, baseOriginCF.Position.Y - 0.65, dogRoot.Position.Z)
+						* CFrame.Angles(0, curYaw, math.rad(10))
+					TweenService:Create(dogRoot, sleepTween, { CFrame = restCF }):Play()
+					if flWeld then
+						TweenService:Create(flWeld, sleepTween, { C0 = CFrame.new(-0.62, -0.52, -1.05) * CFrame.Angles(math.rad(82), 0, math.rad(-14)) }):Play()
+					end
+					if frWeld then
+						TweenService:Create(frWeld, sleepTween, { C0 = CFrame.new(0.62, -0.52, -1.05) * CFrame.Angles(math.rad(82), 0, math.rad(14)) }):Play()
+					end
+					if blWeld then
+						TweenService:Create(blWeld, sleepTween, { C0 = CFrame.new(-0.62, -0.52, 0.95) * CFrame.Angles(math.rad(-82), 0, math.rad(-14)) }):Play()
+					end
+					if brWeld then
+						TweenService:Create(brWeld, sleepTween, { C0 = CFrame.new(0.62, -0.52, 0.95) * CFrame.Angles(math.rad(-82), 0, math.rad(14)) }):Play()
+					end
+					if neckWeld then
+						TweenService:Create(neckWeld, sleepTween, { C0 = CFrame.new(0, 0.42, -1.72) * CFrame.Angles(math.rad(-24), math.rad(12), 0) }):Play()
+					end
+					if jawWeld then
+						TweenService:Create(jawWeld, sleepTween, { C0 = CFrame.new(0, -0.45, -0.85) }):Play()
+					end
+					if tailWeld then
+						TweenService:Create(tailWeld, sleepTween, { C0 = CFrame.new(0, 0.15, 1.65) * CFrame.Angles(math.rad(-15), math.rad(25), 0) }):Play()
+					end
+					if head then
+						local snooze = Instance.new("ParticleEmitter")
+						snooze.Name = "DogSnoozeEmitter"
+						snooze.Color = ColorSequence.new(Color3.fromRGB(145, 220, 255), Color3.fromRGB(255, 235, 155))
+						snooze.LightEmission = 0.7
+						snooze.Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.25),
+							NumberSequenceKeypoint.new(0.7, 0.42),
+							NumberSequenceKeypoint.new(1, 0),
+						})
+						snooze.Transparency = NumberSequence.new(0.15, 1)
+						snooze.Lifetime = NumberRange.new(1.4, 2.1)
+						snooze.Rate = 2.5
+						snooze.Speed = NumberRange.new(1.4, 2.2)
+						snooze.SpreadAngle = Vector2.new(18, 18)
+						snooze.Parent = head
+					end
 					Network.FireClients(
 						"HazardAlert",
 						match.Players,
-						string.format("🦴 %s tossed a Sleepy Biscuit! Guard Dog fell asleep.", triggerPlayer.DisplayName)
+						string.format("🦴 %s tossed a Sleepy Biscuit! Guard Dog curled up asleep.", triggerPlayer.DisplayName)
 					)
 				end)
 
@@ -1087,6 +1262,7 @@ function MatchService:AbortTutorialMatch(matchId: string)
 	local returningPlayers: { Player } = {}
 	for index, player in ipairs(match.Players) do
 		if playerToMatchId[player.UserId] == matchId then
+			HouseService:ClearPlayerState(player)
 			playerToMatchId[player.UserId] = nil
 		end
 		if player and player.Parent then
@@ -1130,6 +1306,7 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 
 	local match = activeMatches[matchId]
 	if not match then
+		HouseService:ClearPlayerState(player)
 		playerToMatchId[player.UserId] = nil
 		if onReturnPlayersToLobbyCallback then
 			if player.Parent then
@@ -1146,6 +1323,7 @@ function MatchService:ReturnPlayerToLobby(player: Player)
 		return
 	end
 
+	HouseService:ClearPlayerState(player)
 	playerToMatchId[player.UserId] = nil
 	for i, member in ipairs(match.Players) do
 		if member == player then
@@ -1214,7 +1392,7 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 	local arenaIndex = allocateArenaIndex()
 
 	local neighborhood = WorldBuilder.BuildNeighborhood(matchId, config, arenaIndex)
-	HouseService:RegisterMatchHouses(matchId, neighborhood.Houses)
+	HouseService:RegisterMatchHouses(matchId, neighborhood.Houses, neighborhood.Model)
 	local spawnedNPCs = NPCService:SpawnMatchNPCs(matchId, neighborhood.Houses, config)
 
 	local housesById: { [string]: HouseProgress } = {}
@@ -1238,6 +1416,20 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 	end
 
 	local playIntro = (not config.IsTutorial) or GameConfig.Cutscenes.EnableInTutorial
+	local bonusObjective = if not config.IsTutorial
+		then createBonusObjective(config.Seed, #neighborhood.Houses)
+		else nil
+
+	local playerStats: { [number]: PlayerContributionStats } = {}
+	for _, plr in ipairs(players) do
+		playerStats[plr.UserId] = {
+			UserId = plr.UserId,
+			DisplayName = plr.DisplayName,
+			ResolvedCount = 0,
+			CorrectCount = 0,
+			ChaosGenerated = 0,
+		}
+	end
 
 	local state: Types.MatchState = {
 		MatchId = matchId,
@@ -1255,6 +1447,10 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		MaxNoiseLevel = GameConfig.Noise.MaxNoiseLevel,
 		NoiseStrikes = 0,
 		MaxNoiseStrikes = GameConfig.Noise.MaxNoiseStrikes,
+		ComboStreak = 0,
+		MaxComboStreak = 0,
+		KrampusFever = false,
+		BonusObjective = bonusObjective,
 		FailureReason = nil,
 		Status = if playIntro then "IntroCutscene" else "Active",
 	}
@@ -1267,6 +1463,7 @@ function MatchService:StartMatch(players: { Player }, config: Types.MatchConfig)
 		State = state,
 		Neighborhood = neighborhood,
 		HousesById = housesById,
+		PlayerStats = playerStats,
 		HazardThreads = {},
 		LastStrikeClock = 0,
 		IntroCutsceneThread = nil,
@@ -1330,17 +1527,76 @@ function MatchService:OnNPCResolved(
 
 	local state = match.State
 	state.ResolvedNPCs += 1
-	state.Score += evaluation.ScoreDelta
-	state.ChaosPoints += evaluation.ChaosDelta
 
+	-- Per-player Co-op stats
+	local pStat = match.PlayerStats[actor.UserId]
+	if not pStat then
+		pStat = {
+			UserId = actor.UserId,
+			DisplayName = actor.DisplayName,
+			ResolvedCount = 0,
+			CorrectCount = 0,
+			ChaosGenerated = 0,
+		}
+		match.PlayerStats[actor.UserId] = pStat
+	end
+	pStat.ResolvedCount += 1
+	pStat.ChaosGenerated += evaluation.ChaosDelta
+
+	-- Combo Streak bonus on consecutive accurate judgments
+	local effectiveScoreDelta = evaluation.ScoreDelta
 	if evaluation.MatchedReputation then
+		pStat.CorrectCount += 1
+		local nextStreak = (state.ComboStreak or 0) + 1
+		state.ComboStreak = nextStreak
+		state.MaxComboStreak = math.max(state.MaxComboStreak or 0, nextStreak)
+		if nextStreak >= 2 and effectiveScoreDelta > 0 then
+			local streakMult = 1 + math.min(GameConfig.Combo.MaxStreakBonus, (nextStreak - 1) * GameConfig.Combo.ScoreBonusPerStreak)
+			effectiveScoreDelta = math.floor(effectiveScoreDelta * streakMult)
+		end
 		if npcData.Reputation == "Good" then
 			state.NiceDeedsHonored += 1
 		else
 			state.NaughtyPunishmentsDealt += 1
 		end
 	else
+		state.ComboStreak = 0
 		state.WrongActionsCount += 1
+	end
+
+	state.Score += effectiveScoreDelta
+	state.ChaosPoints += evaluation.ChaosDelta
+
+	-- Track LoudParty bonus objective
+	local itemDefForBonus = ActionConfig.GetItem(evaluation.ActionCategory, evaluation.ItemId)
+	if state.BonusObjective and state.BonusObjective.Id == "LoudParty" and not state.BonusObjective.Completed then
+		if itemDefForBonus and itemDefForBonus.NoiseDelta >= 35 then
+			state.BonusObjective.Progress = math.min(state.BonusObjective.Target, state.BonusObjective.Progress + 1)
+			if state.BonusObjective.Progress >= state.BonusObjective.Target then
+				state.BonusObjective.Completed = true
+				Network.FireClients(
+					"HazardAlert",
+					match.Players,
+					string.format("🎯 Bonus Goal Done! +%d 🍬 (%s)", state.BonusObjective.RewardCandyCanes, state.BonusObjective.ShortText)
+				)
+			end
+		end
+	end
+
+	-- Trigger Krampus Fever (+1 Strike Shield) when committing to Holiday Chaos!
+	if
+		not match.Config.IsTutorial
+		and not state.KrampusFever
+		and state.ChaosPoints >= GameConfig.KrampusFever.RequiredChaosPoints
+		and state.WrongActionsCount >= GameConfig.KrampusFever.RequiredWrongActions
+	then
+		state.KrampusFever = true
+		state.MaxNoiseStrikes = GameConfig.KrampusFever.MaxStrikesWithFever
+		Network.FireClients(
+			"HazardAlert",
+			match.Players,
+			"🔥 KRAMPUS FEVER UNLEASHED! +1 Bonus Strike Shield (4 Max Bells)!"
+		)
 	end
 
 	-- Update per-house progress
@@ -1351,6 +1607,7 @@ function MatchService:OnNPCResolved(
 		local upperName = string.upper(houseProg.ArchetypeName)
 		if houseProg.ResolvedNPCs >= houseProg.TotalNPCs then
 			houseProg.IsCompleted = true
+			houseProg.HouseInfo.Model:SetAttribute("IsCleared", true)
 			state.CurrentHouse += 1
 			state.Score += GameConfig.Scoring.HouseClearedBonusScore
 
@@ -1423,10 +1680,34 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 
 	-- Cancel hazard patrol threads (never cancelling the current thread) & tear down house connections
 	cancelHazardThreads(match)
+	for _, player in ipairs(match.Players) do
+		if player and player.Parent then
+			HouseService:ClearPlayerState(player)
+		end
+	end
 	HouseService:CleanupMatch(matchId)
 
-	-- Compute base rewards for the squad
+	-- Evaluate end-of-round Bonus Objective (ZeroStrikes / SpeedySleigh)
+	local bonusCoins = 0
+	local bonusObj = match.State.BonusObjective
+	if bonusObj and finalStatus ~= "Failed" then
+		if bonusObj.Id == "ZeroStrikes" then
+			bonusObj.Completed = (match.State.NoiseStrikes == 0 and match.State.CurrentHouse >= match.State.TotalHouses)
+			bonusObj.Progress = if bonusObj.Completed then 1 else 0
+		elseif bonusObj.Id == "SpeedySleigh" then
+			local rem = math.max(0, match.Config.TimeLimitSeconds - match.State.ElapsedTime)
+			bonusObj.Progress = math.min(bonusObj.Target, math.floor(rem))
+			bonusObj.Completed = (rem >= bonusObj.Target and match.State.CurrentHouse >= match.State.TotalHouses)
+		end
+		if bonusObj.Completed then
+			bonusCoins = bonusObj.RewardCandyCanes
+		end
+	end
+
+	-- Compute base rewards & Squad MVP badges
 	local baseReward = ScoreService:CalculateFinalRewards(match.State, match.Config)
+	baseReward.Coins += bonusCoins
+	local squadMVP = computeSquadMVP(match)
 	local playOutro = (not match.Config.IsTutorial) or GameConfig.Cutscenes.EnableInTutorial
 
 	if playOutro then
@@ -1469,6 +1750,8 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 				OrderMultiplier = baseReward.OrderMultiplier,
 				UnlockedTitles = newTitles,
 				UnlockedSkins = newSkins,
+				BonusObjectiveCoins = if bonusCoins > 0 then bonusCoins else nil,
+				SquadMVP = squadMVP,
 			}
 			Network.FireClient("MatchEnded", player, match.State, playerReward, match.Config)
 		end
@@ -1482,6 +1765,7 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 		local returningPlayers: { Player } = {}
 		for index, player in ipairs(match.Players) do
 			if playerToMatchId[player.UserId] == matchId then
+				HouseService:ClearPlayerState(player)
 				playerToMatchId[player.UserId] = nil
 			end
 			if player and player.Parent then
@@ -1592,6 +1876,44 @@ function MatchService:Init()
 		self:AddNoise(matchId, player, noiseDelta, reason)
 	end)
 
+	HouseService:SetOnMatchPropCallback(function(matchId, player, propKind)
+		local match = activeMatches[matchId]
+		if not match or match.State.Status ~= "Active" then
+			return
+		end
+		if propKind == "ChimneyDropped" then
+			local bonus = match.State.BonusObjective
+			if bonus and bonus.Id == "ChimneySpecialist" and not bonus.Completed then
+				bonus.Progress = math.min(bonus.Target, bonus.Progress + 1)
+				if bonus.Progress >= bonus.Target then
+					bonus.Completed = true
+					Network.FireClients(
+						"HazardAlert",
+						match.Players,
+						string.format("🎯 Bonus Goal Done! +%d 🍬 (%s)", bonus.RewardCandyCanes, bonus.ShortText)
+					)
+				end
+				Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+			end
+		elseif propKind == "CookiesEaten" then
+			match.State.NoiseLevel = math.max(0, match.State.NoiseLevel - 20)
+			match.State.Score += 25
+			ShopService:GrantTemporarySpeedBoost(player, 5.0)
+			Network.FireClient(
+				"HazardAlert",
+				player,
+				"🍪 Milk & Cookies Snack! (-20% Noise, +25 ⭐, +Speed 5s!)"
+			)
+			Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+		elseif propKind == "SnowmanHidden" then
+			Network.FireClient(
+				"HazardAlert",
+				player,
+				"⛄ Hidden in Snowman! Awake Parents can't see you for 5s!"
+			)
+		end
+	end)
+
 	MonetizationService:SetSquadBoostCallbacks(
 		function(player: Player, rewardType: Types.DevProductRewardType)
 			return self:CanUseSquadBoost(player, rewardType)
@@ -1675,6 +1997,7 @@ function MatchService:Start()
 		if not matchId then
 			return
 		end
+		HouseService:ClearPlayerState(player)
 		playerToMatchId[player.UserId] = nil
 		local match = activeMatches[matchId]
 		if not match then

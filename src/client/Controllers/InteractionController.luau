@@ -27,11 +27,13 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local ActionConfig = require(Shared:WaitForChild("Config"):WaitForChild("ActionConfig"))
 local ShopConfig = require(Shared:WaitForChild("Config"):WaitForChild("ShopConfig"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
+local SoundController = require(script.Parent:WaitForChild("SoundController"))
 local UIController = require(script.Parent:WaitForChild("UIController"))
 
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 
 type TrackedNPC = {
 	Model: Model,
@@ -70,16 +72,55 @@ type ActiveInteractiveSession = {
 	RhythmIndex: number,
 	RhythmMistakes: number,
 	MinigameConn: RBXScriptConnection?,
+	PoseConn: RBXScriptConnection?,
+	PayoffStartedAt: number,
+	NotePulseUntil: number,
 	BaseCamCFrame: CFrame?,
 }
 
 local DISGUISE_MAX_FLOOR_DELTA_STUDS = 7
 local MODAL_MAX_FLOOR_DELTA_STUDS = 8
+local TOUCH_SWEETSPOT_MULTIPLIER = 1.15
+local HYPER_DASH_COOLDOWN_SECONDS = 6.0
 
 local InteractionController = {}
 local trackedNPCs: { [Model]: TrackedNPC } = {}
 local selectedNPCModel: Model? = nil
 local activeSession: ActiveInteractiveSession? = nil
+local isSprintingState = false
+local lastHyperDashClock = 0
+local modalGui: ScreenGui
+local choiceModal: UIComponents.ModalHandle
+
+function InteractionController:SetSprinting(enabled: boolean)
+	if isSprintingState == enabled then
+		return
+	end
+	isSprintingState = enabled
+	Network.FireServer("SetSprinting", enabled)
+end
+
+function InteractionController:IsSprinting(): boolean
+	return isSprintingState
+end
+
+function InteractionController:TriggerHyperSleighDash(): boolean
+	if activeSession ~= nil or (choiceModal and choiceModal:IsOpen()) or CutsceneController:IsPlaying() then
+		return false
+	end
+	local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
+	if not string.find(equippedCsv, "HyperSleighDash", 1, true) then
+		return false
+	end
+	local now = os.clock()
+	if (now - lastHyperDashClock) < HYPER_DASH_COOLDOWN_SECONDS then
+		return false
+	end
+	lastHyperDashClock = now
+	Network.FireServer("TriggerPerkSkill", "HyperSleighDash")
+	UIController:ShowToast("⚡ Hyper Sleigh Blink Dash!", Color3.fromRGB(95, 240, 255))
+	return true
+end
 
 local function setPromptFocusedNPC(npcModel: Model?)
 	if selectedNPCModel and selectedNPCModel ~= npcModel and selectedNPCModel.Parent then
@@ -95,9 +136,6 @@ local lineOfSightParams = RaycastParams.new()
 lineOfSightParams.FilterType = Enum.RaycastFilterType.Exclude
 lineOfSightParams.RespectCanCollide = true
 lineOfSightParams.IgnoreWater = true
-
-local modalGui: ScreenGui
-local choiceModal: UIComponents.ModalHandle
 
 -- Interactive Action Stage Overlay UI
 local interactiveFrame: Frame
@@ -891,6 +929,171 @@ local function playCameraImpactShake(baseCF: CFrame?, intensity: number)
 	end)
 end
 
+local function findCharMotor(character: Model, partName: string, motorName: string): Motor6D?
+	local part = character:FindFirstChild(partName)
+	if not part then
+		return nil
+	end
+	local motor = part:FindFirstChild(motorName)
+	return if motor and motor:IsA("Motor6D") then motor else nil
+end
+
+local function resetPlayerActionPose(character: Model?)
+	if not character then
+		return
+	end
+	local r15Motors = {
+		findCharMotor(character, "UpperTorso", "Waist"),
+		findCharMotor(character, "RightUpperArm", "RightShoulder"),
+		findCharMotor(character, "LeftUpperArm", "LeftShoulder"),
+		findCharMotor(character, "RightLowerArm", "RightElbow"),
+		findCharMotor(character, "LeftLowerArm", "LeftElbow"),
+	}
+	for _, m in ipairs(r15Motors) do
+		if m then
+			m.Transform = CFrame.identity
+		end
+	end
+	local r6Motors = {
+		findCharMotor(character, "Torso", "Right Shoulder"),
+		findCharMotor(character, "Torso", "Left Shoulder"),
+	}
+	for _, m in ipairs(r6Motors) do
+		if m then
+			m.Transform = CFrame.identity
+		end
+	end
+end
+
+local function stepPlayerActionPose(session: ActiveInteractiveSession, character: Model, humanoid: Humanoid)
+	local r = math.rad
+	local now = os.clock()
+	local elapsed = now - session.StartedAt
+	local lift = math.clamp(elapsed / 0.2, 0, 1)
+	local idleBob = math.sin(elapsed * 4.5) * r(3)
+	local isR15 = (humanoid.RigType == Enum.HumanoidRigType.R15)
+	local itemId = session.ItemId
+	local payoffT = if session.IsExecutingPayoff then math.max(0, now - session.PayoffStartedAt) else 0
+
+	local waistCF = CFrame.identity
+	local rShoulderCF = CFrame.identity
+	local lShoulderCF = CFrame.identity
+	local rElbowCF = CFrame.identity
+	local lElbowCF = CFrame.identity
+
+	if isR15 then
+		if itemId == "CandyPunch" then
+			if session.IsExecutingPayoff then
+				local punch = math.clamp(payoffT / 0.14, 0, 1)
+				waistCF = CFrame.Angles(r(8) * punch, r(32) * punch, 0)
+				rShoulderCF = CFrame.Angles(r(98) * punch + r(-35) * (1 - punch), 0, r(8))
+				rElbowCF = CFrame.Angles(r(12) * (1 - punch), 0, 0)
+				lShoulderCF = CFrame.Angles(r(35), 0, r(-18))
+				lElbowCF = CFrame.Angles(r(65), 0, 0)
+			else
+				local charge = session.BarValue
+				waistCF = CFrame.Angles(r(-4), r(-28 - charge * 18) * lift, 0)
+				rShoulderCF = CFrame.Angles(r(32 - charge * 55) * lift, 0, r(22) * lift)
+				rElbowCF = CFrame.Angles(r(75 + charge * 25) * lift, 0, 0)
+				lShoulderCF = CFrame.Angles(r(68) * lift, 0, r(-12) * lift)
+				lElbowCF = CFrame.Angles(r(58) * lift, 0, 0)
+			end
+		elseif itemId == "CoalLauncher" then
+			local kick = if session.IsExecutingPayoff then math.sin(math.clamp(payoffT / 0.22, 0, 1) * math.pi) else 0
+			waistCF = CFrame.Angles(r(-8 * kick), r(-10) * lift, 0)
+			rShoulderCF = CFrame.Angles((r(96) + r(22) * kick) * lift, r(-10) * lift, r(12) * lift)
+			rElbowCF = CFrame.Angles(r(48) * lift, 0, 0)
+			lShoulderCF = CFrame.Angles((r(82) + r(14) * kick) * lift, r(26) * lift, r(18) * lift)
+			lElbowCF = CFrame.Angles(r(42) * lift, 0, 0)
+		elseif itemId == "CakeFaceThrow" then
+			if session.IsExecutingPayoff then
+				local toss = math.clamp(payoffT / 0.18, 0, 1)
+				waistCF = CFrame.Angles(r(10) * toss, r(24) * toss, 0)
+				rShoulderCF = CFrame.Angles(r(105) * toss + r(55) * (1 - toss), 0, 0)
+				rElbowCF = CFrame.Angles(r(18) * (1 - toss), 0, 0)
+				lShoulderCF = CFrame.Angles(r(40), 0, r(-15))
+			else
+				waistCF = CFrame.Angles(0, r(-18) * lift, 0)
+				rShoulderCF = CFrame.Angles(r(78) * lift + idleBob, r(-12) * lift, r(16) * lift)
+				rElbowCF = CFrame.Angles(r(62) * lift, 0, 0)
+				lShoulderCF = CFrame.Angles(r(58) * lift, r(12) * lift, r(-10) * lift)
+				lElbowCF = CFrame.Angles(r(44) * lift, 0, 0)
+			end
+		elseif itemId == "ExplosiveFruitcake" then
+			if session.IsExecutingPayoff then
+				local slam = math.clamp(payoffT / 0.14, 0, 1)
+				waistCF = CFrame.Angles(r(16) * slam, 0, 0)
+				rShoulderCF = CFrame.Angles((r(115) - r(52) * slam), r(-12), r(-14))
+				lShoulderCF = CFrame.Angles((r(115) - r(52) * slam), r(12), r(14))
+				rElbowCF = CFrame.Angles(r(35 + 25 * slam), 0, 0)
+				lElbowCF = CFrame.Angles(r(35 + 25 * slam), 0, 0)
+			else
+				rShoulderCF = CFrame.Angles(r(108) * lift + idleBob, r(-14) * lift, r(-12) * lift)
+				lShoulderCF = CFrame.Angles(r(108) * lift + idleBob, r(14) * lift, r(12) * lift)
+				rElbowCF = CFrame.Angles(r(38) * lift, 0, 0)
+				lElbowCF = CFrame.Angles(r(38) * lift, 0, 0)
+			end
+		elseif itemId == "NoisySaxophone" then
+			local noteKick = if now < session.NotePulseUntil then math.sin((session.NotePulseUntil - now) * 22) * r(14) else 0
+			waistCF = CFrame.Angles(r(-6) * lift - noteKick * 0.5, math.sin(elapsed * 5) * r(6), 0)
+			rShoulderCF = CFrame.Angles(r(76) * lift + noteKick, r(-18) * lift, r(-16) * lift)
+			lShoulderCF = CFrame.Angles(r(82) * lift + noteKick, r(18) * lift, r(16) * lift)
+			rElbowCF = CFrame.Angles(r(68) * lift, 0, 0)
+			lElbowCF = CFrame.Angles(r(64) * lift, 0, 0)
+		else
+			-- Cradling Gift Box / PS5 / Teddy / Wrapping Spool & extending forward on payoff
+			local extend = if session.IsExecutingPayoff then math.clamp(payoffT / 0.2, 0, 1) else 0
+			waistCF = CFrame.Angles(r(6 * extend), 0, 0)
+			rShoulderCF = CFrame.Angles((r(68 + 24 * extend)) * lift + idleBob, r(-14) * lift, r(-14) * lift)
+			lShoulderCF = CFrame.Angles((r(68 + 24 * extend)) * lift + idleBob, r(14) * lift, r(14) * lift)
+			rElbowCF = CFrame.Angles(r(58 - 32 * extend) * lift, 0, 0)
+			lElbowCF = CFrame.Angles(r(58 - 32 * extend) * lift, 0, 0)
+		end
+
+		local waist = findCharMotor(character, "UpperTorso", "Waist")
+		local rs = findCharMotor(character, "RightUpperArm", "RightShoulder")
+		local ls = findCharMotor(character, "LeftUpperArm", "LeftShoulder")
+		local re = findCharMotor(character, "RightLowerArm", "RightElbow")
+		local le = findCharMotor(character, "LeftLowerArm", "LeftElbow")
+		if waist then
+			waist.Transform = waistCF
+		end
+		if rs then
+			rs.Transform = rShoulderCF
+		end
+		if ls then
+			ls.Transform = lShoulderCF
+		end
+		if re then
+			re.Transform = rElbowCF
+		end
+		if le then
+			le.Transform = lElbowCF
+		end
+	else
+		-- R6 Upper-Body Action Poses
+		local rs = findCharMotor(character, "Torso", "Right Shoulder")
+		local ls = findCharMotor(character, "Torso", "Left Shoulder")
+		local extend = if session.IsExecutingPayoff then math.clamp(payoffT / 0.18, 0, 1) else 0
+		if itemId == "CandyPunch" then
+			local armZ = if session.IsExecutingPayoff then r(98) else r(35 - session.BarValue * 55)
+			if rs then
+				rs.Transform = CFrame.Angles(0, 0, armZ * lift)
+			end
+			if ls then
+				ls.Transform = CFrame.Angles(0, 0, r(-65) * lift)
+			end
+		else
+			if rs then
+				rs.Transform = CFrame.Angles(0, 0, r(78 + 20 * extend) * lift + idleBob)
+			end
+			if ls then
+				ls.Transform = CFrame.Angles(0, 0, r(-(78 + 20 * extend)) * lift - idleBob)
+			end
+		end
+	end
+end
+
 --[[
 	Restores player movement and camera after an interactive action completes or is canceled.
 ]]
@@ -908,6 +1111,11 @@ local function endInteractiveSession(sendCancelToServer: boolean)
 		session.MinigameConn:Disconnect()
 		session.MinigameConn = nil
 	end
+	if session.PoseConn then
+		session.PoseConn:Disconnect()
+		session.PoseConn = nil
+	end
+	resetPlayerActionPose(LocalPlayer.Character)
 
 	if session.IsExecutingPayoff then
 		local tracked = trackedNPCs[session.NPCModel]
@@ -942,6 +1150,7 @@ local function endInteractiveSession(sendCancelToServer: boolean)
 end
 
 local RHYTHM_PAD_LABELS = { "[A] 🎵 DO", "[S] 🎶 RE", "[D] 🎷 MI" }
+local RHYTHM_PAD_TOUCH_LABELS = { "🎵 DO", "🎶 RE", "🎷 MI" }
 local RHYTHM_PAD_COLORS = {
 	Color3.fromRGB(65, 165, 255),
 	Color3.fromRGB(245, 185, 45),
@@ -973,6 +1182,8 @@ function InteractionController:CompleteInteractivePayoff(quality: Types.Minigame
 	end
 
 	session.IsExecutingPayoff = true
+	session.PayoffStartedAt = os.clock()
+	SoundController:PlayActionPayoff(session.ItemId, quality)
 	if session.MinigameConn then
 		session.MinigameConn:Disconnect()
 		session.MinigameConn = nil
@@ -1192,6 +1403,9 @@ function InteractionController:OnInteractivePromptActivated()
 		if string.find(equippedCsv, "SantaXRaySpecs", 1, true) then
 			baseSweetW = math.min(0.65, baseSweetW * 1.35)
 		end
+		if ResponsiveUI.IsTouchMode() then
+			baseSweetW = math.min(0.72, baseSweetW * TOUCH_SWEETSPOT_MULTIPLIER)
+		end
 		local sweetHalf = baseSweetW * 0.5
 		local quality: Types.MinigameQuality = if distFromCenter <= (sweetHalf * 0.42)
 			then "Perfect"
@@ -1209,6 +1423,7 @@ function InteractionController:OnInteractivePromptActivated()
 	end
 
 	if session.PromptType == "MashFill" then
+		SoundController:Play2D("MummySpin", 0.95 + session.BarValue * 0.45, 0.55)
 		session.CurrentTaps += 1
 		local stepGain = 1 / math.max(4, session.RequiredTaps)
 		session.BarValue = math.clamp(session.BarValue + stepGain, 0, 1)
@@ -1234,10 +1449,12 @@ function InteractionController:OnInteractivePromptActivated()
 				else "Normal"
 			self:CompleteInteractivePayoff(quality)
 		else
-			interactiveProgressLabel.Text = string.format(
-				"🎀 KEEP MASHING! %d%% — Tap [SPACE] or Click!",
-				math.floor(session.BarValue * 100)
-			)
+			interactiveProgressLabel.Text = if ResponsiveUI.HideKeyHints()
+				then string.format("🎀 KEEP TAPPING! %d%%", math.floor(session.BarValue * 100))
+				else string.format(
+					"🎀 KEEP MASHING! %d%% — Tap [SPACE] or Click!",
+					math.floor(session.BarValue * 100)
+				)
 		end
 	end
 end
@@ -1262,9 +1479,12 @@ function InteractionController:OnHoldReleased()
 	local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
 	if string.find(equippedCsv, "SantaXRaySpecs", 1, true) then
 		halfBand = math.min(0.32, halfBand * 1.35)
-		targetMin = math.max(0.05, targetCenter - halfBand)
-		targetMax = math.min(0.98, targetCenter + halfBand)
 	end
+	if ResponsiveUI.IsTouchMode() then
+		halfBand = math.min(0.36, halfBand * TOUCH_SWEETSPOT_MULTIPLIER)
+	end
+	targetMin = math.max(0.05, targetCenter - halfBand)
+	targetMax = math.min(0.98, targetCenter + halfBand)
 
 	local quality: Types.MinigameQuality = if math.abs(session.BarValue - targetCenter) <= (halfBand * 0.45)
 		then "Perfect"
@@ -1285,6 +1505,8 @@ function InteractionController:OnRhythmPadHit(padIndex: number)
 
 	local expected = session.RhythmNotes[session.RhythmIndex]
 	if padIndex == expected then
+		SoundController:Play2D("JazzNote", 0.95 + padIndex * 0.18)
+		session.NotePulseUntil = os.clock() + 0.22
 		session.RhythmIndex += 1
 		-- Jiggle held saxophone on each note hit!
 		if session.ClientHeldProp then
@@ -1315,6 +1537,7 @@ function InteractionController:OnRhythmPadHit(padIndex: number)
 			)
 		end
 	else
+		SoundController:Play2D("ToastWarn", 1.35, 0.65)
 		session.RhythmMistakes += 1
 		interactiveProgressLabel.Text = "🎵 Oops! Hit the glowing highlighted note pad!"
 	end
@@ -1415,9 +1638,23 @@ function InteractionController:BeginInteractiveAction(
 		RhythmIndex = 1,
 		RhythmMistakes = 0,
 		MinigameConn = nil,
+		PoseConn = nil,
+		PayoffStartedAt = 0,
+		NotePulseUntil = 0,
 		BaseCamCFrame = baseCamCF,
 	}
 	activeSession = session
+
+	session.PoseConn = RunService.PreSimulation:Connect(function()
+		if activeSession ~= session then
+			return
+		end
+		local char = LocalPlayer.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		if char and hum and hum.Health > 0 then
+			stepPlayerActionPose(session, char, hum)
+		end
+	end)
 
 	-- Populate & display Interactive Action HUD Overlay
 	local npcName = tostring(npcModel:GetAttribute("NPCName") or npcModel.Name)
@@ -1430,21 +1667,32 @@ function InteractionController:BeginInteractiveAction(
 	interactiveActionTactile.Container.Visible = true
 	interactiveCancelTactile.Container.Visible = true
 
+	local hideHints = ResponsiveUI.HideKeyHints()
+	interactiveCancelTactile:SetText(if hideHints then "✕" else "✕ Tab")
+
+	for idx, pad in ipairs(rhythmPads) do
+		pad.Text = if hideHints then RHYTHM_PAD_TOUCH_LABELS[idx] else RHYTHM_PAD_LABELS[idx]
+	end
+
 	if promptType == "PressButton" then
 		interactiveFrame.Size = UDim2.fromOffset(500, 166)
 		interactiveActionTactile.Container.Position = UDim2.new(0, 16, 1, -64)
 		interactiveActionTactile.Container.Size = UDim2.fromOffset(374, 52)
 		interactiveCancelTactile.Container.Position = UDim2.new(1, -16, 1, -64)
 		interactiveCancelTactile.Container.Size = UDim2.fromOffset(82, 52)
-		interactiveProgressLabel.Text = "Press [SPACE] or Click!"
-		interactiveActionTactile:SetText(string.format("%s  [SPACE]", itemDef.PromptButtonText))
+		interactiveProgressLabel.Text = if hideHints then "Tap the button!" else "Press [SPACE] or Click!"
+		interactiveActionTactile:SetText(
+			if hideHints then itemDef.PromptButtonText else string.format("%s  [SPACE]", itemDef.PromptButtonText)
+		)
 	elseif promptType == "RhythmSequence" then
 		interactiveFrame.Size = UDim2.fromOffset(536, 196)
 		interactiveActionTactile.Container.Visible = false
 		rhythmContainer.Visible = true
 		interactiveCancelTactile.Container.Position = UDim2.new(1, -16, 1, -68)
 		interactiveCancelTactile.Container.Size = UDim2.fromOffset(78, 56)
-		interactiveProgressLabel.Text = "Hit glowing note: [A] [S] [D]!"
+		interactiveProgressLabel.Text = if hideHints
+			then "Tap the glowing note pad!"
+			else "Hit glowing note: [A] [S] [D]!"
 		updateRhythmPadVisuals(session)
 	else
 		-- TimingBar / HoldCharge / MashFill layout with live minigame track
@@ -1456,10 +1704,14 @@ function InteractionController:BeginInteractiveAction(
 		interactiveCancelTactile.Container.Size = UDim2.fromOffset(82, 50)
 
 		local hasXRayBonus = string.find(tostring(LocalPlayer:GetAttribute("EquippedPerks") or ""), "SantaXRaySpecs", 1, true) ~= nil
+		local isTouch = ResponsiveUI.IsTouchMode()
 		if promptType == "TimingBar" then
 			local sweetW = itemDef.SweetSpotWidth or 0.26
 			if hasXRayBonus then
 				sweetW = math.min(0.65, sweetW * 1.35)
+			end
+			if isTouch then
+				sweetW = math.min(0.72, sweetW * TOUCH_SWEETSPOT_MULTIPLIER)
 			end
 			minigameGreatZone.Visible = true
 			minigameGreatZone.Position = UDim2.fromScale(0.5 - sweetW * 0.5, 0)
@@ -1470,8 +1722,12 @@ function InteractionController:BeginInteractiveAction(
 			minigameFillBar.Visible = false
 			minigameNeedle.Visible = true
 			minigameNeedle.Position = UDim2.fromScale(session.BarValue, 0.5)
-			interactiveProgressLabel.Text = "🎯 Press [SPACE] or Click when the needle hits the gold center!"
-			interactiveActionBtn.Text = string.format("%s  [SPACE]", itemDef.PromptButtonText)
+			interactiveProgressLabel.Text = if hideHints
+				then "🎯 TAP when the needle hits the gold center!"
+				else "🎯 Press [SPACE] or Click when the needle hits the gold center!"
+			interactiveActionBtn.Text = if hideHints
+				then itemDef.PromptButtonText
+				else string.format("%s  [SPACE]", itemDef.PromptButtonText)
 		elseif promptType == "HoldCharge" then
 			local tMin = itemDef.HoldTargetMin or 0.66
 			local tMax = itemDef.HoldTargetMax or 0.90
@@ -1479,10 +1735,13 @@ function InteractionController:BeginInteractiveAction(
 			local tW = tMax - tMin
 			if hasXRayBonus then
 				tW = math.min(0.64, tW * 1.35)
-				tMin = math.max(0.05, tMid - tW * 0.5)
-				tMax = math.min(0.98, tMid + tW * 0.5)
-				tW = tMax - tMin
 			end
+			if isTouch then
+				tW = math.min(0.72, tW * TOUCH_SWEETSPOT_MULTIPLIER)
+			end
+			tMin = math.max(0.05, tMid - tW * 0.5)
+			tMax = math.min(0.98, tMid + tW * 0.5)
+			tW = tMax - tMin
 			minigameGreatZone.Visible = true
 			minigameGreatZone.Position = UDim2.fromScale(tMin, 0)
 			minigameGreatZone.Size = UDim2.fromScale(tW, 1)
@@ -1493,8 +1752,12 @@ function InteractionController:BeginInteractiveAction(
 			minigameFillBar.Size = UDim2.fromScale(0, 1)
 			minigameFillBar.BackgroundColor3 = itemDef.AccentColor
 			minigameNeedle.Visible = false
-			interactiveProgressLabel.Text = "🔥 HOLD [SPACE] or Hold Button to charge, then RELEASE in the zone!"
-			interactiveActionBtn.Text = string.format("%s  [HOLD SPACE]", itemDef.PromptButtonText)
+			interactiveProgressLabel.Text = if hideHints
+				then "🔥 HOLD button to charge, RELEASE in the zone!"
+				else "🔥 HOLD [SPACE] or Hold Button to charge, then RELEASE in the zone!"
+			interactiveActionBtn.Text = if hideHints
+				then string.format("%s  (HOLD)", itemDef.PromptButtonText)
+				else string.format("%s  [HOLD SPACE]", itemDef.PromptButtonText)
 		elseif promptType == "MashFill" then
 			minigameGreatZone.Visible = false
 			minigamePerfectZone.Visible = false
@@ -1502,8 +1765,12 @@ function InteractionController:BeginInteractiveAction(
 			minigameFillBar.Size = UDim2.fromScale(0, 1)
 			minigameFillBar.BackgroundColor3 = itemDef.AccentColor
 			minigameNeedle.Visible = false
-			interactiveProgressLabel.Text = "🎀 RAPIDLY TAP [SPACE] or Click to fill the wrap gauge to 100%!"
-			interactiveActionBtn.Text = string.format("%s  [TAP SPACE]", itemDef.PromptButtonText)
+			interactiveProgressLabel.Text = if hideHints
+				then "🎀 RAPIDLY TAP to fill the wrap gauge to 100%!"
+				else "🎀 RAPIDLY TAP [SPACE] or Click to fill the wrap gauge to 100%!"
+			interactiveActionBtn.Text = if hideHints
+				then string.format("%s  (TAP!)", itemDef.PromptButtonText)
+				else string.format("%s  [TAP SPACE]", itemDef.PromptButtonText)
 		end
 
 		-- Drive real-time minigame animation & live 3D prop feedback via RenderStepped
@@ -1602,12 +1869,20 @@ function InteractionController:OpenChoiceModal(npcModel: Model)
 	setPromptFocusedNPC(npcModel)
 	local npcName = tostring(npcModel:GetAttribute("NPCName") or npcModel.Name)
 	local reputation = tostring(npcModel:GetAttribute("Reputation") or "Good")
+	local isDisguised = npcModel:GetAttribute("Disguised") == true
+	local tracked = trackedNPCs[npcModel]
+	local stillMasked = isDisguised and tracked ~= nil and string.find(tracked.HeaderLabel.Text, "???", 1, true) ~= nil
 
-	local isGood = (reputation == "Good")
-	choiceModal:SetHeaderStyle(if isGood then "Green" else "Red")
-	choiceModal.HeaderTitle.Text = if isGood
-		then string.format("😇 GOOD • %s", npcName)
-		else string.format("😈 BAD • %s", npcName)
+	if stillMasked then
+		choiceModal:SetHeaderStyle("Gold")
+		choiceModal.HeaderTitle.Text = string.format("🎭 ??? • %s", npcName)
+	else
+		local isGood = (reputation == "Good")
+		choiceModal:SetHeaderStyle(if isGood then "Green" else "Red")
+		choiceModal.HeaderTitle.Text = if isGood
+			then string.format("😇 GOOD • %s", npcName)
+			else string.format("😈 BAD • %s", npcName)
+	end
 
 	choiceModal:Open()
 end
@@ -1624,7 +1899,7 @@ function InteractionController:BuildModalUI()
 	choiceModal = UIComponents.CreateModal({
 		Name = "JudgmentModal",
 		Title = "JUDGE CITIZEN",
-		Size = UDim2.fromOffset(600, 352),
+		Size = UDim2.fromOffset(490, 296),
 		Position = UDim2.fromScale(0.5, 0.52),
 		HeaderStyle = "Green",
 		ShowBackdrop = true,
@@ -1645,51 +1920,67 @@ function InteractionController:BuildModalUI()
 
 	-- Left Column: DELIVER GIFT
 	local giftHeader = Instance.new("TextLabel")
-	giftHeader.Size = UDim2.new(0.48, 0, 0, 26)
-	giftHeader.Position = UDim2.fromOffset(6, 4)
+	giftHeader.Size = UDim2.new(0.48, 0, 0, 22)
+	giftHeader.Position = UDim2.fromOffset(6, 2)
 	giftHeader.BackgroundTransparency = 1
 	giftHeader.Font = UITheme.Fonts.Display
 	giftHeader.TextColor3 = UITheme.Colors.NiceGreen
-	giftHeader.TextSize = 18
+	giftHeader.TextSize = 16
 	giftHeader.TextXAlignment = Enum.TextXAlignment.Left
 	giftHeader.Text = "🎁 GIFTS"
 	giftHeader.Parent = choiceModal.Content
-	UIComponents.ApplyTextStroke(giftHeader, 1.6, UITheme.Colors.Outline)
+	UIComponents.ApplyTextStroke(giftHeader, 1.5, UITheme.Colors.Outline)
 
 	for index, giftId in ipairs(ActionConfig.GiftOrder) do
 		local def = ActionConfig.Gifts[giftId]
 		local btn = UIComponents.CreateButton({
 			Name = "Gift_" .. giftId,
 			Text = string.format("%s %s", def.Icon, def.DisplayName),
-			Size = UDim2.new(0.48, 0, 0, 48),
-			Position = UDim2.fromOffset(4, 34 + (index - 1) * 54),
+			Size = UDim2.new(0.48, 0, 0, 38),
+			Position = UDim2.fromOffset(4, 26 + (index - 1) * 44),
 			Style = "Green",
-			TextSize = 15,
-			LipHeight = 4,
+			TextSize = 14,
+			LipHeight = 3,
 			Parent = choiceModal.Content,
 		})
 		btn.Button.TextXAlignment = Enum.TextXAlignment.Left
 		btn.Button.TextTruncate = Enum.TextTruncate.AtEnd
 		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 12)
-		pad.PaddingRight = UDim.new(0, 62)
+		pad.PaddingLeft = UDim.new(0, 10)
+		pad.PaddingRight = UDim.new(0, 96)
 		pad.Parent = btn.Button
 
+		local statTag = Instance.new("TextLabel")
+		statTag.Size = UDim2.fromOffset(42, 20)
+		statTag.AnchorPoint = Vector2.new(1, 0.5)
+		statTag.Position = UDim2.new(1, 42, 0.5, 0)
+		statTag.BackgroundColor3 = UITheme.Colors.PanelBg
+		statTag.Font = UITheme.Fonts.Display
+		statTag.TextColor3 = if def.BaseChaosBonus >= 25 then UITheme.Colors.WarnAmber else UITheme.Colors.GoldLight
+		statTag.TextSize = 10
+		statTag.Text = if def.BaseChaosBonus >= 25
+			then string.format("🔥+%d", def.BaseChaosBonus)
+			else string.format("⭐+%d", def.BaseScoreBonus)
+		statTag.ZIndex = btn.Button.ZIndex + 2
+		statTag.Parent = btn.Button
+		UIComponents.ApplyCorner(statTag, 6)
+		UIComponents.ApplyStroke(statTag, UITheme.Colors.Outline, 1.5)
+
 		local noiseTag = Instance.new("TextLabel")
-		noiseTag.Size = UDim2.fromOffset(54, 22)
+		noiseTag.Size = UDim2.fromOffset(46, 20)
 		noiseTag.AnchorPoint = Vector2.new(1, 0.5)
-		noiseTag.Position = UDim2.new(1, 56, 0.5, 0)
+		noiseTag.Position = UDim2.new(1, 90, 0.5, 0)
 		noiseTag.BackgroundColor3 = if def.NoiseDelta >= 35
 			then UITheme.Colors.HeaderRed
 			elseif def.NoiseDelta >= 20 then UITheme.Colors.GoldDark
 			else UITheme.Colors.PanelDark
 		noiseTag.Font = UITheme.Fonts.Display
 		noiseTag.TextColor3 = UITheme.Colors.TextLight
-		noiseTag.TextSize = 11
+		noiseTag.TextSize = 10
 		noiseTag.Text = string.format("🔊+%d", def.NoiseDelta)
 		noiseTag.ZIndex = btn.Button.ZIndex + 2
 		noiseTag.Parent = btn.Button
-		UIComponents.ApplyCorner(noiseTag, 7)
+		UIComponents.ApplyCorner(noiseTag, 6)
 		UIComponents.ApplyStroke(noiseTag, UITheme.Colors.Outline, 1.5)
 
 		btn.Button.Activated:Connect(function()
@@ -1699,51 +1990,65 @@ function InteractionController:BuildModalUI()
 
 	-- Right Column: PUNISHMENTS
 	local punishHeader = Instance.new("TextLabel")
-	punishHeader.Size = UDim2.new(0.48, 0, 0, 26)
-	punishHeader.Position = UDim2.new(0.51, 2, 0, 4)
+	punishHeader.Size = UDim2.new(0.48, 0, 0, 22)
+	punishHeader.Position = UDim2.new(0.51, 2, 0, 2)
 	punishHeader.BackgroundTransparency = 1
 	punishHeader.Font = UITheme.Fonts.Display
 	punishHeader.TextColor3 = UITheme.Colors.NaughtyRed
-	punishHeader.TextSize = 18
+	punishHeader.TextSize = 16
 	punishHeader.TextXAlignment = Enum.TextXAlignment.Left
 	punishHeader.Text = "☄️ PUNISH"
 	punishHeader.Parent = choiceModal.Content
-	UIComponents.ApplyTextStroke(punishHeader, 1.6, UITheme.Colors.Outline)
+	UIComponents.ApplyTextStroke(punishHeader, 1.5, UITheme.Colors.Outline)
 
 	for index, punishId in ipairs(ActionConfig.PunishmentOrder) do
 		local def = ActionConfig.Punishments[punishId]
 		local btn = UIComponents.CreateButton({
 			Name = "Punish_" .. punishId,
 			Text = string.format("%s %s", def.Icon, def.DisplayName),
-			Size = UDim2.new(0.48, 0, 0, 44),
-			Position = UDim2.new(0.51, 0, 0, 34 + (index - 1) * 50),
+			Size = UDim2.new(0.48, 0, 0, 36),
+			Position = UDim2.new(0.51, 0, 0, 26 + (index - 1) * 41),
 			Style = "Red",
-			TextSize = 15,
-			LipHeight = 4,
+			TextSize = 14,
+			LipHeight = 3,
 			Parent = choiceModal.Content,
 		})
 		btn.Button.TextXAlignment = Enum.TextXAlignment.Left
 		btn.Button.TextTruncate = Enum.TextTruncate.AtEnd
 		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 12)
-		pad.PaddingRight = UDim.new(0, 62)
+		pad.PaddingLeft = UDim.new(0, 10)
+		pad.PaddingRight = UDim.new(0, 96)
 		pad.Parent = btn.Button
 
+		local statTag = Instance.new("TextLabel")
+		statTag.Size = UDim2.fromOffset(42, 20)
+		statTag.AnchorPoint = Vector2.new(1, 0.5)
+		statTag.Position = UDim2.new(1, 42, 0.5, 0)
+		statTag.BackgroundColor3 = UITheme.Colors.PanelBg
+		statTag.Font = UITheme.Fonts.Display
+		statTag.TextColor3 = UITheme.Colors.WarnAmber
+		statTag.TextSize = 10
+		statTag.Text = string.format("🔥+%d", def.BaseChaosBonus)
+		statTag.ZIndex = btn.Button.ZIndex + 2
+		statTag.Parent = btn.Button
+		UIComponents.ApplyCorner(statTag, 6)
+		UIComponents.ApplyStroke(statTag, UITheme.Colors.Outline, 1.5)
+
 		local noiseTag = Instance.new("TextLabel")
-		noiseTag.Size = UDim2.fromOffset(54, 22)
+		noiseTag.Size = UDim2.fromOffset(46, 20)
 		noiseTag.AnchorPoint = Vector2.new(1, 0.5)
-		noiseTag.Position = UDim2.new(1, 56, 0.5, 0)
+		noiseTag.Position = UDim2.new(1, 90, 0.5, 0)
 		noiseTag.BackgroundColor3 = if def.NoiseDelta >= 40
 			then UITheme.Colors.Outline
 			elseif def.NoiseDelta >= 25 then UITheme.Colors.GoldDark
 			else UITheme.Colors.PanelDark
 		noiseTag.Font = UITheme.Fonts.Display
 		noiseTag.TextColor3 = UITheme.Colors.GoldLight
-		noiseTag.TextSize = 11
+		noiseTag.TextSize = 10
 		noiseTag.Text = string.format("🔊+%d", def.NoiseDelta)
 		noiseTag.ZIndex = btn.Button.ZIndex + 2
 		noiseTag.Parent = btn.Button
-		UIComponents.ApplyCorner(noiseTag, 7)
+		UIComponents.ApplyCorner(noiseTag, 6)
 		UIComponents.ApplyStroke(noiseTag, UITheme.Colors.Outline, 1.5)
 
 		btn.Button.Activated:Connect(function()
@@ -1773,6 +2078,21 @@ function InteractionController:BuildModalUI()
 	interactiveFrame.Parent = modalGui
 	UIComponents.ApplyCorner(interactiveFrame, 16)
 	UIComponents.ApplyStroke(interactiveFrame, UITheme.Colors.Gold, 3)
+
+	ResponsiveUI.BindScale(interactiveFrame, function()
+		local fitScale = ResponsiveUI.GetModalScale(536, 220, 20, 28)
+		local cap = if ResponsiveUI.IsCompactScreen() then 0.72 else 0.88
+		return math.min(fitScale, cap)
+	end)
+	local function refreshInteractivePosition()
+		if interactiveFrame.Parent then
+			interactiveFrame.Position = if ResponsiveUI.IsCompactScreen()
+				then UDim2.new(0.5, 0, 1, -10)
+				else UDim2.new(0.5, 0, 1, -24)
+		end
+	end
+	refreshInteractivePosition()
+	ResponsiveUI.OnViewportChanged(refreshInteractivePosition)
 
 	interactiveHeaderLabel = Instance.new("TextLabel")
 	interactiveHeaderLabel.Size = UDim2.new(1, -28, 0, 28)
@@ -1902,15 +2222,16 @@ function InteractionController:BuildModalUI()
 	})
 	interactiveActionBtn = interactiveActionTactile.Button
 
-	interactiveActionBtn.MouseButton1Down:Connect(function()
-		if activeSession and activeSession.PromptType == "HoldCharge" then
+	interactiveActionBtn.InputBegan:Connect(function(input: InputObject)
+		if
+			activeSession
+			and activeSession.PromptType == "HoldCharge"
+			and (
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
+		then
 			self:OnInteractivePromptActivated()
-		end
-	end)
-
-	interactiveActionBtn.MouseButton1Up:Connect(function()
-		if activeSession and activeSession.PromptType == "HoldCharge" then
-			self:OnHoldReleased()
 		end
 	end)
 
@@ -1961,32 +2282,19 @@ function InteractionController:Init()
 	end)
 
 	-- Handle Shift sprint toggle, active [F] Hyper Sleigh Dash, and interactive action inputs
-	local isHoldingSprint = false
-	local lastHyperDashClock = 0
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		-- 0a. Hold LeftShift / RightShift to Sprint (running indoors increases noise)
 		if
 			not gameProcessed
 			and (input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift)
 		then
-			if not isHoldingSprint then
-				isHoldingSprint = true
-				Network.FireServer("SetSprinting", true)
-			end
+			self:SetSprinting(true)
 			return
 		end
 
 		-- 0b. Active [F] Hyper Sleigh Dash (Robux-Exclusive Perk)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.F and activeSession == nil and not choiceModal:IsOpen() then
-			local equippedCsv = tostring(LocalPlayer:GetAttribute("EquippedPerks") or "")
-			if string.find(equippedCsv, "HyperSleighDash", 1, true) then
-				local now = os.clock()
-				if (now - lastHyperDashClock) >= 6.0 then
-					lastHyperDashClock = now
-					Network.FireServer("TriggerPerkSkill", "HyperSleighDash")
-					UIController:ShowToast("⚡ Hyper Sleigh Blink Dash!", Color3.fromRGB(95, 240, 255))
-				end
-			end
+		if not gameProcessed and input.KeyCode == Enum.KeyCode.F then
+			self:TriggerHyperSleighDash()
 		end
 
 		-- 1. Handle active interactive action prompt / minigame
@@ -2029,10 +2337,7 @@ function InteractionController:Init()
 
 	UserInputService.InputEnded:Connect(function(input: InputObject)
 		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
-			if isHoldingSprint then
-				isHoldingSprint = false
-				Network.FireServer("SetSprinting", false)
-			end
+			self:SetSprinting(false)
 		end
 
 		if activeSession and activeSession.PromptType == "HoldCharge" then
@@ -2040,6 +2345,8 @@ function InteractionController:Init()
 				input.KeyCode == Enum.KeyCode.Space
 				or input.KeyCode == Enum.KeyCode.Return
 				or input.KeyCode == Enum.KeyCode.E
+				or input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
 			then
 				self:OnHoldReleased()
 			end

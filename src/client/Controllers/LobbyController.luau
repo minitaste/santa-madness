@@ -20,6 +20,7 @@ local ClientFolder = script.Parent.Parent
 local UIFolder = ClientFolder:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local UIController = require(script.Parent.UIController)
 
 type SlotChip = {
@@ -38,6 +39,8 @@ local stationHeaderLabel: TextLabel
 local levelTagLabel: TextLabel
 local slotChips: { SlotChip } = {}
 local countdownBannerLabel: TextLabel
+local levelButtonsFrame: Frame
+local levelButtons: { [string]: UIComponents.TactileButton } = {}
 local diffButtonsFrame: Frame
 local diffButtons: { [Types.Difficulty]: UIComponents.TactileButton } = {}
 local friendsOnlyTactile: UIComponents.TactileButton
@@ -130,11 +133,23 @@ function LobbyController:RefreshUI()
 		end
 	end
 
-	-- Highlight active difficulty pill
+	-- Highlight active level pill
+	for lvlId, lBtn in pairs(levelButtons) do
+		local isSelected = (lvlId == myParty.LevelId)
+		lBtn.Stroke.Color = if isSelected then UITheme.Colors.Gold else UITheme.Colors.Outline
+		lBtn.Stroke.Thickness = if isSelected then 3 else 2
+	end
+
+	-- Highlight active difficulty pill & sync house counts with selected level
+	local selectedLevelBase = levelDef.BaseHouseCount
 	for diffId, dBtn in pairs(diffButtons) do
 		local isSelected = (diffId == myParty.Difficulty)
 		dBtn.Stroke.Color = if isSelected then UITheme.Colors.Gold else UITheme.Colors.Outline
 		dBtn.Stroke.Thickness = if isSelected then 3 else 2
+		local diffDef = GameConfig.Difficulties[diffId]
+		if diffDef then
+			dBtn:SetText(string.format("%s • %d🏠", diffId, selectedLevelBase + diffDef.HouseCountBonus))
+		end
 	end
 
 	-- Countdown / Status Strip
@@ -148,6 +163,7 @@ function LobbyController:RefreshUI()
 		countdownBannerLabel.TextColor3 = UITheme.Colors.TextCream
 	end
 
+	levelButtonsFrame.Visible = isLeader
 	diffButtonsFrame.Visible = isLeader
 	friendsOnlyTactile.Container.Visible = isLeader
 	friendsOnlyTactile:SetText(if myParty.FriendsOnly then "🔒 FRIENDS ONLY: ON" else "🌐 FRIENDS ONLY: OFF")
@@ -183,10 +199,23 @@ function LobbyController:BuildUI()
 		Network.FireServer("TutorialAction", "Replay")
 	end)
 
+	ResponsiveUI.BindScale(tutorialTactile.Container, function()
+		return ResponsiveUI.GetHudScale(0.70, 1.0)
+	end)
+	local function refreshTutorialBtnPos()
+		if tutorialTactile and tutorialTactile.Container.Parent then
+			tutorialTactile.Container.Position = if ResponsiveUI.IsCompactScreen()
+				then UDim2.new(1, -10, 0.44, 0)
+				else UDim2.new(1, -18, 0.5, 0)
+		end
+	end
+	refreshTutorialBtnPos()
+	ResponsiveUI.OnViewportChanged(refreshTutorialBtnPos)
+
 	-- 2. Compact Festive Squad Matchmaking Panel
 	partyPanel = Instance.new("Frame")
 	partyPanel.Name = "PartyMatchmakingPanel"
-	partyPanel.Size = UDim2.fromOffset(476, 334)
+	partyPanel.Size = UDim2.fromOffset(476, 374)
 	partyPanel.AnchorPoint = Vector2.new(0.5, 1)
 	partyPanel.Position = UDim2.new(0.5, 0, 1, -18)
 	partyPanel.BackgroundColor3 = UITheme.Colors.PanelBg
@@ -194,6 +223,24 @@ function LobbyController:BuildUI()
 	partyPanel.Parent = lobbyGui
 	UIComponents.ApplyCorner(partyPanel, 18)
 	UIComponents.ApplyStroke(partyPanel, UITheme.Colors.Gold, 3.5)
+
+	ResponsiveUI.BindScale(partyPanel, function()
+		return ResponsiveUI.GetModalScale(476, 396, 20, 24)
+	end)
+	local function refreshPartyPanelPos()
+		if not partyPanel or not partyPanel.Parent then
+			return
+		end
+		if ResponsiveUI.IsCompactScreen() then
+			partyPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+			partyPanel.Position = UDim2.fromScale(0.5, 0.53)
+		else
+			partyPanel.AnchorPoint = Vector2.new(0.5, 1)
+			partyPanel.Position = UDim2.new(0.5, 0, 1, -18)
+		end
+	end
+	refreshPartyPanelPos()
+	ResponsiveUI.OnViewportChanged(refreshPartyPanelPos)
 
 	-- Raised Crimson Header Ribbon
 	local headerRibbon = Instance.new("Frame")
@@ -229,10 +276,46 @@ function LobbyController:BuildUI()
 	levelTagLabel.Parent = partyPanel
 	UIComponents.ApplyTextStroke(levelTagLabel, 1.4, UITheme.Colors.Outline)
 
+	-- Leader Map / Level Selector Pills
+	levelButtonsFrame = Instance.new("Frame")
+	levelButtonsFrame.Name = "LevelButtonsFrame"
+	levelButtonsFrame.Size = UDim2.new(1, -28, 0, 34)
+	levelButtonsFrame.Position = UDim2.fromOffset(14, 56)
+	levelButtonsFrame.BackgroundTransparency = 1
+	levelButtonsFrame.Parent = partyPanel
+
+	local levelStyles: { UITheme.ButtonStyleName } = { "Pine", "Blue", "Gold" }
+	table.clear(levelButtons)
+	for idx, lvlId in ipairs(GameConfig.LevelOrder) do
+		local lvlDef = GameConfig.Levels[lvlId]
+		if lvlDef then
+			local multPct = if lvlDef.RewardMultiplier and lvlDef.RewardMultiplier > 1.01
+				then string.format(" +%d%%", math.floor((lvlDef.RewardMultiplier - 1) * 100 + 0.5))
+				else ""
+			local shortLabel = string.format("🗺️ %s%s", lvlDef.ShortName or lvlDef.Id, multPct)
+			local lBtn = UIComponents.CreateButton({
+				Name = "Level_" .. lvlId,
+				Text = shortLabel,
+				Size = UDim2.new(0.32, 0, 1, 0),
+				Position = UDim2.new((idx - 1) * 0.34, 0, 0, 0),
+				Style = levelStyles[idx] or "Pine",
+				TextSize = 12,
+				LipHeight = 3,
+				Parent = levelButtonsFrame,
+			})
+			levelButtons[lvlId] = lBtn
+			lBtn.Button.Activated:Connect(function()
+				local myParty = getLocalParty()
+				local curDiff = if myParty then myParty.Difficulty else "Normal"
+				Network.FireServer("PartyAction", "SetConfig", lvlId, curDiff)
+			end)
+		end
+	end
+
 	-- Leader Difficulty Pills
 	diffButtonsFrame = Instance.new("Frame")
 	diffButtonsFrame.Size = UDim2.new(1, -28, 0, 36)
-	diffButtonsFrame.Position = UDim2.fromOffset(14, 58)
+	diffButtonsFrame.Position = UDim2.fromOffset(14, 96)
 	diffButtonsFrame.BackgroundTransparency = 1
 	diffButtonsFrame.Parent = partyPanel
 
@@ -262,7 +345,9 @@ function LobbyController:BuildUI()
 		})
 		diffBtnsMap[diffId] = dBtn
 		dBtn.Button.Activated:Connect(function()
-			Network.FireServer("PartyAction", "SetConfig", "SuburbanSnowdrift", diffId)
+			local myParty = getLocalParty()
+			local curLvl = if myParty then myParty.LevelId else "SuburbanSnowdrift"
+			Network.FireServer("PartyAction", "SetConfig", curLvl, diffId)
 		end)
 	end
 
@@ -271,7 +356,7 @@ function LobbyController:BuildUI()
 		Name = "FriendsOnlyToggle",
 		Text = "🌐 FRIENDS ONLY: OFF",
 		Size = UDim2.new(1, -28, 0, 32),
-		Position = UDim2.fromOffset(14, 100),
+		Position = UDim2.fromOffset(14, 138),
 		Style = "Slate",
 		TextSize = 14,
 		LipHeight = 3,
@@ -289,7 +374,7 @@ function LobbyController:BuildUI()
 	local slotsGrid = Instance.new("Frame")
 	slotsGrid.Name = "SquadSlotsGrid"
 	slotsGrid.Size = UDim2.new(1, -28, 0, 96)
-	slotsGrid.Position = UDim2.fromOffset(14, 140)
+	slotsGrid.Position = UDim2.fromOffset(14, 178)
 	slotsGrid.BackgroundTransparency = 1
 	slotsGrid.Parent = partyPanel
 
@@ -344,7 +429,7 @@ function LobbyController:BuildUI()
 
 	countdownBannerLabel = Instance.new("TextLabel")
 	countdownBannerLabel.Size = UDim2.new(1, -24, 0, 24)
-	countdownBannerLabel.Position = UDim2.fromOffset(12, 244)
+	countdownBannerLabel.Position = UDim2.fromOffset(12, 282)
 	countdownBannerLabel.BackgroundTransparency = 1
 	countdownBannerLabel.Font = UITheme.Fonts.Display
 	countdownBannerLabel.TextColor3 = UITheme.Colors.GoldLight

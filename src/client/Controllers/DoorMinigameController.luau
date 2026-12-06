@@ -8,6 +8,7 @@
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -21,9 +22,14 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local UIFolder = script.Parent.Parent:WaitForChild("UI")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
+local SoundController = require(script.Parent:WaitForChild("SoundController"))
 
 local LocalPlayer = Players.LocalPlayer
 local LOCKPICK_SPACE_ACTION = "SantaSquadDoorLockpickSpace"
+local TOUCH_SWEETSPOT_MULTIPLIER = 1.15
+local TRACK_BASE_POS = UDim2.fromOffset(24, 88)
+local PICK_DEBOUNCE_SECONDS = 0.08
 
 type ActiveLockpick = {
 	DoorId: string,
@@ -55,6 +61,7 @@ local pickButton: UIComponents.TactileButton
 local cancelButton: UIComponents.TactileButton
 
 local activeSession: ActiveLockpick? = nil
+local lastPickAttemptClock = 0
 
 local function restoreMovement(savedSpeed: number, savedJumpPower: number, savedJumpHeight: number)
 	local character = LocalPlayer.Character
@@ -76,6 +83,7 @@ local function closeSession(notifyCancel: boolean)
 	activeSession = nil
 
 	ContextActionService:UnbindAction(LOCKPICK_SPACE_ACTION)
+	ProximityPromptService.Enabled = true
 
 	if session.HeartbeatConn then
 		session.HeartbeatConn:Disconnect()
@@ -83,11 +91,20 @@ local function closeSession(notifyCancel: boolean)
 	end
 
 	panelFrame.Visible = false
+	trackFrame.Position = TRACK_BASE_POS
 	restoreMovement(session.SavedWalkSpeed, session.SavedJumpPower, session.SavedJumpHeight)
 
 	if notifyCancel and not session.IsFinished then
 		Network.FireServer("DoorMinigameComplete", session.DoorId, false)
 	end
+end
+
+local function getEffectiveSweetSpotWidth(session: ActiveLockpick): number
+	local widthScale = math.max(0.14, session.SweetSpotWidth - (session.CurrentPin - 1) * 0.035)
+	if ResponsiveUI.IsTouchMode() then
+		widthScale = math.min(0.65, widthScale * TOUCH_SWEETSPOT_MULTIPLIER)
+	end
+	return widthScale
 end
 
 local function refreshPinUI(session: ActiveLockpick)
@@ -105,7 +122,7 @@ local function refreshPinUI(session: ActiveLockpick)
 	end
 
 	-- Each successive pin gets slightly narrower and faster
-	local widthScale = math.max(0.14, session.SweetSpotWidth - (session.CurrentPin - 1) * 0.035)
+	local widthScale = getEffectiveSweetSpotWidth(session)
 	sweetZoneFrame.Size = UDim2.new(widthScale, 0, 1, 0)
 	sweetZoneFrame.Position = UDim2.new(0.5 - widthScale * 0.5, 0, 0, 0)
 end
@@ -116,7 +133,13 @@ local function attemptPickPin()
 		return
 	end
 
-	local widthScale = math.max(0.14, session.SweetSpotWidth - (session.CurrentPin - 1) * 0.035)
+	local now = os.clock()
+	if (now - lastPickAttemptClock) < PICK_DEBOUNCE_SECONDS then
+		return
+	end
+	lastPickAttemptClock = now
+
+	local widthScale = getEffectiveSweetSpotWidth(session)
 	local distFromCenter = math.abs(session.BarValue - 0.5)
 
 	-- Button tactile pulse
@@ -131,6 +154,7 @@ local function attemptPickPin()
 		-- Pin unlocked!
 		if session.CurrentPin >= session.PinCount then
 			session.IsFinished = true
+			SoundController:Play2D("LockpickUnlock")
 			for _, pip in ipairs(pinPips) do
 				pip.BackgroundColor3 = UITheme.Colors.NiceGreen
 			end
@@ -143,6 +167,7 @@ local function attemptPickPin()
 				end
 			end)
 		else
+			SoundController:Play2D("LockpickPinSet", 1.0 + session.CurrentPin * 0.14)
 			session.CurrentPin += 1
 			session.BarValue = 0.05
 			session.BarDirection = 1
@@ -152,17 +177,17 @@ local function attemptPickPin()
 		end
 	else
 		-- Missed pin -> loud metallic rattle + server noise penalty!
+		SoundController:Play2D("LockpickMiss")
 		statusLabel.Text = string.format("💥 CLANK! Missed pin (+%d Noise!)", GameConfig.Noise.DoorLockpickMissNoise)
 		statusLabel.TextColor3 = UITheme.Colors.NaughtyRed
 		Network.FireServer("DoorMinigameMiss", session.DoorId)
 
-		-- Brief red shake feedback on the track
-		local origPos = trackFrame.Position
-		trackFrame.Position = origPos + UDim2.fromOffset(6, 0)
+		-- Brief red shake feedback on the track (always anchored to TRACK_BASE_POS so rapid misses never drift)
+		trackFrame.Position = TRACK_BASE_POS + UDim2.fromOffset(6, 0)
 		TweenService:Create(
 			trackFrame,
 			TweenInfo.new(0.16, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out),
-			{ Position = origPos }
+			{ Position = TRACK_BASE_POS }
 		):Play()
 	end
 end
@@ -203,6 +228,9 @@ local function beginLockpick(payload: Types.DoorMinigamePayload)
 		IsFinished = false,
 	}
 	activeSession = session
+	lastPickAttemptClock = os.clock()
+	ProximityPromptService.Enabled = false
+	trackFrame.Position = TRACK_BASE_POS
 
 	-- Sink Space at high priority so pressing Space picks a pin without making the character jump
 	ContextActionService:BindActionAtPriority(
@@ -217,6 +245,10 @@ local function beginLockpick(payload: Types.DoorMinigamePayload)
 		Enum.ContextActionPriority.High.Value + 50,
 		Enum.KeyCode.Space
 	)
+
+	local hideHints = ResponsiveUI.HideKeyHints()
+	pickButton:SetText(if hideHints then "🔓 PICK PIN" else "🔓 PICK PIN  [SPACE]")
+	cancelButton:SetText(if hideHints then "Cancel" else "Cancel [TAB]")
 
 	statusLabel.Text = "Stop the pick inside the green zone!"
 	statusLabel.TextColor3 = UITheme.Colors.TextLight
@@ -268,6 +300,21 @@ local function buildUI()
 	UIComponents.ApplyCorner(panelFrame, 16)
 	UIComponents.ApplyStroke(panelFrame, UITheme.Colors.Gold, 3)
 
+	ResponsiveUI.BindScale(panelFrame, function()
+		local fitScale = ResponsiveUI.GetModalScale(480, 220, 20, 28)
+		local cap = if ResponsiveUI.IsCompactScreen() then 0.74 else 0.88
+		return math.min(fitScale, cap)
+	end)
+	local function refreshPanelPos()
+		if panelFrame.Parent then
+			panelFrame.Position = if ResponsiveUI.IsCompactScreen()
+				then UDim2.new(0.5, 0, 1, -12)
+				else UDim2.new(0.5, 0, 1, -30)
+		end
+	end
+	refreshPanelPos()
+	ResponsiveUI.OnViewportChanged(refreshPanelPos)
+
 	headerLabel = Instance.new("TextLabel")
 	headerLabel.Size = UDim2.new(1, -24, 0, 28)
 	headerLabel.Position = UDim2.fromOffset(12, 10)
@@ -316,15 +363,24 @@ local function buildUI()
 	statusLabel.Text = "Stop the pick inside the green zone!"
 	statusLabel.Parent = panelFrame
 
-	-- Timing bar track
+	-- Timing bar track (also tappable directly on mobile/PC for instant pin picks)
 	trackFrame = Instance.new("Frame")
 	trackFrame.Name = "LockpickTrack"
-	trackFrame.Size = UDim2.new(1, -48, 0, 26)
-	trackFrame.Position = UDim2.fromOffset(24, 88)
+	trackFrame.Size = UDim2.new(1, -48, 0, 28)
+	trackFrame.Position = TRACK_BASE_POS
 	trackFrame.BackgroundColor3 = UITheme.Colors.PanelDark
+	trackFrame.Active = true
 	trackFrame.Parent = panelFrame
 	UIComponents.ApplyCorner(trackFrame, 10)
 	UIComponents.ApplyStroke(trackFrame, UITheme.Colors.Outline, 2)
+	trackFrame.InputBegan:Connect(function(input: InputObject)
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
+			attemptPickPin()
+		end
+	end)
 
 	sweetZoneFrame = Instance.new("Frame")
 	sweetZoneFrame.Name = "SweetZone"
@@ -355,8 +411,14 @@ local function buildUI()
 		LipHeight = 4,
 		Parent = panelFrame,
 	})
-	pickButton.Button.Activated:Connect(function()
-		attemptPickPin()
+	-- Fire on press-down (InputBegan) instead of release (Activated) so timing-bar picks have zero release lag
+	pickButton.Button.InputBegan:Connect(function(input: InputObject)
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
+			attemptPickPin()
+		end
 	end)
 
 	cancelButton = UIComponents.CreateButton({

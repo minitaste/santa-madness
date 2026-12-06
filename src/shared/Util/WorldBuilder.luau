@@ -282,17 +282,22 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		Parent = model,
 	})
 
-	-- Asphalt Road Down the Center (stops flush at NorthPlazaPad edge Z = northEdgeZ - 3 to prevent Z-fighting)
+	-- Road Down the Center (material & style vary per LevelId)
 	local roadSouthZ = southEdgeZ + 10
 	local roadNorthZ = northEdgeZ - 3
 	local roadLength = roadSouthZ - roadNorthZ
 	local roadCenterZ = (roadSouthZ + roadNorthZ) * 0.5
+	local isIcePlaza = (config.LevelId == "FrostpineCulDeSac")
+	local isKrampus = (config.LevelId == "KrampusHeights")
 	makePart({
 		Name = "MainStreetRoad",
 		Size = Vector3.new(34, 0.3, roadLength),
 		CFrame = CFrame.new(baseOrigin + Vector3.new(0, 0.15, roadCenterZ)),
-		Color = Color3.fromRGB(55, 60, 70),
-		Material = Enum.Material.Asphalt,
+		Color = if isIcePlaza
+			then Color3.fromRGB(78, 102, 132)
+			elseif isKrampus then Color3.fromRGB(38, 34, 44)
+			else Color3.fromRGB(55, 60, 70),
+		Material = if isKrampus then Enum.Material.Cobblestone else Enum.Material.Asphalt,
 		Parent = model,
 	})
 
@@ -339,6 +344,7 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		EndcapDepth = endcapDepth,
 		HouseCount = config.HouseCount,
 		Seed = config.Seed,
+		LevelId = config.LevelId,
 	})
 
 	model.Parent = Workspace

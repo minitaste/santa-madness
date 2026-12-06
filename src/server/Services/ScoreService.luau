@@ -104,6 +104,8 @@ function ScoreService:CalculateFinalRewards(
 	config: Types.MatchConfig
 ): Types.RewardResult
 	local diffDef = GameConfig.Difficulties[config.Difficulty] or GameConfig.Difficulties.Normal
+	local levelDef = GameConfig.Levels[config.LevelId] or GameConfig.Levels.SuburbanSnowdrift
+	local levelMult = if levelDef and levelDef.RewardMultiplier then levelDef.RewardMultiplier else 1.0
 	local totalResolved = math.max(1, state.ResolvedNPCs)
 	local correctCount = state.NiceDeedsHonored + state.NaughtyPunishmentsDealt
 	local accuracyRatio = correctCount / math.max(1, state.TotalNPCs)
@@ -140,7 +142,7 @@ function ScoreService:CalculateFinalRewards(
 		then math.floor(timeRemaining * GameConfig.Scoring.SpeedBonusPerSecondRemaining)
 		else 0
 
-	local effectiveMultiplier = math.max(orderMultiplier, chaosMultiplier) * diffDef.RewardMultiplier
+	local effectiveMultiplier = math.max(orderMultiplier, chaosMultiplier) * diffDef.RewardMultiplier * levelMult
 	local rawPositiveScore = math.max(100, state.Score + speedBonusScore + (state.ChaosPoints * 2))
 
 	local earnedCoins = math.floor(

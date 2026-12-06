@@ -28,6 +28,7 @@ local UIFolder = ClientFolder:WaitForChild("UI")
 local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local PriceCache = require(UtilFolder:WaitForChild("PriceCache"))
 local UIController = require(script.Parent.UIController)
 local CutsceneController = require(script.Parent.CutsceneController)
@@ -49,9 +50,9 @@ type ZoomPreset = {
 }
 
 local ZOOM_PRESETS: { ZoomPreset } = {
-	{ Name = "FULL", Distance = 9.2, HeightOffset = 0.25 },
-	{ Name = "UPPER", Distance = 6.4, HeightOffset = 1.25 },
-	{ Name = "FACE", Distance = 4.8, HeightOffset = 1.85 },
+	{ Name = "FULL", Distance = 9.6, HeightOffset = 0.35 },
+	{ Name = "UPPER", Distance = 6.5, HeightOffset = 1.25 },
+	{ Name = "FACE", Distance = 4.9, HeightOffset = 1.90 },
 }
 
 local WardrobeController = {}
@@ -165,7 +166,16 @@ local function suppressCosmeticsFolder(folder: Instance)
 				suppressedParts[desc] = desc.LocalTransparencyModifier
 			end
 			desc.LocalTransparencyModifier = 1
-		elseif desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("PointLight") or desc:IsA("BillboardGui") then
+		elseif
+			desc:IsA("ParticleEmitter")
+			or desc:IsA("Trail")
+			or desc:IsA("Beam")
+			or desc:IsA("PointLight")
+			or desc:IsA("SpotLight")
+			or desc:IsA("SurfaceLight")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("SurfaceGui")
+		then
 			if suppressedVFX[desc] == nil then
 				suppressedVFX[desc] = (desc :: any).Enabled
 			end
@@ -486,9 +496,10 @@ local function updateInfoAndActionPanel()
 	infoTraitsLabel.Text = table.concat(traits, "  •  ")
 
 	-- Configure primary action button state
+	local enterSuffix = if ResponsiveUI.HideKeyHints() then "" else " [ENTER]"
 	if entry.Id == "" then
 		local isActive = (latestProfile.EquippedSkin == "")
-		primaryActionBtn.Button.Text = if isActive then "✅ ACTIVE" else "WEAR DEFAULT [ENTER]"
+		primaryActionBtn.Button.Text = if isActive then "✅ ACTIVE" else "WEAR DEFAULT" .. enterSuffix
 		primaryActionBtn:SetStyle(if isActive then "Slate" else "Blue")
 		return
 	end
@@ -501,7 +512,7 @@ local function updateInfoAndActionPanel()
 		primaryActionBtn.Button.Text = "✅ EQUIPPED (UNEQUIP)"
 		primaryActionBtn:SetStyle("Slate")
 	elseif isOwned then
-		primaryActionBtn.Button.Text = "EQUIP SKIN [ENTER]"
+		primaryActionBtn.Button.Text = "EQUIP SKIN" .. enterSuffix
 		primaryActionBtn:SetStyle("Green")
 	elseif isRobux and def then
 		local livePrice = PriceCache.GetGamePassPrice(def.GamePassKey, def.PriceRobux or 0)
@@ -965,6 +976,31 @@ function WardrobeController:BuildUI()
 		self:SetOpen(not isOpen)
 	end)
 
+	local wardrobeTopScale = Instance.new("UIScale")
+	wardrobeTopScale.Parent = openWardrobeTopBtn.Container
+	local function refreshWardrobeTopBtnLayout()
+		if not openWardrobeTopBtn or not openWardrobeTopBtn.Container.Parent then
+			return
+		end
+		local compact = ResponsiveUI.IsCompactScreen()
+		local hudScale = ResponsiveUI.GetHudScale(0.64, 1.0)
+		local hideHints = ResponsiveUI.HideKeyHints()
+		openWardrobeTopBtn.Button.TextXAlignment = if hideHints then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+		btnPad.PaddingRight = UDim.new(0, if hideHints then 0 else 12)
+		if compact then
+			local pScale = math.clamp(hudScale, 0.62, 0.76)
+			wardrobeTopScale.Scale = pScale
+			local shopW = math.ceil(124 * pScale)
+			openWardrobeTopBtn.Container.Position =
+				UDim2.new(1, -(6 + shopW + 6), 0, 6 + math.ceil(46 * pScale) + 4)
+		else
+			wardrobeTopScale.Scale = hudScale
+			openWardrobeTopBtn.Container.Position = UDim2.new(1, -(10 + math.round(398 * hudScale)), 0, 8)
+		end
+	end
+	refreshWardrobeTopBtnLayout()
+	ResponsiveUI.OnViewportChanged(refreshWardrobeTopBtnLayout)
+
 	-- Full-screen transparent root when Wardrobe is open
 	overlayRoot = Instance.new("Frame")
 	overlayRoot.Name = "WardrobeOverlay"
@@ -1239,6 +1275,96 @@ function WardrobeController:BuildUI()
 	legend.TextColor3 = Color3.fromRGB(205, 220, 238)
 	legend.Text = "↑↓ / W-S Browse • Enter Equip • Esc / C Exit"
 	legend.Parent = controlsBar
+
+	-- Responsive Wardrobe layout (prevents negative listScroll height & controls overlap on phones)
+	local function applyResponsiveWardrobeLayout()
+		if not leftPanel or not leftPanel.Parent then
+			return
+		end
+		local vp = ResponsiveUI.GetViewportSize()
+		local compact = ResponsiveUI.IsCompactScreen()
+		local hideHints = ResponsiveUI.HideKeyHints()
+		local topY = ResponsiveUI.GetTopInset()
+
+		if compact then
+			local panelW = math.clamp(math.floor(vp.X * 0.44), 224, 296)
+			leftPanel.Size = UDim2.new(0, panelW, 1, -(topY + 12))
+			leftPanel.Position = UDim2.fromOffset(10, topY + 4)
+
+			header.Size = UDim2.new(1, 0, 0, 44)
+			headerTitle.Size = UDim2.new(1, -96, 0, 28)
+			headerTitle.Position = UDim2.fromOffset(10, 8)
+			headerTitle.TextSize = 17
+			headerSub.Visible = false
+			balanceLabel.Position = UDim2.new(1, -8, 0, 4)
+			balanceLabel.Size = UDim2.fromOffset(82, 20)
+			counterLabel.Position = UDim2.new(1, -8, 0, 24)
+			counterLabel.Size = UDim2.fromOffset(82, 16)
+
+			filterBar.Size = UDim2.new(1, -12, 0, 26)
+			filterBar.Position = UDim2.fromOffset(6, 48)
+
+			infoPanel.Size = UDim2.new(1, -12, 0, 108)
+			infoPanel.Position = UDim2.new(0, 6, 1, -6)
+			infoTitleLabel.TextSize = 14
+			infoTraitsLabel.Position = UDim2.fromOffset(10, 28)
+			infoDescLabel.Size = UDim2.new(1, -20, 0, 22)
+			infoDescLabel.Position = UDim2.fromOffset(10, 42)
+			infoDescLabel.TextSize = 10
+			infoDescLabel.TextTruncate = Enum.TextTruncate.AtEnd
+			primaryActionBtn.Container.Size = UDim2.new(1, -88, 0, 34)
+			primaryActionBtn.Container.Position = UDim2.new(0, 8, 1, -6)
+			exitBtn.Container.Size = UDim2.fromOffset(66, 34)
+			exitBtn.Container.Position = UDim2.new(1, -8, 1, -6)
+
+			listScroll.Position = UDim2.fromOffset(6, 78)
+			listScroll.Size = UDim2.new(1, -12, 1, -196)
+		else
+			leftPanel.Size = UDim2.new(0, 344, 1, -112)
+			leftPanel.Position = UDim2.fromOffset(22, 82)
+
+			header.Size = UDim2.new(1, 0, 0, 68)
+			headerTitle.Size = UDim2.new(1, -115, 0, 32)
+			headerTitle.Position = UDim2.fromOffset(14, 8)
+			headerTitle.TextSize = 22
+			headerSub.Visible = true
+			balanceLabel.Position = UDim2.new(1, -12, 0, 10)
+			balanceLabel.Size = UDim2.fromOffset(96, 24)
+			counterLabel.Position = UDim2.new(1, -12, 0, 40)
+			counterLabel.Size = UDim2.fromOffset(96, 18)
+
+			filterBar.Size = UDim2.new(1, -16, 0, 32)
+			filterBar.Position = UDim2.fromOffset(8, 76)
+
+			infoPanel.Size = UDim2.new(1, -16, 0, 158)
+			infoPanel.Position = UDim2.new(0, 8, 1, -8)
+			infoTitleLabel.TextSize = 16
+			infoTraitsLabel.Position = UDim2.fromOffset(10, 32)
+			infoDescLabel.Size = UDim2.new(1, -20, 0, 46)
+			infoDescLabel.Position = UDim2.fromOffset(10, 50)
+			infoDescLabel.TextSize = 11
+			primaryActionBtn.Container.Size = UDim2.new(1, -102, 0, 42)
+			primaryActionBtn.Container.Position = UDim2.new(0, 10, 1, -10)
+			exitBtn.Container.Size = UDim2.fromOffset(76, 42)
+			exitBtn.Container.Position = UDim2.new(1, -10, 1, -10)
+
+			listScroll.Position = UDim2.fromOffset(8, 114)
+			listScroll.Size = UDim2.new(1, -16, 1, -284)
+		end
+
+		if hideHints or compact then
+			legend.Visible = false
+			controlsBar.Size = UDim2.fromOffset(98, 44)
+			controlsBar.Position = UDim2.new(1, -14, 1, -14)
+		else
+			legend.Visible = true
+			controlsBar.Size = UDim2.fromOffset(424, 46)
+			controlsBar.Position = UDim2.new(1, -22, 1, -24)
+		end
+	end
+
+	applyResponsiveWardrobeLayout()
+	ResponsiveUI.OnViewportChanged(applyResponsiveWardrobeLayout)
 end
 
 --============================================================================

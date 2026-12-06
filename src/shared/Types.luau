@@ -97,6 +97,8 @@ export type BuiltHouse = {
 	FireplaceEscapePart: BasePart?,
 	ChimneyExitCFrame: CFrame?,
 	RoofLadderPart: BasePart?,
+	HouseCFrame: CFrame?,
+	CookiePlatePart: BasePart?,
 }
 
 export type NPCData = {
@@ -125,6 +127,27 @@ export type MatchConfig = {
 	ForcedArchetypes: { HouseArchetypeId }?,
 }
 
+export type BonusObjectiveId = "ChimneySpecialist" | "ZeroStrikes" | "SpeedySleigh" | "LoudParty"
+
+export type BonusObjectiveState = {
+	Id: BonusObjectiveId,
+	Icon: string,
+	ShortText: string,
+	Progress: number,
+	Target: number,
+	RewardCandyCanes: number,
+	Completed: boolean,
+}
+
+export type PlayerMatchContribution = {
+	UserId: number,
+	DisplayName: string,
+	ResolvedCount: number,
+	CorrectCount: number,
+	ChaosGenerated: number,
+	AwardBadge: string,
+}
+
 export type MatchState = {
 	MatchId: string,
 	CurrentHouse: number, -- Number of houses completely cleared
@@ -139,8 +162,12 @@ export type MatchState = {
 	ElapsedTime: number,
 	NoiseLevel: number, -- 0 to 100
 	MaxNoiseLevel: number, -- 100
-	NoiseStrikes: number, -- 0 to 3
-	MaxNoiseStrikes: number, -- 3
+	NoiseStrikes: number, -- 0 to 3 (or 4 in Krampus Fever)
+	MaxNoiseStrikes: number, -- 3 (or 4 in Krampus Fever)
+	ComboStreak: number?,
+	MaxComboStreak: number?,
+	KrampusFever: boolean?,
+	BonusObjective: BonusObjectiveState?,
 	FailureReason: string?,
 	Status: MatchStatus,
 }
@@ -164,6 +191,8 @@ export type RewardResult = {
 	OrderMultiplier: number,
 	UnlockedTitles: { string },
 	UnlockedSkins: { string },
+	BonusObjectiveCoins: number?,
+	SquadMVP: { PlayerMatchContribution }?,
 }
 
 export type ActionEvaluation = {
@@ -397,12 +426,17 @@ export type PracticeDummySlot = {
 	Parent: Instance,
 }
 
+export type LevelLayoutStyle = "Avenue" | "CulDeSacIce" | "TerraceSkybridge"
+
 export type LevelDefinition = {
 	Id: string,
 	DisplayName: string,
+	ShortName: string?,
 	Description: string,
 	BaseHouseCount: number,
 	NPCsPerHouse: number,
+	RewardMultiplier: number?,
+	LayoutStyle: LevelLayoutStyle?,
 	ThemeColor: Color3,
 }
 

@@ -75,11 +75,24 @@ export type OnHouseActionCallback = (
 	targetName: string
 ) -> ()
 
+export type OnMatchPropCallback = (
+	matchId: string,
+	player: Player,
+	propKind: "ChimneyDropped" | "CookiesEaten" | "SnowmanHidden"
+) -> ()
+
+local SNOWMAN_STEALTH_DURATION = 5.0
+local SNOWMAN_COOLDOWN_SECONDS = 9.0
+
 local HouseService = {}
 local matchRuntimes: { [string]: MatchHouseRuntime } = {}
 local activeLockpicksByUserId: { [number]: ActiveLockpickSession } = {}
+local hiddenUntilByUserId: { [number]: number } = {}
+local snowmanCooldownByUserId: { [number]: number } = {}
+local activeSnowmanShells: { [number]: Model } = {}
 local onHouseNoiseCallback: OnHouseNoiseCallback? = nil
 local onHouseActionCallback: OnHouseActionCallback? = nil
+local onMatchPropCallback: OnMatchPropCallback? = nil
 
 function HouseService:SetOnHouseNoiseCallback(callback: OnHouseNoiseCallback)
 	onHouseNoiseCallback = callback
@@ -87,6 +100,132 @@ end
 
 function HouseService:SetOnHouseActionCallback(callback: OnHouseActionCallback)
 	onHouseActionCallback = callback
+end
+
+function HouseService:SetOnMatchPropCallback(callback: OnMatchPropCallback)
+	onMatchPropCallback = callback
+end
+
+function HouseService:IsPlayerHidden(player: Player): boolean
+	local exp = hiddenUntilByUserId[player.UserId]
+	return exp ~= nil and os.clock() < exp
+end
+
+local function clearSnowmanDisguise(userId: number)
+	hiddenUntilByUserId[userId] = nil
+	local shell = activeSnowmanShells[userId]
+	activeSnowmanShells[userId] = nil
+	if shell and shell.Parent then
+		shell:Destroy()
+	end
+end
+
+function HouseService:ClearPlayerState(player: Player)
+	clearSnowmanDisguise(player.UserId)
+	snowmanCooldownByUserId[player.UserId] = nil
+end
+
+local function attachSnowmanDisguiseShell(player: Player)
+	clearSnowmanDisguise(player.UserId)
+	local character = player.Character
+	local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not character or not hrp then
+		return
+	end
+
+	local shell = Instance.new("Model")
+	shell.Name = "WearableSnowmanDisguise"
+
+	local snowColor = Color3.fromRGB(242, 248, 255)
+	local base = Instance.new("Part")
+	base.Name = "DisguiseSnowBase"
+	base.Shape = Enum.PartType.Ball
+	base.Size = Vector3.new(4.3, 4.3, 4.3)
+	base.Color = snowColor
+	base.Material = Enum.Material.Snow
+	base.CFrame = hrp.CFrame * CFrame.new(0, -0.7, 0)
+	base.Anchored = false
+	base.CanCollide = false
+	base.Massless = true
+	base.Parent = shell
+
+	local w0 = Instance.new("WeldConstraint")
+	w0.Part0 = hrp
+	w0.Part1 = base
+	w0.Parent = base
+
+	local top = Instance.new("Part")
+	top.Name = "DisguiseSnowHead"
+	top.Shape = Enum.PartType.Ball
+	top.Size = Vector3.new(3.0, 3.0, 3.0)
+	top.Color = snowColor
+	top.Material = Enum.Material.Snow
+	top.CFrame = hrp.CFrame * CFrame.new(0, 2.2, 0)
+	top.Anchored = false
+	top.CanCollide = false
+	top.Massless = true
+	top.Parent = shell
+
+	local w1 = Instance.new("WeldConstraint")
+	w1.Part0 = hrp
+	w1.Part1 = top
+	w1.Parent = top
+
+	local nose = Instance.new("Part")
+	nose.Name = "DisguiseCarrotNose"
+	nose.Size = Vector3.new(0.4, 0.4, 1.3)
+	nose.Color = Color3.fromRGB(245, 130, 35)
+	nose.Material = Enum.Material.SmoothPlastic
+	nose.CFrame = hrp.CFrame * CFrame.new(0, 2.2, -1.8)
+	nose.Anchored = false
+	nose.CanCollide = false
+	nose.Massless = true
+	nose.Parent = shell
+
+	local w2 = Instance.new("WeldConstraint")
+	w2.Part0 = hrp
+	w2.Part1 = nose
+	w2.Parent = nose
+
+	local poof = Instance.new("ParticleEmitter")
+	poof.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+	poof.Size = NumberSequence.new(1.1, 0)
+	poof.Lifetime = NumberRange.new(0.35, 0.65)
+	poof.Speed = NumberRange.new(8, 15)
+	poof.SpreadAngle = Vector2.new(180, 180)
+	poof.Rate = 0
+	poof.Parent = base
+	poof:Emit(24)
+
+	local bGui = Instance.new("BillboardGui")
+	bGui.Size = UDim2.fromOffset(145, 32)
+	bGui.StudsOffset = Vector3.new(0, 2.8, 0)
+	bGui.AlwaysOnTop = true
+	bGui.Adornee = top
+	bGui.Parent = shell
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(45, 135, 195)
+	lbl.Font = Enum.Font.FredokaOne
+	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	lbl.TextScaled = true
+	lbl.Text = "⛄ STEALTH (5s)"
+	lbl.Parent = bGui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = lbl
+
+	shell.Parent = character
+	activeSnowmanShells[player.UserId] = shell
+	hiddenUntilByUserId[player.UserId] = os.clock() + SNOWMAN_STEALTH_DURATION
+
+	local uid = player.UserId
+	task.delay(SNOWMAN_STEALTH_DURATION, function()
+		if activeSnowmanShells[uid] == shell then
+			clearSnowmanDisguise(uid)
+		end
+	end)
 end
 
 local function getPlayerCharacterParts(player: Player): (BasePart?, Humanoid?)
@@ -337,10 +476,9 @@ local function wireHouseDoor(
 				return
 			end
 
-			-- Prevent two players from simultaneously picking the same lock
+			-- Prevent simultaneous lockpicking or duplicate re-triggers by the active lockpicker
 			if
 				doorRuntime.ActiveLockpickerUserId
-				and doorRuntime.ActiveLockpickerUserId ~= player.UserId
 				and (now - doorRuntime.LockpickStartedAt) < LOCKPICK_TIMEOUT_SECONDS
 			then
 				return
@@ -442,6 +580,9 @@ local function wireChimneyDrop(matchId: string, runtime: MatchHouseRuntime, hous
 		if onHouseActionCallback then
 			onHouseActionCallback(matchId, player, "ChimneyDropped", chimneyEntryPart.Name)
 		end
+		if onMatchPropCallback then
+			onMatchPropCallback(matchId, player, "ChimneyDropped")
+		end
 	end)
 	table.insert(runtime.Connections, triggeredConn)
 end
@@ -514,10 +655,101 @@ local function wireFireplaceEscape(matchId: string, runtime: MatchHouseRuntime, 
 	table.insert(runtime.Connections, triggeredConn)
 end
 
+local function wireCookiePlate(matchId: string, runtime: MatchHouseRuntime, house: Types.BuiltHouse)
+	local platePart = house.CookiePlatePart
+	if not platePart then
+		return
+	end
+	local promptInst = platePart:FindFirstChild("CookieSnackPrompt")
+	if not promptInst or not promptInst:IsA("ProximityPrompt") then
+		return
+	end
+	local prompt = promptInst :: ProximityPrompt
+	local eaten = false
+
+	local conn = prompt.Triggered:Connect(function(player: Player)
+		if eaten or not platePart.Parent then
+			return
+		end
+		local hrp, humanoid = getPlayerCharacterParts(player)
+		if not hrp or not humanoid or humanoid.Health <= 0 then
+			return
+		end
+		if (hrp.Position - platePart.Position).Magnitude > 14 then
+			return
+		end
+
+		eaten = true
+		prompt.Enabled = false
+		for _, child in ipairs(platePart:GetChildren()) do
+			if child:IsA("BasePart") then
+				child.Transparency = 1
+			end
+		end
+
+		local crumbs = Instance.new("ParticleEmitter")
+		crumbs.Color = ColorSequence.new(Color3.fromRGB(255, 220, 120), Color3.fromRGB(210, 145, 75))
+		crumbs.LightEmission = 0.6
+		crumbs.Size = NumberSequence.new(0.35, 0)
+		crumbs.Lifetime = NumberRange.new(0.4, 0.8)
+		crumbs.Speed = NumberRange.new(5, 11)
+		crumbs.SpreadAngle = Vector2.new(180, 180)
+		crumbs.Rate = 0
+		crumbs.Parent = platePart
+		crumbs:Emit(20)
+		Debris:AddItem(crumbs, 1.2)
+
+		if onMatchPropCallback then
+			onMatchPropCallback(matchId, player, "CookiesEaten")
+		end
+	end)
+	table.insert(runtime.Connections, conn)
+end
+
+local function wireNeighborhoodSnowmen(matchId: string, runtime: MatchHouseRuntime, neighborhoodModel: Model?)
+	if not neighborhoodModel then
+		return
+	end
+	for _, desc in ipairs(neighborhoodModel:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and desc.Name == "SnowmanHidePrompt" then
+			local snowPart = desc.Parent
+			if snowPart and snowPart:IsA("BasePart") then
+				local conn = desc.Triggered:Connect(function(player: Player)
+					if not snowPart.Parent then
+						return
+					end
+					local hrp, humanoid = getPlayerCharacterParts(player)
+					if not hrp or not humanoid or humanoid.Health <= 0 then
+						return
+					end
+					if (hrp.Position - snowPart.Position).Magnitude > 15 then
+						return
+					end
+					local now = os.clock()
+					local lastUse = snowmanCooldownByUserId[player.UserId]
+					if lastUse and (now - lastUse) < SNOWMAN_COOLDOWN_SECONDS then
+						return
+					end
+					snowmanCooldownByUserId[player.UserId] = now
+					attachSnowmanDisguiseShell(player)
+					if onMatchPropCallback then
+						onMatchPropCallback(matchId, player, "SnowmanHidden")
+					end
+				end)
+				table.insert(runtime.Connections, conn)
+			end
+		end
+	end
+end
+
 --[[
-	Registers all interactive doors, chimneys, and fireplace escapes for a match's houses.
+	Registers all interactive doors, chimneys, fireplace escapes, cookie plates, and snowman hideouts.
 ]]
-function HouseService:RegisterMatchHouses(matchId: string, houses: { Types.BuiltHouse })
+function HouseService:RegisterMatchHouses(
+	matchId: string,
+	houses: { Types.BuiltHouse },
+	neighborhoodModel: Model?
+)
 	self:CleanupMatch(matchId)
 
 	local runtime: MatchHouseRuntime = {
@@ -537,7 +769,10 @@ function HouseService:RegisterMatchHouses(matchId: string, houses: { Types.Built
 
 		wireChimneyDrop(matchId, runtime, house)
 		wireFireplaceEscape(matchId, runtime, house)
+		wireCookiePlate(matchId, runtime, house)
 	end
+
+	wireNeighborhoodSnowmen(matchId, runtime, neighborhoodModel)
 end
 
 --[[
@@ -652,6 +887,8 @@ end
 
 function HouseService:Start()
 	Players.PlayerRemoving:Connect(function(player: Player)
+		clearSnowmanDisguise(player.UserId)
+		snowmanCooldownByUserId[player.UserId] = nil
 		local session = activeLockpicksByUserId[player.UserId]
 		if session then
 			local runtime = matchRuntimes[session.MatchId]

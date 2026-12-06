@@ -25,9 +25,12 @@ local UIFolder = ClientFolder:WaitForChild("UI")
 local UtilFolder = ClientFolder:WaitForChild("Util")
 local UITheme = require(UIFolder:WaitForChild("UITheme"))
 local UIComponents = require(UIFolder:WaitForChild("UIComponents"))
+local ResponsiveUI = require(UIFolder:WaitForChild("ResponsiveUI"))
 local ScreenTransition = require(UIFolder:WaitForChild("ScreenTransition"))
 local PriceCache = require(UtilFolder:WaitForChild("PriceCache"))
 local CutsceneController = require(script.Parent:WaitForChild("CutsceneController"))
+local SoundController = require(script.Parent:WaitForChild("SoundController"))
+local Workspace = game:GetService("Workspace")
 
 export type NotEnoughCandiesOptions = {
 	ItemIcon: string,
@@ -51,6 +54,7 @@ local canesLabel: TextLabel
 local levelLabel: TextLabel
 local xpBarFill: Frame
 local vipPill: Frame
+local muteTactileBtn: UIComponents.TactileButton
 
 local matchHudFrame: Frame
 local matchHudStroke: UIStroke
@@ -64,13 +68,32 @@ local strikesStroke: UIStroke
 local strikePips: { Frame } = {}
 local noiseCalloutLabel: TextLabel
 local noiseHighlightThread: thread? = nil
+local matchSubStrip: Frame
+local bonusGoalPill: UIComponents.PillHandle
+local streakFeverPill: UIComponents.PillHandle
 
 local backToLobbyBtn: UIComponents.TactileButton
+local rightMatchStack: Frame
 local busTicketsPill: UIComponents.PillHandle
 local dogBiscuitsPill: UIComponents.PillHandle
 local noiseResetBoostBtn: UIComponents.TactileButton
 local timeFreezeBoostBtn: UIComponents.TactileButton
-local sleighDashPill: Frame
+local sleighDashPill: TextButton
+local sleighDashCooldownFill: Frame
+local mobileSprintBtn: TextButton
+local mobileSprintStroke: UIStroke
+local mobileSprintLabel: TextLabel
+local activeSprintInput: InputObject? = nil
+local onSprintHoldCallback: ((isSprinting: boolean) -> ())? = nil
+local onSleighDashCallback: (() -> boolean)? = nil
+
+function UIController:SetOnSprintHoldCallback(callback: (isSprinting: boolean) -> ())
+	onSprintHoldCallback = callback
+end
+
+function UIController:SetOnSleighDashCallback(callback: () -> boolean)
+	onSleighDashCallback = callback
+end
 
 local toastFrame: Frame
 local toastLabel: TextLabel
@@ -89,6 +112,7 @@ local tallyRewardsLabel: TextLabel
 local tallyRewardScale: UIScale
 local tallyUnlocksLabel: TextLabel
 local tallyUnlocksScale: UIScale
+local tallyMvpLabel: TextLabel
 local tallyAnimSeq = 0
 
 local confirmGui: ScreenGui
@@ -330,10 +354,10 @@ function UIController:BuildUI()
 	screenGui.IgnoreGuiInset = true
 	screenGui.Parent = playerGui
 
-	-- 1. Top-Right Compact Profile Pills (Candy Canes + Level/XP + optional VIP)
+	-- 1. Top-Right Compact Profile Pills (Candy Canes + Level/XP + Mute Toggle + optional VIP)
 	local profileRow = Instance.new("Frame")
 	profileRow.Name = "ProfilePills"
-	profileRow.Size = UDim2.fromOffset(258, 46)
+	profileRow.Size = UDim2.fromOffset(308, 46)
 	profileRow.AnchorPoint = Vector2.new(1, 0)
 	profileRow.Position = UDim2.new(1, -18, 0, 52)
 	profileRow.BackgroundTransparency = 1
@@ -410,46 +434,69 @@ function UIController:BuildUI()
 	vipText.ZIndex = 5
 	vipText.Parent = vipPill
 
+	muteTactileBtn = UIComponents.CreateButton({
+		Name = "AudioMuteBtn",
+		Text = "🔊",
+		Size = UDim2.fromOffset(44, 44),
+		Position = UDim2.fromOffset(264, 0),
+		Style = "Slate",
+		TextSize = 19,
+		CornerRadius = 12,
+		LipHeight = 3,
+		Parent = profileRow,
+	})
+	muteTactileBtn.Button.Activated:Connect(function()
+		local muted = SoundController:ToggleMuted()
+		muteTactileBtn:SetText(if muted then "🔇" else "🔊")
+		muteTactileBtn:SetStyle(if muted then "Red" else "Slate")
+	end)
+	SoundController:OnMuteChanged(function(muted: boolean)
+		if muteTactileBtn then
+			muteTactileBtn:SetText(if muted then "🔇" else "🔊")
+			muteTactileBtn:SetStyle(if muted then "Red" else "Slate")
+		end
+	end)
+
 	-- 2. Top-Center Compact Festive Match HUD
 	matchHudFrame = Instance.new("Frame")
 	matchHudFrame.Name = "MatchHUD"
-	matchHudFrame.Size = UDim2.fromOffset(476, 92)
+	matchHudFrame.Size = UDim2.fromOffset(420, 74)
 	matchHudFrame.AnchorPoint = Vector2.new(0.5, 0)
-	matchHudFrame.Position = UDim2.new(0.5, 0, 0, 46)
+	matchHudFrame.Position = UDim2.new(0.5, 0, 0, 8)
 	matchHudFrame.BackgroundColor3 = UITheme.Colors.PanelBg
 	matchHudFrame.Visible = false
 	matchHudFrame.Parent = screenGui
-	UIComponents.ApplyCorner(matchHudFrame, 16)
-	matchHudStroke = UIComponents.ApplyStroke(matchHudFrame, UITheme.Colors.Gold, 3)
+	UIComponents.ApplyCorner(matchHudFrame, 14)
+	matchHudStroke = UIComponents.ApplyStroke(matchHudFrame, UITheme.Colors.Gold, 2.5)
 
 	-- Top Row: Houses + NPCs | Center Timer | Score
 	local leftStats = Instance.new("Frame")
-	leftStats.Size = UDim2.fromOffset(154, 34)
-	leftStats.Position = UDim2.fromOffset(10, 10)
+	leftStats.Size = UDim2.fromOffset(138, 28)
+	leftStats.Position = UDim2.fromOffset(8, 7)
 	leftStats.BackgroundColor3 = UITheme.Colors.PanelDark
 	leftStats.Parent = matchHudFrame
-	UIComponents.ApplyCorner(leftStats, 10)
+	UIComponents.ApplyCorner(leftStats, 8)
 	UIComponents.ApplyStroke(leftStats, UITheme.Colors.Outline, 2)
 
 	housesLabel = Instance.new("TextLabel")
 	housesLabel.Size = UDim2.new(0.52, 0, 1, 0)
-	housesLabel.Position = UDim2.fromOffset(6, 0)
+	housesLabel.Position = UDim2.fromOffset(5, 0)
 	housesLabel.BackgroundTransparency = 1
 	housesLabel.Font = UITheme.Fonts.Display
 	housesLabel.TextColor3 = UITheme.Colors.NiceGreen
-	housesLabel.TextSize = 16
+	housesLabel.TextSize = 14
 	housesLabel.TextXAlignment = Enum.TextXAlignment.Left
 	housesLabel.Text = "🏠 0/4"
 	housesLabel.Parent = leftStats
 	UIComponents.ApplyTextStroke(housesLabel, 1.4, UITheme.Colors.Outline)
 
 	npcsLabel = Instance.new("TextLabel")
-	npcsLabel.Size = UDim2.new(0.48, -6, 1, 0)
+	npcsLabel.Size = UDim2.new(0.48, -5, 1, 0)
 	npcsLabel.Position = UDim2.new(0.52, 0, 0, 0)
 	npcsLabel.BackgroundTransparency = 1
 	npcsLabel.Font = UITheme.Fonts.Display
 	npcsLabel.TextColor3 = UITheme.Colors.TextCream
-	npcsLabel.TextSize = 15
+	npcsLabel.TextSize = 13
 	npcsLabel.TextXAlignment = Enum.TextXAlignment.Right
 	npcsLabel.Text = "🧑 0/8"
 	npcsLabel.Parent = leftStats
@@ -458,13 +505,13 @@ function UIController:BuildUI()
 	-- Raised Center Timer Emblem
 	local timerBadge = Instance.new("Frame")
 	timerBadge.Name = "TimerBadge"
-	timerBadge.Size = UDim2.fromOffset(124, 42)
+	timerBadge.Size = UDim2.fromOffset(108, 32)
 	timerBadge.AnchorPoint = Vector2.new(0.5, 0)
 	timerBadge.Position = UDim2.new(0.5, 0, 0, 4)
 	timerBadge.BackgroundColor3 = UITheme.Colors.HeaderRed
 	timerBadge.Parent = matchHudFrame
-	UIComponents.ApplyCorner(timerBadge, 12)
-	UIComponents.ApplyStroke(timerBadge, UITheme.Colors.Outline, 2.5)
+	UIComponents.ApplyCorner(timerBadge, 10)
+	UIComponents.ApplyStroke(timerBadge, UITheme.Colors.Outline, 2.2)
 	UIComponents.ApplyGloss(timerBadge, Color3.fromRGB(255, 255, 255))
 
 	timerLabel = Instance.new("TextLabel")
@@ -472,22 +519,22 @@ function UIController:BuildUI()
 	timerLabel.BackgroundTransparency = 1
 	timerLabel.Font = UITheme.Fonts.Display
 	timerLabel.TextColor3 = UITheme.Colors.GoldLight
-	timerLabel.TextSize = 24
+	timerLabel.TextSize = 20
 	timerLabel.Text = "04:00"
 	timerLabel.Parent = timerBadge
-	UIComponents.ApplyTextStroke(timerLabel, 2, UITheme.Colors.Outline)
+	UIComponents.ApplyTextStroke(timerLabel, 1.8, UITheme.Colors.Outline)
 
 	local scorePill = UIComponents.CreatePill({
 		Name = "ScorePill",
 		Text = "⭐ 0",
-		Size = UDim2.fromOffset(154, 34),
+		Size = UDim2.fromOffset(138, 28),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 10),
+		Position = UDim2.new(1, -8, 0, 7),
 		BgColor = UITheme.Colors.PanelDark,
 		StrokeColor = UITheme.Colors.Outline,
 		TextColor = UITheme.Colors.Gold,
-		TextSize = 17,
-		CornerRadius = 10,
+		TextSize = 15,
+		CornerRadius = 8,
 		Parent = matchHudFrame,
 	})
 	scoreLabel = scorePill.Label
@@ -495,52 +542,90 @@ function UIController:BuildUI()
 	-- Bottom Row: Noise Progress Bar + 3 Visual Strike Bell Pips
 	noiseBar = UIComponents.CreateProgressBar({
 		Name = "NoiseBar",
-		Size = UDim2.fromOffset(312, 26),
-		Position = UDim2.fromOffset(10, 56),
+		Size = UDim2.fromOffset(274, 22),
+		Position = UDim2.fromOffset(8, 44),
 		FillColor = UITheme.Colors.NiceGreen,
 		BgColor = UITheme.Colors.PanelDark,
 		Text = "🔊 0% QUIET",
-		TextSize = 13,
+		TextSize = 12,
 		Parent = matchHudFrame,
 	})
 
 	strikesContainer = Instance.new("Frame")
 	strikesContainer.Name = "StrikesPips"
-	strikesContainer.Size = UDim2.fromOffset(136, 26)
+	strikesContainer.Size = UDim2.fromOffset(122, 22)
 	strikesContainer.AnchorPoint = Vector2.new(1, 0)
-	strikesContainer.Position = UDim2.new(1, -10, 0, 56)
+	strikesContainer.Position = UDim2.new(1, -8, 0, 44)
 	strikesContainer.BackgroundColor3 = UITheme.Colors.PanelDark
 	strikesContainer.Parent = matchHudFrame
-	UIComponents.ApplyCorner(strikesContainer, 10)
-	strikesStroke = UIComponents.ApplyStroke(strikesContainer, UITheme.Colors.Outline, 2.5)
+	UIComponents.ApplyCorner(strikesContainer, 8)
+	strikesStroke = UIComponents.ApplyStroke(strikesContainer, UITheme.Colors.Outline, 2.2)
 
 	local bellIcon = Instance.new("TextLabel")
-	bellIcon.Size = UDim2.fromOffset(26, 26)
-	bellIcon.Position = UDim2.fromOffset(6, 0)
+	bellIcon.Size = UDim2.fromOffset(22, 22)
+	bellIcon.Position = UDim2.fromOffset(4, 0)
 	bellIcon.BackgroundTransparency = 1
 	bellIcon.Font = UITheme.Fonts.Display
-	bellIcon.TextSize = 15
+	bellIcon.TextSize = 13
 	bellIcon.Text = "🔔"
 	bellIcon.Parent = strikesContainer
 
 	table.clear(strikePips)
-	for s = 1, 3 do
+	for s = 1, 4 do
 		local pip = Instance.new("Frame")
 		pip.Name = "StrikePip_" .. tostring(s)
-		pip.Size = UDim2.fromOffset(22, 16)
-		pip.Position = UDim2.fromOffset(36 + (s - 1) * 30, 5)
+		pip.Size = UDim2.fromOffset(19, 14)
+		pip.Position = UDim2.fromOffset(28 + (s - 1) * 23, 4)
 		pip.BackgroundColor3 = Color3.fromRGB(48, 68, 60)
+		pip.Visible = (s <= 3)
 		pip.Parent = strikesContainer
-		UIComponents.ApplyCorner(pip, 8)
-		UIComponents.ApplyStroke(pip, UITheme.Colors.Outline, 1.8)
+		UIComponents.ApplyCorner(pip, 7)
+		UIComponents.ApplyStroke(pip, UITheme.Colors.Outline, 1.6)
 		table.insert(strikePips, pip)
 	end
+
+	-- Compact Sub-Strip below MatchHUD: Bonus Goal Pill + Combo Streak / Krampus Fever Pill
+	matchSubStrip = Instance.new("Frame")
+	matchSubStrip.Name = "MatchSubStrip"
+	matchSubStrip.Size = UDim2.fromOffset(420, 24)
+	matchSubStrip.Position = UDim2.fromOffset(0, 78)
+	matchSubStrip.BackgroundTransparency = 1
+	matchSubStrip.Parent = matchHudFrame
+
+	bonusGoalPill = UIComponents.CreatePill({
+		Name = "BonusGoalPill",
+		Text = "🎯 Bonus Goal",
+		Size = UDim2.fromOffset(234, 22),
+		Position = UDim2.fromOffset(0, 0),
+		BgColor = UITheme.Colors.PanelDark,
+		StrokeColor = UITheme.Colors.Gold,
+		TextColor = UITheme.Colors.TextCream,
+		TextSize = 11,
+		CornerRadius = 8,
+		Parent = matchSubStrip,
+	})
+	bonusGoalPill.Frame.Visible = false
+
+	streakFeverPill = UIComponents.CreatePill({
+		Name = "StreakFeverPill",
+		Text = "🔥 x2 STREAK",
+		Size = UDim2.fromOffset(178, 22),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 0),
+		BgColor = UITheme.Colors.PanelDark,
+		StrokeColor = UITheme.Colors.WarnAmber,
+		TextColor = UITheme.Colors.GoldLight,
+		TextSize = 11,
+		CornerRadius = 8,
+		Parent = matchSubStrip,
+	})
+	streakFeverPill.Frame.Visible = false
 
 	-- Tutorial Noise Callout Banner
 	noiseCalloutLabel = Instance.new("TextLabel")
 	noiseCalloutLabel.Name = "TutorialNoiseCallout"
-	noiseCalloutLabel.Size = UDim2.new(1, -16, 0, 26)
-	noiseCalloutLabel.Position = UDim2.fromOffset(8, 98)
+	noiseCalloutLabel.Size = UDim2.new(1, -16, 0, 24)
+	noiseCalloutLabel.Position = UDim2.fromOffset(8, 78)
 	noiseCalloutLabel.BackgroundColor3 = UITheme.Colors.Gold
 	noiseCalloutLabel.Font = UITheme.Fonts.Display
 	noiseCalloutLabel.TextColor3 = UITheme.Colors.TextDark
@@ -580,18 +665,32 @@ function UIController:BuildUI()
 		})
 	end)
 
+	rightMatchStack = Instance.new("Frame")
+	rightMatchStack.Name = "RightMatchStack"
+	rightMatchStack.Size = UDim2.fromOffset(180, 220)
+	rightMatchStack.AnchorPoint = Vector2.new(1, 0)
+	rightMatchStack.Position = UDim2.new(1, -18, 0, 104)
+	rightMatchStack.BackgroundTransparency = 1
+	rightMatchStack.Parent = screenGui
+
+	local rightStackLayout = Instance.new("UIListLayout")
+	rightStackLayout.FillDirection = Enum.FillDirection.Vertical
+	rightStackLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	rightStackLayout.Padding = UDim.new(0, 6)
+	rightStackLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rightStackLayout.Parent = rightMatchStack
+
 	busTicketsPill = UIComponents.CreatePill({
 		Name = "BusTicketsBadge",
 		Text = "🚌 0 [E]",
 		Size = UDim2.fromOffset(162, 34),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 104),
 		BgColor = UITheme.Colors.PanelBg,
 		StrokeColor = UITheme.Colors.Gold,
 		TextColor = UITheme.Colors.GoldLight,
 		TextSize = 14,
 		CornerRadius = 10,
-		Parent = screenGui,
+		LayoutOrder = 1,
+		Parent = rightMatchStack,
 	})
 	busTicketsPill.Frame.Visible = false
 
@@ -599,14 +698,13 @@ function UIController:BuildUI()
 		Name = "DogBiscuitsBadge",
 		Text = "🦴 0 [E]",
 		Size = UDim2.fromOffset(162, 34),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 144),
 		BgColor = UITheme.Colors.PanelBg,
 		StrokeColor = Color3.fromRGB(235, 165, 95),
 		TextColor = Color3.fromRGB(255, 215, 155),
 		TextSize = 14,
 		CornerRadius = 10,
-		Parent = screenGui,
+		LayoutOrder = 2,
+		Parent = rightMatchStack,
 	})
 	dogBiscuitsPill.Frame.Visible = false
 
@@ -614,11 +712,10 @@ function UIController:BuildUI()
 		Name = "NoiseResetBoostBtn",
 		Text = string.format("🔇 Clear • %d R$", PriceCache.GetDevProductPrice("SquadNoiseReset", 49)),
 		Size = UDim2.fromOffset(172, 40),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 186),
 		Style = "Green",
 		TextSize = 14,
-		Parent = screenGui,
+		LayoutOrder = 3,
+		Parent = rightMatchStack,
 	})
 	noiseResetBoostBtn.Container.Visible = false
 	noiseResetBoostBtn.Button.Activated:Connect(function()
@@ -649,11 +746,10 @@ function UIController:BuildUI()
 		Name = "TimeFreezeBoostBtn",
 		Text = string.format("⏱️ +60s • %d R$", PriceCache.GetDevProductPrice("SquadTimeFreeze", 49)),
 		Size = UDim2.fromOffset(172, 40),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 232),
 		Style = "Blue",
 		TextSize = 14,
-		Parent = screenGui,
+		LayoutOrder = 4,
+		Parent = rightMatchStack,
 	})
 	timeFreezeBoostBtn.Container.Visible = false
 	timeFreezeBoostBtn.Button.Activated:Connect(function()
@@ -680,13 +776,16 @@ function UIController:BuildUI()
 		})
 	end)
 
-	-- 2f. Bottom-Right Sleigh Dash Skill Pill (stacked cleanly above [Q] Emotes pill)
-	sleighDashPill = Instance.new("Frame")
+	-- 2f. Clickable Sleigh Dash Skill Button (works on both desktop tap/click and mobile touch)
+	sleighDashPill = Instance.new("TextButton")
 	sleighDashPill.Name = "SleighDashPill"
-	sleighDashPill.Size = UDim2.fromOffset(156, 38)
+	sleighDashPill.Size = UDim2.fromOffset(156, 40)
 	sleighDashPill.AnchorPoint = Vector2.new(1, 1)
 	sleighDashPill.Position = UDim2.new(1, -18, 1, -66)
 	sleighDashPill.BackgroundColor3 = UITheme.Colors.PanelBg
+	sleighDashPill.AutoButtonColor = false
+	sleighDashPill.ClipsDescendants = true
+	sleighDashPill.Text = ""
 	sleighDashPill.Visible = false
 	sleighDashPill.Parent = screenGui
 	UIComponents.ApplyCorner(sleighDashPill, 12)
@@ -694,17 +793,102 @@ function UIController:BuildUI()
 	UIComponents.ApplyGloss(sleighDashPill, Color3.fromRGB(255, 255, 255))
 	UIComponents.CreateKeyCap(sleighDashPill, "F")
 
+	sleighDashCooldownFill = Instance.new("Frame")
+	sleighDashCooldownFill.Name = "CooldownFill"
+	sleighDashCooldownFill.Size = UDim2.fromScale(0, 1)
+	sleighDashCooldownFill.BackgroundColor3 = Color3.fromRGB(16, 46, 62)
+	sleighDashCooldownFill.BackgroundTransparency = 0.35
+	sleighDashCooldownFill.BorderSizePixel = 0
+	sleighDashCooldownFill.ZIndex = 2
+	sleighDashCooldownFill.Parent = sleighDashPill
+
 	local dashLabel = Instance.new("TextLabel")
-	dashLabel.Size = UDim2.new(1, -38, 1, 0)
-	dashLabel.Position = UDim2.fromOffset(34, 0)
+	dashLabel.Size = UDim2.new(1, -16, 1, 0)
+	dashLabel.Position = UDim2.fromOffset(8, 0)
 	dashLabel.BackgroundTransparency = 1
 	dashLabel.Font = UITheme.Fonts.Display
 	dashLabel.TextColor3 = UITheme.Colors.IceCyan
 	dashLabel.TextSize = 15
-	dashLabel.TextXAlignment = Enum.TextXAlignment.Left
+	dashLabel.TextXAlignment = Enum.TextXAlignment.Center
 	dashLabel.Text = "⚡ Sleigh Dash"
+	dashLabel.ZIndex = 3
 	dashLabel.Parent = sleighDashPill
 	UIComponents.ApplyTextStroke(dashLabel, 1.5, UITheme.Colors.Outline)
+
+	sleighDashPill.Activated:Connect(function()
+		if onSleighDashCallback and onSleighDashCallback() then
+			sleighDashCooldownFill.Size = UDim2.fromScale(1, 1)
+			TweenService:Create(
+				sleighDashCooldownFill,
+				TweenInfo.new(6.0, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+				{ Size = UDim2.fromScale(0, 1) }
+			):Play()
+		end
+	end)
+
+	-- 2g. Touch-Only Hold-to-Sprint Button (positioned ergonomically left of Roblox's mobile Jump button)
+	mobileSprintBtn = Instance.new("TextButton")
+	mobileSprintBtn.Name = "MobileSprintButton"
+	mobileSprintBtn.Size = UDim2.fromOffset(106, 48)
+	mobileSprintBtn.AnchorPoint = Vector2.new(1, 1)
+	mobileSprintBtn.Position = UDim2.new(1, -126, 1, -22)
+	mobileSprintBtn.BackgroundColor3 = UITheme.Colors.PanelBg
+	mobileSprintBtn.AutoButtonColor = false
+	mobileSprintBtn.Text = ""
+	mobileSprintBtn.Visible = ResponsiveUI.IsTouchMode()
+	mobileSprintBtn.ZIndex = 5
+	mobileSprintBtn.Parent = screenGui
+	UIComponents.ApplyCorner(mobileSprintBtn, 16)
+	mobileSprintStroke = UIComponents.ApplyStroke(mobileSprintBtn, UITheme.Colors.Gold, 2.5)
+	UIComponents.ApplyGloss(mobileSprintBtn, Color3.fromRGB(255, 255, 255))
+
+	mobileSprintLabel = Instance.new("TextLabel")
+	mobileSprintLabel.Size = UDim2.fromScale(1, 1)
+	mobileSprintLabel.BackgroundTransparency = 1
+	mobileSprintLabel.Font = UITheme.Fonts.Display
+	mobileSprintLabel.TextColor3 = UITheme.Colors.GoldLight
+	mobileSprintLabel.TextSize = 16
+	mobileSprintLabel.Text = "🏃 RUN"
+	mobileSprintLabel.ZIndex = 6
+	mobileSprintLabel.Parent = mobileSprintBtn
+	UIComponents.ApplyTextStroke(mobileSprintLabel, 1.6, UITheme.Colors.Outline)
+
+	local function setSprintVisual(active: boolean)
+		if active then
+			mobileSprintBtn.BackgroundColor3 = UITheme.Colors.HeaderGreen
+			mobileSprintStroke.Color = UITheme.Colors.NiceGreen
+			mobileSprintLabel.TextColor3 = UITheme.Colors.TextLight
+			mobileSprintLabel.Text = "⚡ SPRINT"
+		else
+			mobileSprintBtn.BackgroundColor3 = UITheme.Colors.PanelBg
+			mobileSprintStroke.Color = UITheme.Colors.Gold
+			mobileSprintLabel.TextColor3 = UITheme.Colors.GoldLight
+			mobileSprintLabel.Text = "🏃 RUN"
+		end
+	end
+
+	mobileSprintBtn.InputBegan:Connect(function(input: InputObject)
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
+			activeSprintInput = input
+			setSprintVisual(true)
+			if onSprintHoldCallback then
+				onSprintHoldCallback(true)
+			end
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if activeSprintInput ~= nil and input == activeSprintInput then
+			activeSprintInput = nil
+			setSprintVisual(false)
+			if onSprintHoldCallback then
+				onSprintHoldCallback(false)
+			end
+		end
+	end)
 
 	-- 3. Floating Compact Toast Pill
 	toastFrame = Instance.new("Frame")
@@ -749,7 +933,7 @@ function UIController:BuildUI()
 	tallyModal = UIComponents.CreateModal({
 		Name = "EndOfRoundTallyModal",
 		Title = "🎄 ROUND COMPLETE!",
-		Size = UDim2.fromOffset(470, 412),
+		Size = UDim2.fromOffset(470, 444),
 		HeaderStyle = "Green",
 		ShowBackdrop = true,
 		ShowCloseButton = false,
@@ -848,6 +1032,19 @@ function UIController:BuildUI()
 	tallyUnlocksScale.Scale = 1
 	tallyUnlocksScale.Parent = tallyUnlocksLabel
 
+	tallyMvpLabel = Instance.new("TextLabel")
+	tallyMvpLabel.Name = "SquadMvpStrip"
+	tallyMvpLabel.Size = UDim2.new(1, -16, 0, 24)
+	tallyMvpLabel.Position = UDim2.fromOffset(8, 318)
+	tallyMvpLabel.BackgroundTransparency = 1
+	tallyMvpLabel.Font = UITheme.Fonts.Display
+	tallyMvpLabel.TextColor3 = UITheme.Colors.IceCyan
+	tallyMvpLabel.TextSize = 12
+	tallyMvpLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	tallyMvpLabel.Text = ""
+	tallyMvpLabel.Parent = tallyModal.Content
+	UIComponents.ApplyTextStroke(tallyMvpLabel, 1.3, UITheme.Colors.Outline)
+
 	local lobbyBtn = UIComponents.CreateButton({
 		Name = "BackToLobbyTallyBtn",
 		Text = "🎄 Back to Lobby",
@@ -872,6 +1069,86 @@ function UIController:BuildUI()
 
 	confirmDialog = UIComponents.CreateConfirmDialog(confirmGui)
 	candyTopUpDialog = UIComponents.CreateCandyTopUpDialog(confirmGui)
+
+	-- 6. Responsive HUD scaling & mobile layout pass
+	local profileScale = Instance.new("UIScale")
+	profileScale.Parent = profileRow
+
+	local matchHudScale = Instance.new("UIScale")
+	matchHudScale.Parent = matchHudFrame
+
+	local lobbyBtnScale = Instance.new("UIScale")
+	lobbyBtnScale.Parent = backToLobbyBtn.Container
+
+	local rightStackScale = Instance.new("UIScale")
+	rightStackScale.Parent = rightMatchStack
+
+	local dashScale = Instance.new("UIScale")
+	dashScale.Parent = sleighDashPill
+
+	local function applyResponsiveHudLayout()
+		if not screenGui or not screenGui.Parent then
+			return
+		end
+		local vp = ResponsiveUI.GetViewportSize()
+		local topY = ResponsiveUI.GetTopInset()
+		local compact = ResponsiveUI.IsCompactScreen()
+		local touch = ResponsiveUI.IsTouchMode()
+		local hudScale = ResponsiveUI.GetHudScale(0.64, 1.0)
+
+		if compact then
+			local pScale = math.clamp(hudScale, 0.62, 0.76)
+			profileScale.Scale = pScale
+			profileRow.Position = UDim2.new(1, -6, 0, 6)
+
+			-- Smaller MatchHUD tucked right near the top, clear of left TopBar & right ProfilePills
+			local maxCenterW = math.max(220, vp.X - math.ceil(308 * pScale) * 2 - 20)
+			local mScale = math.clamp(math.min(maxCenterW / 420, hudScale * 0.88), 0.56, 0.74)
+			matchHudScale.Scale = mScale
+			matchHudFrame.Position = UDim2.new(0.5, 0, 0, 6)
+
+			-- Stack BackToLobbyButton tightly beneath ProfilePills at top-right
+			lobbyBtnScale.Scale = pScale
+			backToLobbyBtn.Container.Position = UDim2.new(1, -6, 0, 6 + math.ceil(46 * pScale) + 4)
+
+			rightStackScale.Scale = pScale
+			rightMatchStack.Position = UDim2.new(1, -6, 0, 6 + math.ceil(92 * pScale) + 8)
+
+			toastFrame.Position = UDim2.new(0.5, 0, 0, 6 + math.ceil(102 * mScale) + 6)
+		else
+			profileScale.Scale = hudScale
+			profileRow.Position = UDim2.new(1, -10, 0, 8)
+
+			matchHudScale.Scale = hudScale * 0.92
+			matchHudFrame.Position = UDim2.new(0.5, 0, 0, 8)
+
+			lobbyBtnScale.Scale = hudScale
+			backToLobbyBtn.Container.Position = UDim2.new(1, -(10 + math.round(316 * hudScale)), 0, 8)
+
+			rightStackScale.Scale = hudScale
+			rightMatchStack.Position = UDim2.new(1, -10, 0, 8 + math.ceil(48 * hudScale) + 6)
+
+			toastFrame.Position = UDim2.new(0.5, 0, 0, 8 + math.ceil(102 * hudScale * 0.92) + 8)
+		end
+
+		mobileSprintBtn.Visible = touch and not CutsceneController:IsPlaying()
+		if touch then
+			dashScale.Scale = 0.85
+			sleighDashPill.Position = UDim2.new(1, -126, 1, -78)
+			dashLabel.Position = UDim2.fromOffset(8, 0)
+			dashLabel.Size = UDim2.new(1, -16, 1, 0)
+			dashLabel.TextXAlignment = Enum.TextXAlignment.Center
+		else
+			dashScale.Scale = hudScale
+			sleighDashPill.Position = UDim2.new(1, -18, 1, -66)
+			dashLabel.Position = UDim2.fromOffset(34, 0)
+			dashLabel.Size = UDim2.new(1, -38, 1, 0)
+			dashLabel.TextXAlignment = Enum.TextXAlignment.Left
+		end
+	end
+
+	applyResponsiveHudLayout()
+	ResponsiveUI.OnViewportChanged(applyResponsiveHudLayout)
 end
 
 function UIController:UpdateProfileHUD(profile: Types.PlayerProfile)
@@ -901,24 +1178,25 @@ end
 
 local function refreshConsumableBadges()
 	local isUnlimited = LocalPlayer:GetAttribute("HasUnlimitedItems") == true
+	local keySuffix = if ResponsiveUI.HideKeyHints() then "" else " [E]"
 	if busTicketsPill then
 		local count = tonumber(LocalPlayer:GetAttribute("Consumable_PatrolBusPass")) or 0
 		local isVIP = LocalPlayer:GetAttribute("IsVIP") == true
 		if isUnlimited then
-			busTicketsPill.Label.Text = "🚌 ∞ Bus [E]"
+			busTicketsPill.Label.Text = "🚌 ∞ Bus" .. keySuffix
 		elseif isVIP and count == 0 then
-			busTicketsPill.Label.Text = "👑🚌 VIP Bus [E]"
+			busTicketsPill.Label.Text = "👑🚌 VIP Bus" .. keySuffix
 		else
-			busTicketsPill.Label.Text = string.format("🚌 %d Bus [E]", count)
+			busTicketsPill.Label.Text = string.format("🚌 %d Bus%s", count, keySuffix)
 		end
 		busTicketsPill.Frame.Visible = (activeMatchId ~= nil) and (isUnlimited or count > 0 or isVIP)
 	end
 	if dogBiscuitsPill then
 		local count = tonumber(LocalPlayer:GetAttribute("Consumable_DogBiscuit")) or 0
 		if isUnlimited then
-			dogBiscuitsPill.Label.Text = "🦴 ∞ Biscuit [E]"
+			dogBiscuitsPill.Label.Text = "🦴 ∞ Biscuit" .. keySuffix
 		else
-			dogBiscuitsPill.Label.Text = string.format("🦴 %d Biscuit [E]", count)
+			dogBiscuitsPill.Label.Text = string.format("🦴 %d Biscuit%s", count, keySuffix)
 		end
 		dogBiscuitsPill.Frame.Visible = (activeMatchId ~= nil) and (isUnlimited or count > 0)
 	end
@@ -970,14 +1248,112 @@ function UIController:UpdateMatchHUD(state: Types.MatchState, config: Types.Matc
 		local noiseTag = if noiseInt >= 75 then "DANGER!" elseif noiseInt >= 45 then "LOUD" else "QUIET"
 		noiseBar.Label.Text = string.format("🔊 %d%% %s", noiseInt, noiseTag)
 
-		-- Update 3 Strike Pips
+		-- Update 3-4 Strike Pips (4th pip unlocks as a gold shield during Krampus Fever)
 		local strikes = state.NoiseStrikes or 0
+		local maxStrikes = state.MaxNoiseStrikes or 3
 		for idx, pip in ipairs(strikePips) do
-			pip.BackgroundColor3 = if idx <= strikes then UITheme.Colors.NaughtyRed else Color3.fromRGB(48, 68, 60)
+			pip.Visible = (idx <= maxStrikes)
+			if idx <= strikes then
+				pip.BackgroundColor3 = UITheme.Colors.NaughtyRed
+			elseif idx == 4 and state.KrampusFever then
+				pip.BackgroundColor3 = UITheme.Colors.Gold
+			else
+				pip.BackgroundColor3 = Color3.fromRGB(48, 68, 60)
+			end
+		end
+
+		-- Update MatchHUD border & Streak / Krampus Fever pill
+		local isTutorial = config.IsTutorial == true
+		local streak = state.ComboStreak or 0
+		if state.KrampusFever then
+			matchHudStroke.Color = UITheme.Colors.WarnAmber
+			streakFeverPill.Frame.Visible = true
+			streakFeverPill.Stroke.Color = UITheme.Colors.NaughtyRed
+			streakFeverPill.Label.TextColor3 = UITheme.Colors.WarnAmber
+			streakFeverPill.Label.Text = "🔥 KRAMPUS FEVER (4🔔)"
+		elseif streak >= 2 then
+			matchHudStroke.Color = UITheme.Colors.Gold
+			local bonusPct = math.min(50, (streak - 1) * 10)
+			streakFeverPill.Frame.Visible = true
+			streakFeverPill.Stroke.Color = UITheme.Colors.NiceGreen
+			streakFeverPill.Label.TextColor3 = UITheme.Colors.NiceGreen
+			streakFeverPill.Label.Text = string.format("⚡ x%d STREAK (+%d%%)", streak, bonusPct)
+		else
+			matchHudStroke.Color = UITheme.Colors.Gold
+			streakFeverPill.Frame.Visible = false
+		end
+
+		-- Update Bonus Objective Pill
+		local bonus = state.BonusObjective
+		if bonus and not isTutorial then
+			bonusGoalPill.Frame.Visible = true
+			if bonus.Completed then
+				bonusGoalPill.Stroke.Color = UITheme.Colors.NiceGreen
+				bonusGoalPill.Label.TextColor3 = UITheme.Colors.NiceGreen
+				bonusGoalPill.Label.Text = string.format("✅ %s (+%d🍬)", bonus.ShortText, bonus.RewardCandyCanes)
+			elseif bonus.Id == "ChimneySpecialist" or bonus.Id == "LoudParty" then
+				bonusGoalPill.Stroke.Color = UITheme.Colors.Gold
+				bonusGoalPill.Label.TextColor3 = UITheme.Colors.TextCream
+				bonusGoalPill.Label.Text = string.format(
+					"%s %d/%d %s (+%d🍬)",
+					bonus.Icon,
+					bonus.Progress,
+					bonus.Target,
+					bonus.ShortText,
+					bonus.RewardCandyCanes
+				)
+			else
+				bonusGoalPill.Stroke.Color = UITheme.Colors.Gold
+				bonusGoalPill.Label.TextColor3 = UITheme.Colors.TextCream
+				bonusGoalPill.Label.Text = string.format("%s %s (+%d🍬)", bonus.Icon, bonus.ShortText, bonus.RewardCandyCanes)
+			end
+		else
+			bonusGoalPill.Frame.Visible = false
+		end
+
+		-- Uncleared House Waypoint Beacons when <= 2 houses remain or <= 45s left
+		local housesLeft = math.max(0, state.TotalHouses - state.CurrentHouse)
+		local showWaypoints = (not isTutorial) and housesLeft > 0 and (housesLeft <= 2 or remaining <= 45)
+		local neighborhoodModel = Workspace:FindFirstChild("Neighborhood_" .. state.MatchId)
+		if neighborhoodModel then
+			for _, child in ipairs(neighborhoodModel:GetChildren()) do
+				if child:IsA("Model") and child:GetAttribute("HouseNumber") ~= nil then
+					local beacon = child:FindFirstChild("CompletionBeacon")
+					if beacon and beacon:IsA("BasePart") then
+						local isCleared = child:GetAttribute("IsCleared") == true
+						local wp = beacon:FindFirstChild("UnclearedWaypoint") :: BillboardGui?
+						if showWaypoints and not isCleared then
+							if not wp then
+								wp = Instance.new("BillboardGui")
+								wp.Name = "UnclearedWaypoint"
+								wp.Adornee = beacon
+								wp.Size = UDim2.fromOffset(124, 32)
+								wp.StudsOffset = Vector3.new(0, 4.5, 0)
+								wp.AlwaysOnTop = true
+								wp.MaxDistance = 420
+								wp.Parent = beacon
+
+								local tag = Instance.new("TextLabel")
+								tag.Size = UDim2.fromScale(1, 1)
+								tag.BackgroundColor3 = UITheme.Colors.HeaderRed
+								tag.Font = UITheme.Fonts.Display
+								tag.TextColor3 = UITheme.Colors.GoldLight
+								tag.TextSize = 14
+								tag.Text = string.format("🏠 HOUSE #%d!", tonumber(child:GetAttribute("HouseNumber")) or 1)
+								tag.Parent = wp
+								UIComponents.ApplyCorner(tag, 8)
+								UIComponents.ApplyStroke(tag, UITheme.Colors.Gold, 2)
+							end
+							(wp :: BillboardGui).Enabled = true
+						elseif wp then
+							wp.Enabled = false
+						end
+					end
+				end
+			end
 		end
 
 		-- Contextual In-Match Squad Boost buttons
-		local isTutorial = config.IsTutorial == true
 		noiseResetBoostBtn.Container.Visible = (not isTutorial) and (strikes >= 1 or noiseInt >= 60)
 		timeFreezeBoostBtn.Container.Visible = (not isTutorial) and (remaining <= 60)
 	else
@@ -1037,9 +1413,30 @@ function UIController:ShowEndOfRoundTally(
 	tallyStatValues.Houses.Text = string.format("%d / %d", state.CurrentHouse, state.TotalHouses)
 	tallyStatValues.Score.Text = tostring(state.Score)
 	tallyStatValues.Judgments.Text = string.format("%d / %d", state.NiceDeedsHonored, state.NaughtyPunishmentsDealt)
-	tallyStatValues.Time.Text = string.format("%s • %d/3", formatClock(state.ElapsedTime), state.NoiseStrikes or 0)
+	tallyStatValues.Time.Text = string.format(
+		"%s • %d/%d",
+		formatClock(state.ElapsedTime),
+		state.NoiseStrikes or 0,
+		state.MaxNoiseStrikes or 3
+	)
 
-	tallyRewardsLabel.Text = string.format("🍬 +%d Canes   •   ✨ +%d XP", reward.Coins, reward.XP)
+	local bonusSuffix = if reward.BonusObjectiveCoins and reward.BonusObjectiveCoins > 0
+		then string.format("  (🎯+%d)", reward.BonusObjectiveCoins)
+		else ""
+	tallyRewardsLabel.Text = string.format("🍬 +%d Canes%s   •   ✨ +%d XP", reward.Coins, bonusSuffix, reward.XP)
+
+	if tallyMvpLabel then
+		if reward.SquadMVP and #reward.SquadMVP > 0 then
+			local mvpChunks: { string } = {}
+			for i = 1, math.min(3, #reward.SquadMVP) do
+				local entry = reward.SquadMVP[i]
+				table.insert(mvpChunks, string.format("%s %s (%d)", entry.AwardBadge, entry.DisplayName, entry.ResolvedCount))
+			end
+			tallyMvpLabel.Text = table.concat(mvpChunks, "  •  ")
+		else
+			tallyMvpLabel.Text = ""
+		end
+	end
 
 	local unlocks: { string } = {}
 	for _, t in ipairs(reward.UnlockedTitles) do
@@ -1137,6 +1534,12 @@ function UIController:Init()
 	CutsceneController:SetOnCutsceneStartCallback(function(_cutsceneType: Types.CutsceneType)
 		self:CloseConfirmDialog(false)
 		self:CloseNotEnoughCandiesPrompt(false)
+		if activeSprintInput ~= nil then
+			activeSprintInput = nil
+			if onSprintHoldCallback then
+				onSprintHoldCallback(false)
+			end
+		end
 	end)
 
 	CutsceneController:SetOnOutroFinishedCallback(function(_matchId: string)
