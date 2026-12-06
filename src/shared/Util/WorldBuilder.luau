@@ -95,45 +95,51 @@ local function configureWinterEnvironment()
 	Lighting.ClockTime = 18.0
 	Lighting.GeographicLatitude = 68
 
-	local atmosphere = Lighting:FindFirstChild("NorthPoleAtmosphere") :: Atmosphere?
-	if not atmosphere then
-		atmosphere = Instance.new("Atmosphere")
-		atmosphere.Name = "NorthPoleAtmosphere"
-		atmosphere.Parent = Lighting
+	local existingAtmosphere = Lighting:FindFirstChild("NorthPoleAtmosphere")
+	local atmosphere: Atmosphere
+	if existingAtmosphere and existingAtmosphere:IsA("Atmosphere") then
+		atmosphere = existingAtmosphere
+	else
+		local newAtm = Instance.new("Atmosphere")
+		newAtm.Name = "NorthPoleAtmosphere"
+		newAtm.Parent = Lighting
+		atmosphere = newAtm
 	end
-	if atmosphere then
-		atmosphere.Density = 0.25
-		atmosphere.Offset = 0.1
-		atmosphere.Color = Color3.fromRGB(165, 195, 235)
-		atmosphere.Decay = Color3.fromRGB(95, 125, 175)
-		atmosphere.Glare = 0.05
-		atmosphere.Haze = 1.2
-	end
+	atmosphere.Density = 0.25
+	atmosphere.Offset = 0.1
+	atmosphere.Color = Color3.fromRGB(165, 195, 235)
+	atmosphere.Decay = Color3.fromRGB(95, 125, 175)
+	atmosphere.Glare = 0.05
+	atmosphere.Haze = 1.2
 
-	local bloom = Lighting:FindFirstChild("NorthPoleBloom") :: BloomEffect?
-	if not bloom then
-		bloom = Instance.new("BloomEffect")
-		bloom.Name = "NorthPoleBloom"
-		bloom.Parent = Lighting
+	local existingBloom = Lighting:FindFirstChild("NorthPoleBloom")
+	local bloom: BloomEffect
+	if existingBloom and existingBloom:IsA("BloomEffect") then
+		bloom = existingBloom
+	else
+		local newBloom = Instance.new("BloomEffect")
+		newBloom.Name = "NorthPoleBloom"
+		newBloom.Parent = Lighting
+		bloom = newBloom
 	end
-	if bloom then
-		bloom.Intensity = 0.12
-		bloom.Size = 12
-		bloom.Threshold = 1.8
-	end
+	bloom.Intensity = 0.12
+	bloom.Size = 12
+	bloom.Threshold = 1.8
 
-	local cc = Lighting:FindFirstChild("NorthPoleColor") :: ColorCorrectionEffect?
-	if not cc then
-		cc = Instance.new("ColorCorrectionEffect")
-		cc.Name = "NorthPoleColor"
-		cc.Parent = Lighting
+	local existingCc = Lighting:FindFirstChild("NorthPoleColor")
+	local cc: ColorCorrectionEffect
+	if existingCc and existingCc:IsA("ColorCorrectionEffect") then
+		cc = existingCc
+	else
+		local newCc = Instance.new("ColorCorrectionEffect")
+		newCc.Name = "NorthPoleColor"
+		newCc.Parent = Lighting
+		cc = newCc
 	end
-	if cc then
-		cc.Brightness = 0
-		cc.Contrast = 0.04
-		cc.Saturation = 0.12
-		cc.TintColor = Color3.fromRGB(242, 247, 255)
-	end
+	cc.Brightness = 0
+	cc.Contrast = 0.04
+	cc.Saturation = 0.12
+	cc.TintColor = Color3.fromRGB(242, 247, 255)
 end
 
 function WorldBuilder.ConfigureWinterEnvironment()
@@ -305,7 +311,7 @@ function WorldBuilder.BuildNeighborhood(matchId: string, config: Types.MatchConf
 		local lookTarget = baseOrigin + Vector3.new(0, 0, zPos)
 		local houseCFrame = CFrame.lookAt(houseOrigin, lookTarget)
 
-		local archetypeId = selectedArchetypes[i]
+		local archetypeId: any = selectedArchetypes[i]
 		local def = HouseConfig.GetArchetype(archetypeId)
 
 		buildPlotYard(houseCFrame, def, i, model)

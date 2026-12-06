@@ -656,4 +656,25 @@ function ShopService:Start()
 	end)
 end
 
+ShopService._GetBaseWalkSpeed = getBaseWalkSpeed
+
+function ShopService:_GetEffectiveWalkSpeed(player: Player, profile: Types.PlayerProfile): number
+	return getEffectiveWalkSpeed(player, profile)
+end
+
+function ShopService:_SetSugarRushForTests(userId: number, untilClock: number?)
+	if untilClock ~= nil then
+		sugarRushUntil[userId] = untilClock
+	else
+		sugarRushUntil[userId] = nil :: any
+	end
+end
+
+function ShopService:_ResetForTests()
+	table.clear(toyCooldowns)
+	table.clear(dashCooldowns)
+	table.clear(sprintingPlayers)
+	table.clear(sugarRushUntil)
+end
+
 return ShopService

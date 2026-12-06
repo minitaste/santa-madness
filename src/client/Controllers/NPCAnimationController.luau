@@ -82,7 +82,7 @@ local function readFaceStateAttribute(npcModel: Model, fallback: Types.NPCFaceSt
 	if type(raw) == "string" then
 		local valid = VALID_FACE_STATES[raw]
 		if valid then
-			return valid
+			return valid :: Types.NPCFaceState
 		end
 	end
 	return fallback
@@ -121,7 +121,7 @@ local function computeEffectiveFaceState(npcModel: Model): Types.NPCFaceState
 end
 
 local function refreshFaceState(record: TrackedNPCAnim, force: boolean?)
-	local newState = computeEffectiveFaceState(record.Model)
+	local newState: Types.NPCFaceState = computeEffectiveFaceState(record.Model) :: any
 	if force or newState ~= record.CurrentFaceState then
 		record.CurrentFaceState = newState
 		applyFaceState(record.Model, newState)

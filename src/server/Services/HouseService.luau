@@ -664,4 +664,27 @@ function HouseService:Start()
 	end)
 end
 
+function HouseService:_GetMatchRuntimeForTests(matchId: string): any
+	return matchRuntimes[matchId]
+end
+
+function HouseService:_GetActiveLockpickForTests(userId: number): any
+	return activeLockpicksByUserId[userId]
+end
+
+function HouseService:_ResetForTests(resetCallbacks: boolean?)
+	local matchIds: { string } = {}
+	for matchId in pairs(matchRuntimes) do
+		table.insert(matchIds, matchId)
+	end
+	for _, matchId in ipairs(matchIds) do
+		self:CleanupMatch(matchId)
+	end
+	table.clear(activeLockpicksByUserId)
+	if resetCallbacks then
+		onHouseNoiseCallback = nil
+		onHouseActionCallback = nil
+	end
+end
+
 return HouseService

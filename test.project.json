@@ -1,0 +1,73 @@
+{
+  "name": "santa-madness-tests",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "ClientTestable": {
+        "$className": "Folder",
+        "UI": {
+          "$path": "src/client/UI"
+        },
+        "Util": {
+          "$path": "src/client/Util"
+        }
+      }
+    },
+
+    "ServerScriptService": {
+      "Server": {
+        "$className": "Folder",
+        "Config": {
+          "$path": "src/server/Config"
+        },
+        "Services": {
+          "$path": "src/server/Services"
+        }
+      },
+      "StudioTestRunner": {
+        "$path": "tests/StudioTestRunner.server.luau"
+      }
+    },
+
+    "TestService": {
+      "$properties": {
+        "ExecuteWithStudioRun": true
+      },
+      "SantaMadnessTests": {
+        "$className": "Folder",
+        "Framework": {
+          "$path": "tests/Framework"
+        },
+        "Helpers": {
+          "$path": "tests/Helpers"
+        },
+        "Specs": {
+          "$path": "tests/Specs"
+        }
+      }
+    },
+
+    "Workspace": {
+      "$properties": {
+        "FilteringEnabled": true
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 17.8,
+        "Brightness": 1.5,
+        "GlobalShadows": true,
+        "Technology": "Voxel"
+      }
+    },
+    "SoundService": {
+      "$properties": {
+        "RespectFilteringEnabled": true
+      }
+    }
+  }
+}

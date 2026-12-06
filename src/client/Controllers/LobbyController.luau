@@ -244,20 +244,23 @@ function LobbyController:BuildUI()
 
 	local baseHouseCount = GameConfig.Levels.SuburbanSnowdrift.BaseHouseCount
 	table.clear(diffButtons)
-	for idx, diffId in ipairs(GameConfig.DifficultyOrder) do
-		local diffDef = GameConfig.Difficulties[diffId]
+	local diffStylesMap: any = diffStyles
+	local diffBtnsMap: any = diffButtons
+	for idx, rawDiffId in ipairs(GameConfig.DifficultyOrder) do
+		local diffId = rawDiffId :: Types.Difficulty
+		local diffDef = (GameConfig.Difficulties :: any)[diffId] :: Types.DifficultyDefinition
 		local houseCount = baseHouseCount + diffDef.HouseCountBonus
 		local dBtn = UIComponents.CreateButton({
 			Name = "Diff_" .. diffId,
 			Text = string.format("%s • %d🏠", diffId, houseCount),
 			Size = UDim2.new(0.32, 0, 1, 0),
 			Position = UDim2.new((idx - 1) * 0.34, 0, 0, 0),
-			Style = diffStyles[diffId] or "Blue",
+			Style = diffStylesMap[diffId] or "Blue",
 			TextSize = 14,
 			LipHeight = 3,
 			Parent = diffButtonsFrame,
 		})
-		diffButtons[diffId] = dBtn
+		diffBtnsMap[diffId] = dBtn
 		dBtn.Button.Activated:Connect(function()
 			Network.FireServer("PartyAction", "SetConfig", "SuburbanSnowdrift", diffId)
 		end)

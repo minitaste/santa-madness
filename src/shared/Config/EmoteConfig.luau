@@ -201,7 +201,7 @@ EmoteConfig.Order = {
 } :: { Types.EmoteId }
 
 function EmoteConfig.GetEmote(emoteId: string): Types.EmoteDefinition?
-	return (EmoteConfig.Emotes :: { [string]: Types.EmoteDefinition })[emoteId]
+	return (EmoteConfig.Emotes :: any)[emoteId]
 end
 
 return EmoteConfig

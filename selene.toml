@@ -1,0 +1,14 @@
+std = "roblox"
+exclude = [
+	"scripts/**",
+	"tests/Harness/**",
+	".worktrees/**",
+]
+
+[lints]
+global_usage = "allow"
+multiple_statements = "allow"
+shadowing = "allow"
+unused_variable = "warn"
+if_same_then_else = "deny"
+parenthese_conditions = "allow"

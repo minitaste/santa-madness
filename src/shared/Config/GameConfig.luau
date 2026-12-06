@@ -168,7 +168,14 @@ end
 
 function GameConfig.GetLevelForXP(xp: number): number
 	local safeXP = math.max(0, xp)
-	return math.max(1, math.floor((1 + math.sqrt(1 + (8 * safeXP) / 50)) / 2))
+	local level = math.max(1, math.floor((1 + math.sqrt(1 + (4 * safeXP) / 50)) / 2))
+	while safeXP >= GameConfig.GetXPForLevel(level + 1) do
+		level += 1
+	end
+	while level > 1 and safeXP < GameConfig.GetXPForLevel(level) do
+		level -= 1
+	end
+	return level
 end
 
 function GameConfig.GetLevelProgress(xp: number): (number, number, number)

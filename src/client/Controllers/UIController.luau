@@ -147,7 +147,7 @@ function UIController:ShowNotEnoughCandiesPrompt(opts: NotEnoughCandiesOptions)
 	for _, pack in ipairs(candyPacks) do
 		local shortName = string.gsub(pack.DisplayName, "%s*%b()$", "")
 		table.insert(packOptions, {
-			Key = pack.Key,
+			Key = pack.Key :: any,
 			Icon = pack.Icon,
 			DisplayName = shortName,
 			CandyAmount = pack.RewardAmount,

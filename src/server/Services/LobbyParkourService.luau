@@ -120,4 +120,13 @@ function LobbyParkourService:Start()
 	end)
 end
 
+function LobbyParkourService:_TriggerPromptForTests(prompt: ProximityPrompt, player: Player)
+	onPromptTriggered(prompt, player)
+end
+
+function LobbyParkourService:_ResetForTests()
+	table.clear(claimedOnce)
+	table.clear(lastClaimTime)
+end
+
 return LobbyParkourService

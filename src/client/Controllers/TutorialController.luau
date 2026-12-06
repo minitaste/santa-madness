@@ -35,12 +35,10 @@ local hintLabel: TextLabel
 local ackTactile: UIComponents.TactileButton
 local skipTactile: UIComponents.TactileButton
 
-local currentState: Types.TutorialStatePayload? = nil
 local visualsFolder: Folder? = nil
 local arrowModel: Model? = nil
 local arrowDistanceLabel: TextLabel? = nil
 local targetAnchorPart: Part? = nil
-local targetAttachment: Attachment? = nil
 local playerAttachment: Attachment? = nil
 local guideBeam: Beam? = nil
 local activeHighlight: Highlight? = nil
@@ -66,7 +64,6 @@ local function clearVisuals()
 	arrowModel = nil
 	arrowDistanceLabel = nil
 	targetAnchorPart = nil
-	targetAttachment = nil
 	guideBeam = nil
 end
 
@@ -195,7 +192,6 @@ local function setupGuidanceVisuals(state: Types.TutorialStatePayload)
 	local tAtt = Instance.new("Attachment")
 	tAtt.Name = "TutorialTargetAttachment"
 	tAtt.Parent = anchor
-	targetAttachment = tAtt
 
 	local beam = Instance.new("Beam")
 	beam.Name = "TutorialPathBeam"
@@ -406,8 +402,6 @@ function TutorialController:BuildUI()
 end
 
 function TutorialController:ApplyState(state: Types.TutorialStatePayload)
-	currentState = state
-
 	if not state.IsActive then
 		cardFrame.Visible = false
 		clearVisuals()

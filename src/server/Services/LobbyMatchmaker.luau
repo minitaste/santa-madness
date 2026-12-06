@@ -335,6 +335,35 @@ function LobbyMatchmaker:ToggleReady(player: Player)
 	broadcastPartyState(record)
 end
 
+local function handlePartyAction(player: Player, action: any, arg1: any, arg2: any)
+	if type(action) ~= "string" then
+		return
+	end
+
+	if action == "Join" and type(arg1) == "string" then
+		LobbyMatchmaker:JoinStation(player, arg1)
+	elseif action == "Leave" then
+		LobbyMatchmaker:LeaveStation(player)
+	elseif action == "SetConfig" and type(arg1) == "string" and type(arg2) == "string" then
+		LobbyMatchmaker:SetConfig(player, arg1, arg2 :: Types.Difficulty)
+	elseif action == "SetFriendsOnly" and type(arg1) == "boolean" then
+		LobbyMatchmaker:SetFriendsOnly(player, arg1)
+	elseif action == "ToggleReady" then
+		LobbyMatchmaker:ToggleReady(player)
+	elseif action == "ForceStart" then
+		local stId = playerStationMap[player.UserId]
+		local rec = if stId then stationsById[stId] else nil
+		if rec and rec.Party.LeaderUserId == player.UserId then
+			cancelCountdown(rec)
+			LobbyMatchmaker:LaunchParty(rec)
+		end
+	elseif action == "RequestSync" then
+		for _, rec in pairs(stationsById) do
+			Network.FireClient("PartyUpdated", player, rec.Party)
+		end
+	end
+end
+
 function LobbyMatchmaker:Init()
 	if ServerTransferService:GetServerRole() == "Match" then
 		return
@@ -386,34 +415,7 @@ function LobbyMatchmaker:Init()
 		end)
 	end
 
-	Network.OnServerEvent("PartyAction", function(player: Player, action: any, arg1: any, arg2: any)
-		if type(action) ~= "string" then
-			return
-		end
-
-		if action == "Join" and type(arg1) == "string" then
-			self:JoinStation(player, arg1)
-		elseif action == "Leave" then
-			self:LeaveStation(player)
-		elseif action == "SetConfig" and type(arg1) == "string" and type(arg2) == "string" then
-			self:SetConfig(player, arg1, arg2 :: Types.Difficulty)
-		elseif action == "SetFriendsOnly" and type(arg1) == "boolean" then
-			self:SetFriendsOnly(player, arg1)
-		elseif action == "ToggleReady" then
-			self:ToggleReady(player)
-		elseif action == "ForceStart" then
-			local stId = playerStationMap[player.UserId]
-			local rec = if stId then stationsById[stId] else nil
-			if rec and rec.Party.LeaderUserId == player.UserId then
-				cancelCountdown(rec)
-				self:LaunchParty(rec)
-			end
-		elseif action == "RequestSync" then
-			for _, rec in pairs(stationsById) do
-				Network.FireClient("PartyUpdated", player, rec.Party)
-			end
-		end
-	end)
+	Network.OnServerEvent("PartyAction", handlePartyAction)
 end
 
 function LobbyMatchmaker:Start()
@@ -470,6 +472,68 @@ function LobbyMatchmaker:Start()
 			end
 		end
 	end)
+end
+
+function LobbyMatchmaker:_GetStationPartyForTests(stationId: string): Types.PartyState?
+	local rec = stationsById[stationId]
+	return if rec then rec.Party else nil
+end
+
+function LobbyMatchmaker:_GetStationIdsForTests(): { string }
+	local ids: { string } = {}
+	for id in pairs(stationsById) do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	return ids
+end
+
+function LobbyMatchmaker:_BindNetworkForTests()
+	Network.OnServerEvent("PartyAction", handlePartyAction)
+end
+
+function LobbyMatchmaker:_RegisterStationForTests(stationId: string): Types.PartyState
+	local pad = Instance.new("Part")
+	pad.Name = "Pad_" .. stationId
+	pad.Size = Vector3.new(16, 1, 16)
+	pad.Anchored = true
+
+	local statusLbl = Instance.new("TextLabel")
+	local subStatusLbl = Instance.new("TextLabel")
+
+	local initialParty: Types.PartyState = {
+		StationId = stationId,
+		LeaderUserId = nil,
+		Members = {},
+		ReadyMembers = {},
+		LevelId = "SuburbanSnowdrift",
+		Difficulty = "Normal",
+		FriendsOnly = false,
+		CountdownRemaining = nil,
+		IsLaunching = false,
+	}
+
+	stationsById[stationId] = {
+		Built = {
+			StationId = stationId,
+			PadPart = pad,
+			StatusLabel = statusLbl,
+			SubStatusLabel = subStatusLbl,
+		} :: any,
+		Party = initialParty,
+		CountdownThread = nil,
+		TouchDebounce = {},
+	}
+	return initialParty
+end
+
+function LobbyMatchmaker:_ResetForTests()
+	for _, rec in pairs(stationsById) do
+		cancelCountdown(rec)
+	end
+	table.clear(stationsById)
+	table.clear(playerStationMap)
+	table.clear(friendsOnlyFeedbackDebounce)
 end
 
 return LobbyMatchmaker

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  verify:
+    name: Static Gates, Tests & Rojo Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Rokit tools & Roblox type definitions
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rokit
+            globalTypes.d.luau
+            roblox.yml
+          key: rokit-${{ runner.os }}-${{ hashFiles('rokit.toml') }}-v1
+
+      - name: Install Rokit & toolchain
+        run: |
+          if [ ! -x "$HOME/.rokit/bin/rokit" ]; then
+            curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          fi
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+          "$HOME/.rokit/bin/rokit" install --no-trust-check
+
+      - name: Run full verification suite
+        run: ./scripts/check.sh

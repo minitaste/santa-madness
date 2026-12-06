@@ -72,6 +72,7 @@ local playerToMatchId: { [number]: string } = {}
 local lobbySpawnCFrame = CFrame.new(0, 6, 38)
 local nextArenaIndex = 1
 local freedArenaIndices: { number } = {}
+local isServiceStarted = false
 local onTutorialNPCResolvedCallback: OnTutorialNPCResolvedCallback? = nil
 local onTutorialLeaveCallback: OnTutorialLeaveCallback? = nil
 local onReturnPlayersToLobbyCallback: OnReturnPlayersToLobbyCallback? = nil
@@ -135,7 +136,7 @@ end
 
 local function computeCutsceneOutcome(state: Types.MatchState, reward: Types.RewardResult): Types.CutsceneOutcome
 	if state.Status == "Failed" then
-		return "BustedFailed"
+		return "BustedFailed" :: Types.CutsceneOutcome
 	end
 
 	local correctCount = state.NiceDeedsHonored + state.NaughtyPunishmentsDealt
@@ -143,9 +144,9 @@ local function computeCutsceneOutcome(state: Types.MatchState, reward: Types.Rew
 	local accuracy = correctCount / totalJudged
 
 	if reward.Grade == "CHAOS" or accuracy < GameConfig.Cutscenes.OrderVictoryAccuracyThreshold then
-		return "ChaosEnding"
+		return "ChaosEnding" :: Types.CutsceneOutcome
 	end
-	return "OrderVictory"
+	return "OrderVictory" :: Types.CutsceneOutcome
 end
 
 local function teleportPlayer(player: Player, targetCFrame: CFrame)
@@ -269,7 +270,8 @@ function MatchService:AddNoise(matchId: string, actor: Player?, noiseDelta: numb
 				state.MaxNoiseStrikes,
 				reason
 			)
-			self:EndMatch(matchId, "Failed")
+			local matchSvc: any = MatchService
+			matchSvc:EndMatch(matchId, "Failed")
 		end
 	end
 end
@@ -732,7 +734,8 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 											GameConfig.Noise.ParentSpottedNoise
 										)
 									)
-									MatchService:AddNoise(
+									local matchSvc: any = MatchService
+									matchSvc:AddNoise(
 										match.MatchId,
 										plr,
 										GameConfig.Noise.ParentSpottedNoise,
@@ -1025,7 +1028,8 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 													GameConfig.Noise.DogBarkNoise
 												)
 											)
-											MatchService:AddNoise(
+											local matchSvc: any = MatchService
+											matchSvc:AddNoise(
 												match.MatchId,
 												plr,
 												GameConfig.Noise.DogBarkNoise,
@@ -1374,7 +1378,7 @@ function MatchService:OnNPCResolved(
 		end
 	elseif state.CurrentHouse >= state.TotalHouses or state.ResolvedNPCs >= state.TotalNPCs then
 		-- Win condition: all houses on the street cleared!
-		self:EndMatch(matchId, "Completed")
+		self:EndMatch(matchId, "Completed" :: Types.MatchStatus)
 		return
 	end
 
@@ -1426,7 +1430,7 @@ function MatchService:EndMatch(matchId: string, finalStatus: Types.MatchStatus)
 	local playOutro = (not match.Config.IsTutorial) or GameConfig.Cutscenes.EnableInTutorial
 
 	if playOutro then
-		local outcome = computeCutsceneOutcome(match.State, baseReward)
+		local outcome: Types.CutsceneOutcome = computeCutsceneOutcome(match.State, baseReward)
 		local outroPayload: Types.CutscenePayload = {
 			MatchId = matchId,
 			CutsceneType = "Outro",
@@ -1634,6 +1638,11 @@ function MatchService:Init()
 end
 
 function MatchService:Start()
+	if isServiceStarted then
+		return
+	end
+	isServiceStarted = true
+
 	local function bindCharacterRespawn(player: Player)
 		player.CharacterAdded:Connect(function(character: Model)
 			local matchId = playerToMatchId[player.UserId]
@@ -1712,89 +1721,132 @@ function MatchService:Start()
 			return
 		end
 		accumulator -= 1
+		self:_StepOneSecondTick()
+	end)
+end
 
-		for matchId, match in pairs(activeMatches) do
-			if match.State.Status == "Active" then
-				match.State.ElapsedTime += 1
+function MatchService:_StepOneSecondTick()
+	for matchId, match in pairs(activeMatches) do
+		if match.State.Status == "Active" then
+			match.State.ElapsedTime += 1
 
-				-- Out-of-bounds / void-fall recovery failsafe (12+ studs clear of basements at Y - 13)
-				local origin = match.Neighborhood.BaseOrigin
-				local minZ = match.Neighborhood.MinZ - 10
-				local maxZ = match.Neighborhood.MaxZ + 10
-				for _, plr in ipairs(match.Players) do
+			-- Out-of-bounds / void-fall recovery failsafe (12+ studs clear of basements at Y - 13)
+			local origin = match.Neighborhood.BaseOrigin
+			local minZ = match.Neighborhood.MinZ - 10
+			local maxZ = match.Neighborhood.MaxZ + 10
+			for _, plr in ipairs(match.Players) do
+				local char = plr.Character
+				local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if root then
+					local pos = root.Position
+					local outOfBounds = pos.Y < (origin.Y - 25)
+						or math.abs(pos.X - origin.X) > 135
+						or pos.Z < minZ
+						or pos.Z > maxZ
+					if outOfBounds then
+						teleportPlayer(plr, match.Neighborhood.SpawnCFrame)
+					end
+				end
+			end
+
+			-- Check for indoor sprinting/jumping noise vs passive quiet decay
+			local diffDef = GameConfig.Difficulties[match.Config.Difficulty] or GameConfig.Difficulties.Normal
+			local noisyRunner: Player? = nil
+			local runnerNoiseAmount = GameConfig.Noise.IndoorRunningNoisePerSecond
+			for _, plr in ipairs(match.Players) do
+				local hasSilentCloak = DataService:HasEquippedPerk(plr, "SilentNightCloak")
+				local slippersLevel = DataService:GetPerkLevel(plr, "SoftSnowSlippers")
+				local slippersData = if slippersLevel > 0
+					then ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
+					else nil
+				local hasQuietSteps = hasSilentCloak
+					or (slippersData ~= nil and slippersData.IndoorFootstepSilent == true)
+				if not hasQuietSteps then
 					local char = plr.Character
 					local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 					if root then
-						local pos = root.Position
-						local outOfBounds = pos.Y < (origin.Y - 25)
-							or math.abs(pos.X - origin.X) > 135
-							or pos.Z < minZ
-							or pos.Z > maxZ
-						if outOfBounds then
-							teleportPlayer(plr, match.Neighborhood.SpawnCFrame)
-						end
-					end
-				end
-
-				-- Check for indoor sprinting/jumping noise vs passive quiet decay
-				local diffDef = GameConfig.Difficulties[match.Config.Difficulty] or GameConfig.Difficulties.Normal
-				local noisyRunner: Player? = nil
-				local runnerNoiseAmount = GameConfig.Noise.IndoorRunningNoisePerSecond
-				for _, plr in ipairs(match.Players) do
-					local hasSilentCloak = DataService:HasEquippedPerk(plr, "SilentNightCloak")
-					local slippersLevel = DataService:GetPerkLevel(plr, "SoftSnowSlippers")
-					local slippersData = if slippersLevel > 0
-						then ShopConfig.GetPerkLevelData("SoftSnowSlippers", slippersLevel)
-						else nil
-					local hasQuietSteps = hasSilentCloak
-						or (slippersData ~= nil and slippersData.IndoorFootstepSilent == true)
-					if not hasQuietSteps then
-						local char = plr.Character
-						local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-						if root then
-							local isSprinting = plr:GetAttribute("IsSprinting") == true
-							local horizSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
-							if
-								((isSprinting and horizSpeed >= 12) or horizSpeed >= GameConfig.Noise.IndoorRunningSpeedThreshold)
-								and isPositionInsideAnyHouse(match, root.Position)
-							then
-								noisyRunner = plr
-								local footMult = if slippersData and slippersData.IndoorFootstepNoiseMultiplier
-									then slippersData.IndoorFootstepNoiseMultiplier
-									else 1.0
-								runnerNoiseAmount = math.max(1, math.floor(GameConfig.Noise.IndoorRunningNoisePerSecond * footMult))
-								break
-							end
-						end
-					end
-				end
-
-				if noisyRunner then
-					self:AddNoise(
-						matchId,
-						noisyRunner,
-						runnerNoiseAmount,
-						"🏃 Heavy indoor footsteps by " .. noisyRunner.DisplayName
-					)
-				elseif match.State.NoiseLevel > 0 then
-					match.State.NoiseLevel = math.max(0, match.State.NoiseLevel - diffDef.NoiseDecayPerSecond)
-				end
-
-				if match.State.Status == "Active" then
-					Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
-
-					if not match.Config.IsTutorial and match.State.ElapsedTime >= match.Config.TimeLimitSeconds then
-						if match.State.CurrentHouse < match.State.TotalHouses then
-							match.State.FailureReason = "Time expired before all houses were cleared!"
-							self:EndMatch(matchId, "Failed")
-						else
-							self:EndMatch(matchId, "Completed")
+						local isSprinting = plr:GetAttribute("IsSprinting") == true
+						local horizSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+						if
+							((isSprinting and horizSpeed >= 12) or horizSpeed >= GameConfig.Noise.IndoorRunningSpeedThreshold)
+							and isPositionInsideAnyHouse(match, root.Position)
+						then
+							noisyRunner = plr
+							local footMult = if slippersData and slippersData.IndoorFootstepNoiseMultiplier
+								then slippersData.IndoorFootstepNoiseMultiplier
+								else 1.0
+							runnerNoiseAmount = math.max(1, math.floor(GameConfig.Noise.IndoorRunningNoisePerSecond * footMult))
+							break
 						end
 					end
 				end
 			end
+
+			if noisyRunner then
+				self:AddNoise(
+					matchId,
+					noisyRunner,
+					runnerNoiseAmount,
+					"🏃 Heavy indoor footsteps by " .. noisyRunner.DisplayName
+				)
+			elseif match.State.NoiseLevel > 0 then
+				match.State.NoiseLevel = math.max(0, match.State.NoiseLevel - diffDef.NoiseDecayPerSecond)
+			end
+
+			if match.State.Status == "Active" then
+				Network.FireClients("MatchStateUpdated", match.Players, match.State, match.Config)
+
+				if not match.Config.IsTutorial and match.State.ElapsedTime >= match.Config.TimeLimitSeconds then
+					if match.State.CurrentHouse < match.State.TotalHouses then
+						match.State.FailureReason = "Time expired before all houses were cleared!"
+						self:EndMatch(matchId, "Failed" :: Types.MatchStatus)
+					else
+						self:EndMatch(matchId, "Completed" :: Types.MatchStatus)
+					end
+				end
+			end
 		end
-	end)
+	end
+end
+
+MatchService._ComputeCutsceneOutcome = computeCutsceneOutcome
+
+function MatchService:_GetActiveMatchForTests(matchId: string): any
+	return activeMatches[matchId]
+end
+
+function MatchService:_ActivateMatchGameplayForTests(matchId: string)
+	local match = activeMatches[matchId]
+	if match then
+		if match.IntroCutsceneThread then
+			task.cancel(match.IntroCutsceneThread)
+			match.IntroCutsceneThread = nil
+		end
+		activateMatchGameplay(match)
+	end
+end
+
+function MatchService:_ResetForTests(resetCallbacks: boolean?)
+	local matchIds: { string } = {}
+	for matchId in pairs(activeMatches) do
+		table.insert(matchIds, matchId)
+	end
+	for _, matchId in ipairs(matchIds) do
+		local match = activeMatches[matchId]
+		if match then
+			cleanupMatchArena(matchId, match)
+		end
+	end
+	table.clear(activeMatches)
+	table.clear(playerToMatchId)
+	table.clear(freedArenaIndices)
+	nextArenaIndex = 1
+	lobbySpawnCFrame = CFrame.new(0, 6, 38)
+	if resetCallbacks then
+		onTutorialNPCResolvedCallback = nil
+		onTutorialLeaveCallback = nil
+		onReturnPlayersToLobbyCallback = nil
+	end
 end
 
 return MatchService

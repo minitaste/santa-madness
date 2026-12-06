@@ -465,7 +465,7 @@ end
 ]]
 local function createClientHeldProp(
 	character: Model,
-	category: Types.ActionCategory,
+	_category: Types.ActionCategory,
 	itemId: Types.ActionItemId,
 	accentColor: Color3
 ): Instance?
@@ -1395,10 +1395,10 @@ function InteractionController:BeginInteractiveAction(
 	local session: ActiveInteractiveSession = {
 		NPCModel = npcModel,
 		NPCId = npcId,
-		Category = category,
-		ItemId = itemId,
+		Category = category :: Types.ActionCategory,
+		ItemId = itemId :: Types.ActionItemId,
 		ItemDef = itemDef,
-		PromptType = promptType,
+		PromptType = promptType :: Types.InteractionPromptType,
 		CurrentTaps = 0,
 		RequiredTaps = requiredTaps,
 		IsExecutingPayoff = false,

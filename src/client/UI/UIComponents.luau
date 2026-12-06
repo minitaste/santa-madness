@@ -255,7 +255,8 @@ end
 
 function UIComponents.CreateButton(opts: ButtonOptions): TactileButton
 	local styleName: UITheme.ButtonStyleName = opts.Style or "Green"
-	local palette = UITheme.ButtonStyles[styleName] or UITheme.ButtonStyles.Green
+	local stylesMap = UITheme.ButtonStyles :: any
+	local palette: UITheme.ButtonColorPair = stylesMap[styleName] or stylesMap.Green
 	local topColor = opts.CustomTopColor or palette.Top
 	local bottomColor = opts.CustomBottomColor or palette.Bottom
 	local textColor = opts.TextColor or palette.TextColor or UITheme.Colors.TextLight
@@ -337,7 +338,7 @@ function UIComponents.CreateButton(opts: ButtonOptions): TactileButton
 		Stroke = stroke,
 		KeyCap = keyCap,
 		SetStyle = function(_self: TactileButton, newStyle: UITheme.ButtonStyleName)
-			local p = UITheme.ButtonStyles[newStyle] or UITheme.ButtonStyles.Green
+			local p: UITheme.ButtonColorPair = stylesMap[newStyle] or stylesMap.Green
 			btn.BackgroundColor3 = p.Top
 			shadow.BackgroundColor3 = p.Bottom
 			btn.TextColor3 = p.TextColor or UITheme.Colors.TextLight
@@ -363,7 +364,7 @@ end
 function UIComponents.CreateModal(opts: ModalOptions): ModalHandle
 	local showBackdrop = if opts.ShowBackdrop == nil then true else opts.ShowBackdrop
 	local showClose = if opts.ShowCloseButton == nil then true else opts.ShowCloseButton
-	local headerStyle = opts.HeaderStyle or "Red"
+	local headerStyle: "Red" | "Green" | "Gold" = opts.HeaderStyle or "Red"
 
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = opts.Name .. "_Backdrop"

@@ -106,4 +106,12 @@ function PriceCache.StartFetch()
 	end
 end
 
+function PriceCache._ResetForTests()
+	table.clear(gamePassPrices)
+	table.clear(devProductPrices)
+	table.clear(listeners)
+	fetchStarted = false
+	notifyScheduled = false
+end
+
 return PriceCache
