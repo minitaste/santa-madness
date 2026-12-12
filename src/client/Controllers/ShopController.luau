@@ -2,7 +2,7 @@
 --[[
 	ShopController.luau
 	Festive Roblox Tile-Grid Shop for the North Pole Outfitter & Robux Store:
-	- Opens via Quartermaster Barnaby's ProximityPrompt ("ShopOpenPrompt"), Top-Left "🛒 SHOP [B]", or KeyCode.B
+	- Opens via Quartermaster Barnaby's ProximityPrompt ("ShopOpenPrompt"), Top-Right "🛒 SHOP [B]", or KeyCode.B
 	- 5 Chunky Category Tabs: Skins, Perks, Toys, Items, Robux
 	- 3-Column Item Tiles with hover Info Strip (2-Column Featured Cards for Robux Store)
 ]]
@@ -971,13 +971,13 @@ function ShopController:BuildUI()
 	shopGui.IgnoreGuiInset = true
 	shopGui.Parent = playerGui
 
-	-- Compact Top-Right Shop Button aligned beside Profile Pills
+	-- Compact Top-Right Shop Button stacked below Profile Pills
 	openShopTopBtn = UIComponents.CreateButton({
 		Name = "OpenShopTopButton",
 		Text = "🛒 SHOP",
 		Size = UDim2.fromOffset(124, 46),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -284, 0, 51),
+		Position = UDim2.new(1, -10, 0, 62),
 		Style = "Red",
 		TextSize = 16,
 		KeyHint = "B",
@@ -1007,10 +1007,10 @@ function ShopController:BuildUI()
 		if compact then
 			local pScale = math.clamp(hudScale, 0.62, 0.76)
 			shopTopScale.Scale = pScale
-			openShopTopBtn.Container.Position = UDim2.new(1, -6, 0, 6 + math.ceil(46 * pScale) + 4)
+			openShopTopBtn.Container.Position = UDim2.new(1, -6, 0, 6 + math.ceil(46 * pScale) + 6)
 		else
 			shopTopScale.Scale = hudScale
-			openShopTopBtn.Container.Position = UDim2.new(1, -(10 + math.round(266 * hudScale)), 0, 8)
+			openShopTopBtn.Container.Position = UDim2.new(1, -10, 0, 8 + math.ceil(46 * hudScale) + 8)
 		end
 	end
 	refreshShopTopBtnLayout()

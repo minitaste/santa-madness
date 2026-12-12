@@ -935,7 +935,7 @@ local function spawnDifficultyHazards(match: ActiveMatch)
 				biscuitPrompt.ActionText = "Toss Sleepy Biscuit"
 				biscuitPrompt.ObjectText = "🦴 " .. breedName .. " Guard Dog"
 				biscuitPrompt.KeyboardKeyCode = Enum.KeyCode.E
-				biscuitPrompt.HoldDuration = 0.25
+				biscuitPrompt.HoldDuration = 0
 				biscuitPrompt.MaxActivationDistance = 14
 				biscuitPrompt.RequiresLineOfSight = false
 				biscuitPrompt.Parent = dogRoot

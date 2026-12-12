@@ -478,7 +478,7 @@ function UIComponents.CreateModal(opts: ModalOptions): ModalHandle
 	if showClose then
 		local xBtn = UIComponents.CreateButton({
 			Name = "CloseButton",
-			Text = "✕",
+			Text = "X",
 			Size = UDim2.fromOffset(40, 42),
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, 10, 0, -20),

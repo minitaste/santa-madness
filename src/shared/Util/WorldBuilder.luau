@@ -516,8 +516,7 @@ end
 
 --[[
 	Builds an articulated 3D quadruped Guard Dog rig with breed colors, collar & gold tag,
-	snapping lower jaw, floppy/pointed ears, 4 animated legs, wagging tail, ground detection ring,
-	and an overhead status BillboardGui.
+	snapping lower jaw, floppy/pointed ears, 4 animated legs, wagging tail, and ground detection ring.
 ]]
 function WorldBuilder.BuildGuardDogRig(
 	dogName: string,
@@ -740,31 +739,6 @@ function WorldBuilder.BuildGuardDogRig(
 	detectionRing.CanTouch = false
 	weldParts(body, detectionRing)
 
-	-- Overhead Status BillboardGui
-	local bGui = Instance.new("BillboardGui")
-	bGui.Name = "DogStatusBillboard"
-	bGui.Adornee = head
-	bGui.Size = UDim2.fromOffset(190, 42)
-	bGui.StudsOffset = Vector3.new(0, 2.4, 0)
-	bGui.MaxDistance = 55
-	bGui.AlwaysOnTop = true
-	bGui.Parent = dogModel
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Name = "StatusLabel"
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundColor3 = Color3.fromRGB(130, 52, 24)
-	lbl.BackgroundTransparency = 0.12
-	lbl.TextColor3 = Color3.fromRGB(255, 232, 145)
-	lbl.Font = Enum.Font.FredokaOne
-	lbl.Text = "🐕 GUARD DOG (" .. palette.Name .. ")"
-	lbl.TextScaled = true
-	lbl.Parent = bGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = lbl
-
 	dogModel.PrimaryPart = body
 	dogModel:SetAttribute("BreedName", palette.Name)
 	dogModel.Parent = parent
@@ -930,31 +904,6 @@ function WorldBuilder.BuildRoamingParentRig(parentName: string, spawnCFrame: CFr
 		Parent = rig,
 	})
 	makeArticulatedWeld("RightHipWeld", hrp, rightLeg, CFrame.new(0.52, -2.05, 0))
-
-	-- Overhead Patrol Billboard
-	local bGui = Instance.new("BillboardGui")
-	bGui.Name = "ParentStatusBillboard"
-	bGui.Adornee = head
-	bGui.Size = UDim2.fromOffset(205, 44)
-	bGui.StudsOffset = Vector3.new(0, 2.7, 0)
-	bGui.MaxDistance = 65
-	bGui.AlwaysOnTop = true
-	bGui.Parent = rig
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Name = "StatusLabel"
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundColor3 = Color3.fromRGB(175, 34, 42)
-	lbl.BackgroundTransparency = 0.1
-	lbl.TextColor3 = Color3.fromRGB(255, 240, 155)
-	lbl.Font = Enum.Font.FredokaOne
-	lbl.Text = "🔦 AWAKE PARENT (PATROLLING)"
-	lbl.TextScaled = true
-	lbl.Parent = bGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = lbl
 
 	-- ProximityPrompt for summoning the Patrol Removal Express Bus ([E])
 	local removePrompt = Instance.new("ProximityPrompt")

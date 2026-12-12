@@ -954,13 +954,13 @@ function WardrobeController:BuildUI()
 	wardrobeGui.DisplayOrder = 15
 	wardrobeGui.Parent = playerGui
 
-	-- Compact Top-Right Wardrobe Button beside the Shop button
+	-- Compact Top-Right Wardrobe Button stacked below Profile Pills beside Shop
 	openWardrobeTopBtn = UIComponents.CreateButton({
 		Name = "OpenWardrobeTopButton",
 		Text = "🧥 SKINS",
 		Size = UDim2.fromOffset(128, 46),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -420, 0, 51),
+		Position = UDim2.new(1, -144, 0, 62),
 		Style = "Gold",
 		TextSize = 16,
 		KeyHint = "C",
@@ -992,10 +992,13 @@ function WardrobeController:BuildUI()
 			wardrobeTopScale.Scale = pScale
 			local shopW = math.ceil(124 * pScale)
 			openWardrobeTopBtn.Container.Position =
-				UDim2.new(1, -(6 + shopW + 6), 0, 6 + math.ceil(46 * pScale) + 4)
+				UDim2.new(1, -(6 + shopW + 8), 0, 6 + math.ceil(46 * pScale) + 6)
 		else
 			wardrobeTopScale.Scale = hudScale
-			openWardrobeTopBtn.Container.Position = UDim2.new(1, -(10 + math.round(398 * hudScale)), 0, 8)
+			local shopW = math.ceil(124 * hudScale)
+			local gapX = math.max(8, math.round(10 * hudScale))
+			openWardrobeTopBtn.Container.Position =
+				UDim2.new(1, -(10 + shopW + gapX), 0, 8 + math.ceil(46 * hudScale) + 8)
 		end
 	end
 	refreshWardrobeTopBtnLayout()

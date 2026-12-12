@@ -505,7 +505,8 @@ local function updateCenterHubPreview(slotIndex: number?)
 	local localActive = activeVisuals[LocalPlayer.UserId]
 	local hideHints = ResponsiveUI.HideKeyHints()
 	if localActive then
-		centerIconLabel.Text = "✕"
+		centerIconLabel.Text = "X"
+		centerIconLabel.TextColor3 = UITheme.Colors.NaughtyRed
 		centerTitleLabel.Text = "STOP"
 		centerTitleLabel.TextColor3 = UITheme.Colors.NaughtyRed
 		centerSubLabel.Text = if hideHints then "Tap to cancel" else "Click to cancel"
@@ -916,6 +917,7 @@ function EmoteController:BuildUI()
 	centerIconLabel.Position = UDim2.fromOffset(6, 16)
 	centerIconLabel.BackgroundTransparency = 1
 	centerIconLabel.Font = UITheme.Fonts.Display
+	centerIconLabel.TextColor3 = UITheme.Colors.TextLight
 	centerIconLabel.TextSize = 32
 	centerIconLabel.Text = "😄"
 	centerIconLabel.ZIndex = 5

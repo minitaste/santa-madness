@@ -1668,7 +1668,7 @@ function InteractionController:BeginInteractiveAction(
 	interactiveCancelTactile.Container.Visible = true
 
 	local hideHints = ResponsiveUI.HideKeyHints()
-	interactiveCancelTactile:SetText(if hideHints then "✕" else "✕ Tab")
+	interactiveCancelTactile:SetText(if hideHints then "X" else "X Tab")
 
 	for idx, pad in ipairs(rhythmPads) do
 		pad.Text = if hideHints then RHYTHM_PAD_TOUCH_LABELS[idx] else RHYTHM_PAD_LABELS[idx]
@@ -2243,7 +2243,7 @@ function InteractionController:BuildModalUI()
 
 	interactiveCancelTactile = UIComponents.CreateButton({
 		Name = "InteractiveCancelButton",
-		Text = "✕ Tab",
+		Text = "X Tab",
 		Size = UDim2.fromOffset(82, 52),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -16, 1, -64),
